@@ -1,8 +1,10 @@
 using NG_bear.core.Logging;
+using NG_bear.core.Overlay;
 using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
 using NG_bear.Views;
+using NG_bear.Views.Overlay;
 using System;
 using System.Windows;
 using System.Windows.Interop;
@@ -12,16 +14,9 @@ namespace NG_bear.core
 {
     public class HudManager : IDisposable
     {
-        private const string GameProcessName = "netcraft.exe";
+        private const string GameProcessName = GameProfile.ProcessName;
 
         // ===== HUD 布局参数（单位：物理像素，与 Win32 MoveWindow 的坐标系一致）=====
-        private const int LogHudWidth = 380;
-        private const int LogHudHeight = 200;
-        private const int LogHudMargin = 10;     // 日志 HUD 与客户区左/下边缘的间距
-
-        // 账号 HUD 的水平锚点比例：捕获画面中心（0.5）向左偏移 15%、再向右偏移 6%，
-        // 列表模式窗口的右边缘落在这个位置；垂直方向在捕获画面里居中
-        private const double AccountHudAnchorRatio = 0.5 - 0.15 + 0.06;
 
         // 看门狗间隔：WinEventHook 只能监听「已经存在」的窗口，
         // 游戏在辅助启动之后才打开时收不到任何事件，只能靠它兜底发现
@@ -31,16 +26,60 @@ namespace NG_bear.core
         private readonly HudViewModel _viewModel;
         private readonly IWindowManager _windowManager;
         private readonly ILogService _logService;
+        private readonly OverlayLayoutStore _overlayLayoutStore;
 
-        private HudWindow? _hudWindow;
-        private LogHudWindow? _logHudWindow;
+        // 唯一的全屏透明 HUD 窗口：账号 HUD 和日志悬浮层都是它根 Canvas 上的 UserControl
+        private UnifiedHudWindow? _hudWindow;
 
         // 当前已被 WinEventHook 跟踪的游戏窗口；句柄变了（游戏重启）要重挂
         private IntPtr _trackedHwnd = IntPtr.Zero;
 
+        // 统一窗口当前的尺寸（物理像素）：= 上次同步过的游戏客户区尺寸。
+        // 拖动窗口时尺寸不变，只需要平移；缩放时才补一次 Resize，少发 WM_SIZE
+        private System.Drawing.Size _hudWindowSize;
+
+        // 统一窗口的鼠标穿透状态（WS_EX_TRANSPARENT）。
+        // 账号 HUD 隐藏、日志也不在编辑态时整窗穿透：这样日志面板那块半透明区域
+        // 不会挡住游戏点击（alpha>0 的像素在系统层一定会命中窗口）。
+        // 账号 HUD 可见 / 日志编辑中时才关掉穿透，让按钮和面板能收到鼠标
+        private bool _clickThrough;
+        private bool _clickThroughApplied;
+
+        // 状态机最近一次广播的登录态：只代表「登录界面在不在」，
+        // 真正显不显示还要叠加窗口活跃度（前台切换优先级更高）
+        private bool _isLogin;
+
+        // 状态机最近一次给出的用户名输入框屏幕矩形（账号 HUD 的锚点来源）
+        private System.Drawing.Rectangle _loginInputRect = System.Drawing.Rectangle.Empty;
+
+        // 锚点相对游戏客户区左上角的偏移：窗口内部布局只认这个相对坐标，
+        // 拖动游戏窗口时相对坐标不变，内部一个控件都不用重排
+        private System.Drawing.Point _loginInputOffset;
+        private bool _hasInputOffset;
+
+        // 账号 HUD 隐藏的短暂缓冲：展开 / 收起时前台会在 HUD 和游戏之间来回切，
+        // 中间可能出现一帧「无前台」，立刻隐藏就会闪一下；晚 150ms 收掉肉眼无感
+        private const int AccountHideGraceMs = 150;
+        private DispatcherTimer? _accountHideTimer;
+
+        // 状态机说「登录界面消失」时再等一小段才收账号 HUD：
+        // 识别偶尔会抖一帧 false，随后马上又 true，立刻隐藏就会闪一下；
+        // 真正点登录的情况走 LoginButtonClicked，仍然是立即隐藏
+        private const int LoginGoneGraceMs = 600;
+        private DispatcherTimer? _loginGoneTimer;
+
+        // HUD 正在展开 / 收起的保护期：交互本身会让前台在 HUD 和游戏之间跳，
+        // 这段时间内一律不做隐藏决策，避免 HUD 自己把自己的显隐搅乱
+        private const int HudInteractGuardMs = 400;
+        private long _hudInteractUntil;
+
         // 位置更新合并开关：拖动游戏窗口时 LOCATIONCHANGE 几乎每个像素触发一次，
         // 这里保证一个消息泵周期内最多重排一次
         private bool _updatePending;
+
+        // 游戏窗口正在被拖动 / 缩放（EVENT_SYSTEM_MOVESIZESTART ~ END 之间）。
+        // 这段时间整块 HUD 透明、也不做任何位置同步，松手才瞬间挪到位再显示
+        private bool _gameWindowDragging;
 
         private DispatcherTimer? _trackWatchdog;
 
@@ -48,24 +87,58 @@ namespace NG_bear.core
             ILoginStateMachine stateMachine,
             HudViewModel viewModel,
             IWindowManager windowManager,
-            ILogService logService)
+            ILogService logService,
+            OverlayLayoutStore overlayLayoutStore)
         {
             _stateMachine = stateMachine;
             _viewModel = viewModel;
             _windowManager = windowManager;
             _logService = logService;
+            _overlayLayoutStore = overlayLayoutStore;
+        }
+
+        /// <summary>日志悬浮层的布局编辑态是否开启</summary>
+        public bool IsLogEditMode { get; private set; }
+
+        /// <summary>布局编辑态变化（主界面按钮据此更新文案）</summary>
+        public event Action<bool>? LogEditModeChanged;
+
+        /// <summary>
+        /// 开关日志悬浮层的布局编辑：开启后悬浮层临时取消鼠标穿透，
+        /// 用户可以在游戏画面上拖动 / 缩放日志面板，松手即时保存；右键完成。
+        /// </summary>
+        public void SetLogEditMode(bool enabled)
+        {
+            if (_hudWindow == null) return;   // 辅助还没启动
+            if (IsLogEditMode == enabled) return;
+
+            IsLogEditMode = enabled;
+            _hudWindow.LogHud.SetEditMode(enabled);
+
+            // 编辑时即使前台是自己的主界面也要保持显示
+            UpdateHudPositions();
+
+            _logService.Info("HUD", enabled ? "日志布局编辑：开启（右键完成）" : "日志布局编辑：关闭");
+            LogEditModeChanged?.Invoke(enabled);
         }
 
         public void Start()
         {
             // 订阅状态机事件
             _stateMachine.LoginStateChanged += OnLoginStateChanged;
+            _stateMachine.LoginButtonClicked += OnLoginButtonClicked;
+            _stateMachine.LoginInputBoundsChanged += OnLoginInputBoundsChanged;
             // 启动状态机循环
             _stateMachine.Start();
 
-            // 日志 HUD 常驻：辅助一启动就创建，显隐和位置全部交给 UpdateHudPositions。
+            // 拖拽 / 缩放游戏窗口时让 HUD 隐身，松手再瞬间出现
+            _windowManager.GameWindowMoveStarted += OnGameWindowMoveStarted;
+            _windowManager.GameWindowMoveEnded += OnGameWindowMoveEnded;
+
+            // 统一 HUD 窗口常驻：账号 HUD 和日志悬浮层都挂在它的根 Canvas 上，
+            // 各自的显隐由 UpdateHudPositions 控制。
             // Start 由主界面按钮在 UI 线程调用，WinEventHook 必须装在 UI 线程才收得到回调
-            CreateLogHud();
+            CreateHudWindow();
             UpdateHudPositions();
             StartWatchdog();
 
@@ -76,6 +149,8 @@ namespace NG_bear.core
         {
             // 先退订再停状态机：避免正在跑的那一轮循环在停止瞬间又广播一次事件
             _stateMachine.LoginStateChanged -= OnLoginStateChanged;
+            _stateMachine.LoginButtonClicked -= OnLoginButtonClicked;
+            _stateMachine.LoginInputBoundsChanged -= OnLoginInputBoundsChanged;
             _stateMachine.Stop();
 
             StopWatchdog();
@@ -83,8 +158,22 @@ namespace NG_bear.core
             _windowManager.StopWindowTracking();
             _trackedHwnd = IntPtr.Zero;
 
+            _windowManager.GameWindowMoveStarted -= OnGameWindowMoveStarted;
+            _windowManager.GameWindowMoveEnded -= OnGameWindowMoveEnded;
+            _gameWindowDragging = false;
+
             CloseHud();
-            CloseLogHud();
+            CancelPendingHudHide();
+            CancelLoginGoneHide();
+
+            // 停止后旧锚点和登录态都作废：重新启动时等状态机重新识别、重新给位置
+            _loginInputRect = System.Drawing.Rectangle.Empty;
+            _hasInputOffset = false;
+            _isLogin = false;
+
+            // 布局编辑态跟着窗口一起收掉，主界面按钮同步复位
+            IsLogEditMode = false;
+            LogEditModeChanged?.Invoke(false);
             _logService.Info("HUD", "已停止");
         }
 
@@ -93,13 +182,22 @@ namespace NG_bear.core
             // 状态机在后台线程触发事件，更新 UI 必须切回 UI 线程
             Application.Current.Dispatcher.Invoke(() =>
             {
+                // 先记住登录态：UpdateHudPositions 靠它决定账号 HUD 该不该显示
+                _isLogin = isLogin;
+
                 if (isLogin)
                 {
+                    CancelPendingHudHide();
+                    CancelLoginGoneHide();
                     ShowHud();
                 }
                 else
                 {
-                    HideHud();
+                    // 离开登录界面：锚点也一并作废，下次登录界面出现时等状态机重新给出位置。
+                    // 隐藏先等一小段：识别偶尔抖一帧 false，随后马上又 true，立刻隐藏就会闪一下
+                    _loginInputRect = System.Drawing.Rectangle.Empty;
+                    _hasInputOffset = false;
+                    ScheduleLoginGoneHide();
                 }
 
                 // 状态每轮转一次就对一遍句柄和位置：游戏重启后旧句柄收不到任何事件
@@ -107,7 +205,110 @@ namespace NG_bear.core
             });
         }
 
-        // ===== 账号 HUD（状态机控制显隐，顶层透明窗口，位置在客户区左上角）=====
+        /// <summary>
+        /// 状态机检测到用户点了登录按钮（后台线程触发）：用户已经确认要切界面，
+        /// 不用再等状态机 250ms 隐藏确认，立刻收账号 HUD
+        /// </summary>
+        private void OnLoginButtonClicked()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            dispatcher.BeginInvoke(new Action(() =>
+            {
+                CancelLoginGoneHide();
+                HideHud("点击登录按钮");
+            }), DispatcherPriority.Normal);
+        }
+
+        /// <summary>
+        /// 登录界面消失时的延迟隐藏：600ms 内如果状态又变回 true（识别抖动），取消隐藏，
+        /// 避免 HUD 收掉又显示闪一下；持续 false 才真的收掉
+        /// </summary>
+        private void ScheduleLoginGoneHide()
+        {
+            if (_hudWindow == null) return;
+
+            var transition = _hudWindow.AccountHud.Transition;
+            if (!transition.IsVisible || transition.IsHiding) return;
+
+            if (_loginGoneTimer == null)
+            {
+                _loginGoneTimer = new DispatcherTimer(DispatcherPriority.Normal)
+                {
+                    Interval = TimeSpan.FromMilliseconds(LoginGoneGraceMs)
+                };
+                _loginGoneTimer.Tick += (s, e) =>
+                {
+                    _loginGoneTimer!.Stop();
+                    if (!_isLogin) HideHud("登录界面消失");
+                };
+            }
+
+            _loginGoneTimer.Stop();
+            _loginGoneTimer.Start();
+        }
+
+        private void CancelLoginGoneHide() => _loginGoneTimer?.Stop();
+
+        /// <summary>
+        /// 账号 HUD 开始展开 / 收起时调用：接下来 400ms 内不做任何隐藏决策，
+        /// 让前台在 HUD 和游戏之间的瞬时跳动自然过去
+        /// </summary>
+        private void OnHudInteractionStarted()
+        {
+            _hudInteractUntil = Environment.TickCount64 + HudInteractGuardMs;
+            CancelPendingHudHide();
+        }
+
+        /// <summary>
+        /// 状态机回传用户名输入框的屏幕矩形（后台线程触发）。
+        /// 这里换算成「相对客户区」的偏移交给账号 HUD：内部布局只认相对坐标，
+        /// 拖动游戏窗口时相对坐标不变，跟随只需要平移整个窗口。
+        /// </summary>
+        private void OnLoginInputBoundsChanged(System.Drawing.Rectangle bounds)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            dispatcher.BeginInvoke(new Action(() =>
+            {
+                _loginInputRect = bounds;
+
+                // 记下锚点相对客户区的偏移：之后拖动游戏窗口只用这个偏移，
+                // 不用等状态机重新模板匹配（它只在登录界面出现 / 变化时才给新坐标）
+                var gameHwnd = _windowManager.FindWindow(GameProcessName);
+                var client = gameHwnd != IntPtr.Zero
+                    ? _windowManager.GetClientScreenRect(gameHwnd)
+                    : System.Drawing.Rectangle.Empty;
+
+                if (client.Width > 0 && client.Height > 0)
+                {
+                    _loginInputOffset = new System.Drawing.Point(
+                        bounds.X - client.X, bounds.Y - client.Y);
+                    _hasInputOffset = true;
+
+                    // 窗口铺满客户区，内部布局只需要「输入框相对客户区」的坐标
+                    _hudWindow?.AccountHud.SetAnchor(new System.Drawing.Rectangle(
+                        _loginInputOffset.X, _loginInputOffset.Y,
+                        bounds.Width, bounds.Height));
+                }
+                else
+                {
+                    _hasInputOffset = false;
+                }
+
+                // 顺手把窗口撑到客户区并摆到位，保证第一次显示之前内部按钮就已经落对位置
+                FollowGameWindow();
+
+                // 锚点是「显示 HUD」的必要条件：如果登录态已经打开但之前还没有锚点，
+                // 这里补一次显隐判定，不用等下一次看门狗轮询
+                if (_isLogin) ScheduleUpdate();
+            }), DispatcherPriority.Render);
+        }
+
+        // ===== 账号 HUD（状态机决定「登录界面在不在」，显隐由窗口活跃度收口）=====
+
         private void ShowHud()
         {
             // 游戏窗口没了就不用显示
@@ -117,54 +318,106 @@ namespace NG_bear.core
                 CreateHudWindow();
             if (_hudWindow == null) return;
 
-            // 先定位再显示：避免窗口在默认位置闪一下
+            // 定位和显隐统一交给 UpdateHudPositions：
+            // 它会先判断窗口活不活跃（窗口切换优先级最高），活跃时才按 _isLogin 显示。
+            // 这样「切回游戏」不用再等状态机重新识别，前台事件一到就能立刻出现
             UpdateHudPositions();
-
-            if (!_hudWindow.IsVisible)
-            {
-                _hudWindow.Show();
-                _logService.Info("HUD", "显示");
-            }
         }
 
         /// <summary>
-        /// 创建账号 HUD：顶层、逐像素透明、列表模式下不抢焦点。
+        /// 创建唯一的 HUD 窗口：账号 HUD 和日志悬浮层都是它根 Canvas 上的 UserControl。
+        /// 窗口本身无边框、逐像素透明、置顶、不进任务栏、显示时不抢焦点；
+        /// 屏幕位置和尺寸完全由 MoveWindow / ResizeWindow 驱动。
         /// 创建后立刻登记「前台豁免」——点它会让自己成为前台窗口，
         /// 状态机必须把这当成「游戏仍在前台」，否则正在编辑的 HUD 会被自动隐藏。
         /// </summary>
         private void CreateHudWindow()
         {
-            _hudWindow = new HudWindow(_viewModel, _windowManager);
+            if (_hudWindow != null) return;
+
+            _hudWindow = new UnifiedHudWindow(_viewModel, _windowManager, _logService, _overlayLayoutStore);
             // 显示时不激活：减少「Show 的瞬间抢走游戏前台」的机会
             _hudWindow.ShowActivated = false;
+            // 展开 / 收起期间不做隐藏决策，避免 HUD 自己触发自己闪
+            _hudWindow.AccountHud.InteractionStarted += OnHudInteractionStarted;
+            // 日志编辑模式里右键「完成调整」，交给总调度器统一收口
+            _hudWindow.LogHud.EditModeExitRequested += () => SetLogEditMode(false);
 
-            // WPF 窗口要先有 HWND 才能设置原生窗口样式，先 Show 一次再立刻藏起来；
-            // 之后位置和显隐都由 UpdateHudPositions 统一接管
+            // 新窗口尺寸未知，先清掉缓存，让下一次 FollowGameWindow 一定补一次 Resize
+            _hudWindowSize = System.Drawing.Size.Empty;
+
+            // WPF 窗口要先有 HWND 才能设置原生窗口样式
             _hudWindow.Show();
-            _hudWindow.Hide();
 
-            var hudHwnd = new WindowInteropHelper(_hudWindow).Handle;
-            _windowManager.SetHudStyles(hudHwnd);        // 从 Alt+Tab 列表里去掉
-            _windowManager.SetNoActivate(hudHwnd, true); // 列表模式：点了也不抢游戏焦点
-            _windowManager.ResizeWindow(hudHwnd, (int)_viewModel.HudWidth, (int)_viewModel.HudHeight);
-            _windowManager.RegisterForegroundExempt(hudHwnd);
+            var hwnd = new WindowInteropHelper(_hudWindow).Handle;
+            _windowManager.SetHudStyles(hwnd);        // 从 Alt+Tab 列表里去掉
+            _windowManager.SetNoActivate(hwnd, true); // 列表模式：点了也不抢游戏焦点
+            // 初始两个 HUD 都隐藏：整窗穿透，鼠标全部落到游戏上
+            _windowManager.SetClickThrough(hwnd, true);
+            _clickThrough = true;
+            _clickThroughApplied = true;
+            _windowManager.RegisterForegroundExempt(hwnd);
 
-            // 尺寸变了（进 / 出编辑模式）重算一次位置：左边缘虽然不动，
-            // 但垂直居中依赖窗口高度，尺寸一变就得重新对齐
-            _hudWindow.SizeChanged += (s, e) => ScheduleUpdate();
+            // 位置 / 尺寸立刻对齐客户区
+            FollowGameWindow();
+
+            // 两个 HUD 初始都是隐藏的，由 UpdateHudPositions 决定何时出现
+            _hudWindow.AccountHud.Transition.ResetToHidden();
+            _hudWindow.LogHud.Transition.ResetToHidden();
         }
 
-        private void HideHud()
+        private void HideHud(string reason)
         {
-            if (_hudWindow != null && _hudWindow.IsVisible)
-            {
-                // 如果处于编辑模式，强制退出（放弃未保存的修改）
-                _viewModel.ForceExitEditMode();
+            if (_hudWindow == null) return;
 
-                _hudWindow.Hide();
-                _logService.Info("HUD", "隐藏");
-            }
+            var transition = _hudWindow.AccountHud.Transition;
+            if (!transition.IsVisible || transition.IsHiding) return;
+
+            // 如果编辑弹窗还开着，强制关掉（放弃未保存的修改）
+            _viewModel.ForceCloseDialog();
+
+            // 窗口切换（Alt+Tab / 切到别的窗口）不播动画，直接收起；
+            // 登录界面消失这类状态变化才播 300ms 内的收起动画
+            bool windowSwitch = !IsGameWindowActive();
+            transition.Hide(GetAccountHudEdge(), animated: !windowSwitch);
+
+            // 账号 HUD 已经收起：只剩日志展示（不需要鼠标），整窗恢复穿透
+            SetWindowClickThrough(!IsLogEditMode);
+
+            // 带上原因：反复点击时如果还闪，日志能直接看出是哪条路径收掉的
+            _logService.Info("HUD", $"隐藏（{reason}）");
         }
+
+        /// <summary>
+        /// 窗口切换时延迟一小段再收账号 HUD：展开 / 收起会把前台在 HUD 和游戏之间来回切，
+        /// 中间可能出现一帧「无前台」，立即隐藏就会闪一下。缓冲期内恢复前台就取消隐藏。
+        /// </summary>
+        private void HideHudDeferred()
+        {
+            if (_hudWindow == null) return;
+
+            var transition = _hudWindow.AccountHud.Transition;
+            if (!transition.IsVisible || transition.IsHiding) return;
+
+            if (_accountHideTimer == null)
+            {
+                _accountHideTimer = new DispatcherTimer(DispatcherPriority.Normal)
+                {
+                    Interval = TimeSpan.FromMilliseconds(AccountHideGraceMs)
+                };
+                _accountHideTimer.Tick += (s, e) =>
+                {
+                    _accountHideTimer!.Stop();
+                    if (Environment.TickCount64 < _hudInteractUntil) return;
+                    if (!IsGameWindowActive()) HideHud("窗口切换");
+                };
+            }
+
+            _accountHideTimer.Stop();
+            _accountHideTimer.Start();
+        }
+
+        private void CancelPendingHudHide() => _accountHideTimer?.Stop();
 
         private void CloseHud()
         {
@@ -175,104 +428,204 @@ namespace NG_bear.core
             if (hudHwnd != IntPtr.Zero)
                 _windowManager.UnregisterForegroundExempt(hudHwnd);
 
+            _hudWindow.AccountHud.Transition.Cancel();
+            _hudWindow.LogHud.Transition.Cancel();
             _hudWindow.Close();
             _hudWindow = null;
-        }
 
-        // ===== 日志 HUD（顶层透明窗口，WinEventHook 事件驱动跟随）=====
-
-        /// <summary>
-        /// 创建日志 HUD：顶层、逐像素透明、不抢焦点。
-        /// 这里只 Show 一次拿到 HWND 设原生样式，随即藏起来，
-        /// 位置和显隐全部由 UpdateHudPositions 决定（先定位再显示，避免闪一下）。
-        /// </summary>
-        private void CreateLogHud()
-        {
-            if (_logHudWindow != null) return;
-
-            _logHudWindow = new LogHudWindow(_logService);
-            // 显示时不激活：日志 HUD 常驻，不能抢走游戏的前台焦点
-            _logHudWindow.ShowActivated = false;
-            // WPF 窗口要先有 HWND，才能设置原生窗口样式
-            _logHudWindow.Show();
-            _logHudWindow.Hide();
-
-            var hwnd = new WindowInteropHelper(_logHudWindow).Handle;
-            _windowManager.SetHudStyles(hwnd);        // 从 Alt+Tab 列表里去掉
-            _windowManager.SetNoActivate(hwnd, true); // 点了也不抢游戏焦点
-            // 鼠标穿透：日志 HUD 不可点击，点击 / 滚轮直接落到下面的游戏窗口上
-            _windowManager.SetClickThrough(hwnd, true);
+            // 窗口没了，尺寸缓存也作废：下次创建时必须重新撑满客户区
+            _hudWindowSize = System.Drawing.Size.Empty;
+            _clickThroughApplied = false;
         }
 
         /// <summary>
-        /// 重新定位两个 HUD：账号 HUD 左侧固定、垂直居中（列表模式右边缘贴「捕获画面中心左移 15% 再右移 6%」），
-        /// 日志 HUD 贴客户区左下角。
-        /// 游戏没开 / 最小化 / 不在前台（前台也不是我们自己的 HUD）时把日志 HUD 藏起来，
-        /// 避免它浮在别的程序上面；账号 HUD 的显隐由状态机决定，这里只负责摆位置。
+        /// 统一收口两个 HUD 的位置与显隐：
+        /// 游戏客户区决定窗口位置；窗口活跃度决定显隐——游戏不在前台 / 最小化 / 关闭时
+        /// 立即收掉两个 HUD（窗口切换优先级最高），活跃时日志悬浮层常显、账号 HUD 按 _isLogin 显示。
+        /// 切回游戏走的是前台事件，不再依赖状态机重新识别，所以恢复是即时的。
         /// </summary>
         private void UpdateHudPositions()
         {
-            if (_logHudWindow == null) return;
-
             var gameHwnd = _windowManager.FindWindow(GameProcessName);
 
             // 句柄变了（游戏刚启动 / 游戏重启）就重新挂钩子，否则收不到任何位置事件
             if (gameHwnd != _trackedHwnd)
                 TrackWindow(gameHwnd);
 
-            // 前台是我们的 HUD 时不能算「游戏不在前台」：用户正在 HUD 里点选 / 编辑，
-            // 这时藏掉日志 HUD 也没意义（游戏画面本来就被 HUD 挡着）
+            if (_hudWindow == null) return;
+
+            // 前台是我们的 HUD / 正在编辑布局时不能算「游戏不在前台」：
+            // 用户正在调整日志位置，这时藏掉悬浮层就没法拖了
             if (gameHwnd == IntPtr.Zero
                 || _windowManager.IsWindowMinimized(gameHwnd)
-                || (!_windowManager.IsForeground(gameHwnd) && !_windowManager.IsForegroundExempt()))
+                || (!_windowManager.IsForeground(gameHwnd) && !_windowManager.IsForegroundExempt() && !IsLogEditMode))
             {
-                HideLogHud();
+                // 刚展开 / 收起过 HUD：前台正在 HUD 和游戏之间跳，这段时间不处理隐藏
+                if (Environment.TickCount64 < _hudInteractUntil)
+                    return;
+
+                // 两个 HUD 都不该显示：整窗穿透，游戏完全不受影响
+                SetWindowClickThrough(true);
+
+                HideLogOverlay();
+
+                // 窗口切换是最高优先级：账号 HUD 也只晚 150ms 收掉。
+                // 这点缓冲用来吸收「点 HUD → 交还前台」过程中一帧的「无前台」，
+                // 否则反复点按钮时 HUD 会闪一下
+                HideHudDeferred();
                 return;
             }
+
+            CancelPendingHudHide();
 
             var client = _windowManager.GetClientScreenRect(gameHwnd);
             if (client.Width <= 0 || client.Height <= 0)
             {
-                HideLogHud();
+                SetWindowClickThrough(true);
+                HideLogOverlay();
+                HideHud("游戏窗口无效");
                 return;
             }
 
-            // 用 Win32 而不是 WPF 的 Left/Top：GetClientScreenRect 返回物理像素，
-            // 而 WPF 的 Left/Top 是 DIP，在缩放显示器上直接赋值会错位
+            // 位置部分和拖拽跟随共用同一份代码，保证两条路径不会打架
+            FollowGameWindow(client);
 
-            // 日志 HUD：客户区左下角
-            var logHwnd = new WindowInteropHelper(_logHudWindow).Handle;
-            int logY = client.Y + client.Height - LogHudHeight - LogHudMargin;
-            if (logY < client.Y + LogHudMargin) logY = client.Y + LogHudMargin; // 客户区太矮时贴顶
+            // 账号 HUD：以用户名输入框为唯一锚点
+            bool hasAnchor = _loginInputRect.Width > 0 && _loginInputRect.Height > 0;
 
-            _windowManager.ResizeWindow(logHwnd, LogHudWidth, LogHudHeight);
-            _windowManager.MoveWindow(logHwnd, client.X + LogHudMargin, logY);
+            // 显隐只看窗口活跃度，不把「日志布局编辑态」算进来：
+            // 窗口切换优先级最高，切到别的程序时即使正在调日志布局也要收掉账号 HUD；
+            // 用户点账号 HUD 自己进入编辑时它已是前台豁免窗口，仍然保留。
+            // 还没拿到输入框锚点时先不显示，避免按钮出现在屏幕左上角
+            bool accountHudActive = _isLogin && hasAnchor
+                && (_windowManager.IsForeground(gameHwnd) || _windowManager.IsForegroundExempt());
 
-            if (!_logHudWindow.IsVisible)
-                _logHudWindow.Show();
+            // 鼠标穿透：账号 HUD 可见或日志正在编辑时关掉穿透，其余时候整窗穿透。
+            // 日志面板是半透明的（alpha>0），不穿透的话系统会认为点在窗口上，游戏就点不动了
+            SetWindowClickThrough(!(accountHudActive || IsLogEditMode));
 
-            // 账号 HUD：以左边缘定位（垂直方向居中），左侧固定、右侧向右展开。
-            // 左边缘由「列表模式右边缘贴住锚点」换算而来：宽度取 HudViewModel.ListModeWidth，
-            // 保证列表模式下右边缘正好落在锚点上；编辑模式窗口变宽时左边缘不动，
-            // 多出来的编辑区向右侧展开，列表部分不会跟着往左跑
-            if (_hudWindow != null)
+            // 日志悬浮层：常驻显示
+            var logTransition = _hudWindow.LogHud.Transition;
+            if (!logTransition.IsVisible || logTransition.IsHiding)
+                logTransition.Show(GetLogOverlayEdge());
+
+            var accountTransition = _hudWindow.AccountHud.Transition;
+            if (accountHudActive && (!accountTransition.IsVisible || accountTransition.IsHiding))
             {
-                var hudHwnd = new WindowInteropHelper(_hudWindow).Handle;
-                if (hudHwnd != IntPtr.Zero)
-                {
-                    var hudRect = _windowManager.GetWindowRect(hudHwnd);
-                    int anchorX = client.X + (int)(client.Width * AccountHudAnchorRatio);
-                    int hudY = client.Y + (client.Height - hudRect.Height) / 2;
-
-                    _windowManager.MoveWindow(hudHwnd, anchorX - (int)HudViewModel.ListModeWidth, hudY);
-                }
+                accountTransition.Show(GetAccountHudEdge());
+                _logService.Info("HUD", "显示");
             }
         }
 
         /// <summary>
-        /// 收到窗口事件后的重排请求：只置一个标志位再排队，
+        /// 切换统一窗口的鼠标穿透（WS_EX_TRANSPARENT）。
+        /// 账号 HUD 隐藏时整窗穿透：日志面板那块半透明区域在系统层仍然会命中窗口，
+        /// 不穿透的话会挡住游戏点击。账号 HUD 可见 / 日志编辑中才关掉穿透。
+        /// </summary>
+        private void SetWindowClickThrough(bool clickThrough)
+        {
+            if (_hudWindow == null) return;
+            if (_clickThroughApplied && _clickThrough == clickThrough) return;
+
+            var hwnd = new WindowInteropHelper(_hudWindow).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            _clickThrough = clickThrough;
+            _clickThroughApplied = true;
+            _windowManager.SetClickThrough(hwnd, clickThrough);
+        }
+
+        /// <summary>
+        /// 位置跟随：读客户区 → 平移 / 撑满统一窗口 → 把输入框相对坐标交给账号 HUD。
+        /// 全程纯 Win32，不碰任何 WPF 属性、不做 FindWindow 枚举，开销只有几次系统调用。
+        ///
+        /// 这是 WinEventHook 的位置事件回调（OUTOFCONTEXT，投递到安装线程的消息队列，
+        /// 所以本来就在 UI 线程上），必须在这一步同步做完、不排 Dispatcher：
+        /// 拖动游戏窗口时每个像素都会进来一次，如果先排队再统一重排，
+        /// 就得等 WPF 把 Normal 优先级的活（状态机刷日志等）干完，HUD 永远落后游戏一两帧。
+        /// 显隐判定由前台切换事件负责（走 ScheduleUpdate），位置变化不影响显隐。
+        /// 游戏窗口句柄用 _trackedHwnd（钩子就是绑在它上面的），省掉每次枚举进程窗口。
+        /// </summary>
+        private void FollowGameWindow()
+        {
+            if (_trackedHwnd == IntPtr.Zero) return;
+            FollowGameWindow(_windowManager.GetClientScreenRect(_trackedHwnd));
+        }
+
+        private void FollowGameWindow(System.Drawing.Rectangle client)
+        {
+            if (client.Width <= 0 || client.Height <= 0) return;
+            if (_hudWindow == null) return;
+
+            // 拖拽 / 缩放期间不做任何位置同步：HUD 本来就是透明的，
+            // 每帧 SetWindowPos 只会白白消耗 CPU，还会和游戏的重绘抢时序
+            if (_gameWindowDragging) return;
+
+            // 统一窗口铺满客户区：窗口尺寸 = 客户区，窗口位置 = 客户区左上角。
+            // 拖动时客户区尺寸不变，就只平移；缩放时才补一次 Resize
+            var hwnd = new WindowInteropHelper(_hudWindow).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                if (_hudWindowSize.Width != client.Width || _hudWindowSize.Height != client.Height)
+                {
+                    _hudWindowSize = new System.Drawing.Size(client.Width, client.Height);
+                    _windowManager.ResizeWindow(hwnd, client.Width, client.Height);
+                }
+
+                _windowManager.MoveWindow(hwnd, client.X, client.Y);
+            }
+
+            // 输入框相对客户区的偏移是固定的：窗口内部控件不需要跟着拖动重排。
+            // 这里的 SetAnchor 在坐标没变时会立刻返回，等于零开销
+            if (!_hasInputOffset || _loginInputRect.Width <= 0 || _loginInputRect.Height <= 0) return;
+
+            _hudWindow.AccountHud.SetAnchor(new System.Drawing.Rectangle(
+                _loginInputOffset.X, _loginInputOffset.Y,
+                _loginInputRect.Width, _loginInputRect.Height));
+        }
+
+        /// <summary>
+        /// 游戏窗口开始被拖动 / 缩放（EVENT_SYSTEM_MOVESIZESTART，UI 线程回调）。
+        ///
+        /// 拖拽期间整块 HUD 直接透明：用户这时注意力都在拖动上，看不到 HUD，
+        /// 也就不会察觉任何跟随的时序抖动；同时彻底跳过位置同步，省掉每帧的 SetWindowPos。
+        /// 用 Opacity 而不是 Hide：句柄一直存在，不会引发前台切换，状态机也不会误判。
+        /// </summary>
+        private void OnGameWindowMoveStarted()
+        {
+            _gameWindowDragging = true;
+
+            if (_hudWindow != null)
+                _hudWindow.Opacity = 0;
+        }
+
+        /// <summary>
+        /// 游戏窗口拖动 / 缩放结束（EVENT_SYSTEM_MOVESIZEEND，UI 线程回调）：
+        /// 先把窗口瞬间挪到最终位置，再恢复透明度 —— 用户看到的就是「松手即贴好」。
+        /// </summary>
+        private void OnGameWindowMoveEnded()
+        {
+            _gameWindowDragging = false;
+
+            if (_hudWindow == null) return;
+
+            // 先用 _trackedHwnd 直接读客户区挪到位，比 FindWindow 枚举一遍快
+            FollowGameWindow();
+            // 缩放会改变客户区尺寸，显隐（以及鼠标穿透）也跟着刷新一次
+            UpdateHudPositions();
+
+            _hudWindow.Opacity = 1;
+        }
+
+        /// <summary>
+        /// 收到窗口事件后的完整判定请求：只置一个标志位再排队，
         /// 拖动窗口时一帧内触发几十次也只会真正重排一次。
         /// 回调本身在 UI 线程（OUTOFCONTEXT 跟着安装线程走），这里只做合并。
+        ///
+        /// 优先级用 Send（最高）：以前用 Render，拖动时如果状态机在刷日志（Normal）、
+        /// 绑定（DataBind）有活，重排就会被一直往后推，表现就是「悬浮窗跟不上游戏窗口」。
+        /// 位置跟随已经在 FollowGameWindow（位置事件回调）里同步做完了，
+        /// 这里只处理显隐这类重活，用最高优先级也不会拖慢 UI。
         /// </summary>
         private void ScheduleUpdate()
         {
@@ -288,13 +641,60 @@ namespace NG_bear.core
                     _updatePending = false;
                     UpdateHudPositions();
                 }),
-                DispatcherPriority.Background);
+                DispatcherPriority.Send);
         }
 
-        private void HideLogHud()
+        private void HideLogOverlay()
         {
-            if (_logHudWindow != null && _logHudWindow.IsVisible)
-                _logHudWindow.Hide();
+            if (_hudWindow == null) return;
+
+            var transition = _hudWindow.LogHud.Transition;
+            if (!transition.IsVisible || transition.IsHiding) return;
+
+            // 悬浮层只会因为「游戏不是前台 / 最小化 / 关闭」被藏起来，
+            // 这些都属于窗口切换场景 —— 按需求不播动画，直接消失
+            transition.Hide(GetLogOverlayEdge(), animated: false);
+        }
+
+        /// <summary>
+        /// 账号 HUD 的动画：整块 HUD 围绕橙色按钮中心淡入 / 淡出
+        /// （缩放原点由 AccountHudView.ApplyLayout 按按钮位置设置）。
+        /// 窗口铺满客户区，拿窗口矩形判断贴边会把方向算偏，所以这里固定为 Center。
+        /// </summary>
+        private static HudEdge GetAccountHudEdge() => HudEdge.Center;
+
+        /// <summary>日志悬浮层的动画方向：面板比例换算成像素后相对游戏客户区的位置</summary>
+        private HudEdge GetLogOverlayEdge()
+        {
+            if (_hudWindow == null) return HudEdge.Center;
+
+            var gameHwnd = _windowManager.FindWindow(GameProcessName);
+            if (gameHwnd == IntPtr.Zero) return HudEdge.Center;
+
+            var client = _windowManager.GetClientScreenRect(gameHwnd);
+            var layout = _hudWindow.LogHud.GetPanelLayout();
+            var panel = new System.Drawing.Rectangle(
+                client.X + (int)Math.Round(client.Width * layout.Left),
+                client.Y + (int)Math.Round(client.Height * layout.Top),
+                (int)Math.Round(client.Width * layout.Width),
+                (int)Math.Round(client.Height * layout.Height));
+
+            return HudTransition.Resolve(panel, client);
+        }
+
+        /// <summary>
+        /// 游戏窗口是否仍处于「活跃」状态（前台，或前台是自己的 HUD，或在调整日志布局）。
+        /// 用来区分「窗口切换引起的隐藏」和「登录状态变化引起的隐藏」。
+        /// </summary>
+        private bool IsGameWindowActive()
+        {
+            var gameHwnd = _windowManager.FindWindow(GameProcessName);
+            if (gameHwnd == IntPtr.Zero) return false;
+            if (_windowManager.IsWindowMinimized(gameHwnd)) return false;
+
+            return _windowManager.IsForeground(gameHwnd)
+                || _windowManager.IsForegroundExempt()
+                || IsLogEditMode;
         }
 
         /// <summary>
@@ -304,13 +704,25 @@ namespace NG_bear.core
         {
             _trackedHwnd = gameHwnd;
 
+            // 句柄变了（游戏重启 / 换了窗口）：上一次的拖拽状态作废。
+            // 否则万一 MOVESIZEEND 没收到（拖拽中游戏被关掉），HUD 会一直停在透明状态
+            if (_gameWindowDragging)
+            {
+                _gameWindowDragging = false;
+                if (_hudWindow != null) _hudWindow.Opacity = 1;
+            }
+
+            // 只在句柄变化时记一条细节日志（只落文件）：验证「到底绑到了哪个窗口」时用
+            _logService.Detail("HUD", $"绑定游戏窗口：句柄={gameHwnd}");
+
             if (gameHwnd == IntPtr.Zero)
             {
                 _windowManager.StopWindowTracking();
                 return;
             }
 
-            _windowManager.StartWindowTracking(gameHwnd, ScheduleUpdate);
+            // 位置变化 → 只做纯 Win32 平移；前台切换 → 排一次完整判定（显隐由它收口）
+            _windowManager.StartWindowTracking(gameHwnd, FollowGameWindow, ScheduleUpdate);
         }
 
         /// <summary>
@@ -342,15 +754,6 @@ namespace NG_bear.core
 
             _trackWatchdog.Stop();
             _trackWatchdog = null;
-        }
-
-        private void CloseLogHud()
-        {
-            if (_logHudWindow != null)
-            {
-                _logHudWindow.Close();
-                _logHudWindow = null;
-            }
         }
 
         public void Dispose()

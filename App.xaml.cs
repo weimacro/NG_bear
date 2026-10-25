@@ -2,11 +2,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NG_bear.core.Capture;//注册屏幕捕获服务
 using NG_bear.core.Recognition;//注册模板匹配服务和 OCR 引擎服务
-using NG_bear.core.Services;//注册问候服务
 using NG_bear.core.Window;//注册窗口管理服务
 using NG_bear.core.Input;//注册输入模拟服务
 using NG_bear.core.Account;//注册账号仓储和账号切换服务
 using NG_bear.core.Logging;//注册日志服务
+using NG_bear.core.Overlay;//注册悬浮面板布局存储
 using NG_bear.core.StateMachine;//注册登录状态机
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.core;//注册 HUD 总调度器
@@ -23,7 +23,6 @@ public partial class App : Application
         var builder = Host.CreateApplicationBuilder();
 
         // 注册服务
-        builder.Services.AddSingleton<IGreetingService, GreetingService>();//注册问候服务
         builder.Services.AddSingleton<IScreenCapture, BitBltScreenCapture>();//注册屏幕捕获服务
         builder.Services.AddSingleton<ITemplateMatcher, OpenCvTemplateMatcher>();//注册模板匹配服务
         builder.Services.AddSingleton<IOcrEngine, PaddleOcrEngine>();//注册 OCR 引擎服务
@@ -37,6 +36,13 @@ public partial class App : Application
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "NG_bear",
                 "logs")));
+
+        // 悬浮面板布局：key → 比例（相对游戏客户区），日志 HUD 以及以后的悬浮窗口共用
+        builder.Services.AddSingleton(sp =>
+            new OverlayLayoutStore(System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "NG_bear",
+                "overlay_layout.json")));
 
         // 账号仓储：用 AddSingleton 的 lambda 形式，因为构造函数需要一个路径参数，
         // 不能直接 AddSingleton<T接口, T实现>()。路径先用「长期保存」的 %AppData%\NG_bear\accounts.json，

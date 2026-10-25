@@ -26,11 +26,32 @@ namespace NG_bear
             _hudManager = hudManager;
             _windowManager = windowManager;
 
+            // 右键「完成调整」等入口也会改变编辑态，按钮文案跟着同步
+            _hudManager.LogEditModeChanged += OnLogEditModeChanged;
+
             // 上次选过的路径要记住，省得每次重新浏览
             if (File.Exists(GamePathFile))
             {
                 GamePathTextBox.Text = File.ReadAllText(GamePathFile);
             }
+        }
+
+        /// <summary>开关日志悬浮层的布局编辑</summary>
+        private void OnEditLogLayoutClick(object sender, RoutedEventArgs e)
+        {
+            if (!_isRunning)
+            {
+                System.Windows.MessageBox.Show("请先启动辅助，日志悬浮层才会出现。", "提示",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+                return;
+            }
+
+            _hudManager.SetLogEditMode(!_hudManager.IsLogEditMode);
+        }
+
+        private void OnLogEditModeChanged(bool editing)
+        {
+            EditLogLayoutButton.Content = editing ? "完成日志布局调整" : "调整日志布局";
         }
 
         // 选择游戏路径

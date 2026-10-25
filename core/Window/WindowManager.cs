@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace NG_bear.core.Window
 {
@@ -23,6 +24,10 @@ namespace NG_bear.core.Window
         // 判断窗口是否可见
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        // 获取窗口类名：同一个进程里可能同时存在游戏主窗口和启动器界面，靠它区分
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
+        private static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         // 获取窗口矩形（含标题栏和边框）
         [DllImport("user32.dll", EntryPoint = "GetWindowRect")]
@@ -57,15 +62,6 @@ namespace NG_bear.core.Window
         [DllImport("kernel32.dll")]
         private static extern uint GetCurrentThreadId();
 
-        // 把 hWndChild 挂到 hWndNewParent 下面。返回值是「原来的父窗口」，
-        // 原来没有父窗口时，即使调用成功也返回 NULL，不能用返回值判断成败。
-        [DllImport("user32.dll", EntryPoint = "SetParent")]
-        private static extern IntPtr SetParentNative(IntPtr hWndChild, IntPtr hWndNewParent);
-
-        // 获取指定窗口的父窗口
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetParent(IntPtr hWnd);
-
         // 读取窗口样式（32 位值，所以用 LongW 版本，避免 x64 上的 LongPtr 差异）
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
         private static extern int GetWindowLongW(IntPtr hWnd, int nIndex);
@@ -96,10 +92,6 @@ namespace NG_bear.core.Window
             int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
 
         // ===== 窗口样式常量 =====
-        private const int GWL_STYLE = -16;
-        private const int WS_CHILD = 0x40000000;
-        private const int WS_POPUP = unchecked((int)0x80000000);
-
         // 扩展样式
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x00000080;   // 从 Alt+Tab 隐藏
@@ -109,6 +101,8 @@ namespace NG_bear.core.Window
         // WinEventHook 参数
         private const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;  // 窗口位置/大小变化
         private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;      // 前台窗口切换
+        private const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A;   // 开始拖动 / 缩放窗口
+        private const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;     // 结束拖动 / 缩放窗口
         private const uint WINEVENT_OUTOFCONTEXT = 0x0000;        // 不注入目标进程
         private const int OBJID_WINDOW = 0;                       // idObject = 0 表示「窗口本身」
 
@@ -117,8 +111,9 @@ namespace NG_bear.core.Window
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
         private const uint SWP_NOACTIVATE = 0x0010;
-        private const uint SWP_FRAMECHANGED = 0x0020;
-        private const uint SWP_SHOWWINDOW = 0x0040;
+        // 跨线程移动时把请求投递到窗口线程的消息队列，不让调用方阻塞等待。
+        // 同线程调用时系统直接同步处理，加了也没有副作用
+        private const uint SWP_ASYNCWINDOWPOS = 0x4000;
 
         // ===== Win32 结构体 =====
         [StructLayout(LayoutKind.Sequential)]
@@ -143,7 +138,14 @@ namespace NG_bear.core.Window
         private WinEventDelegate? _winEventProc;
         private IntPtr _locationHook = IntPtr.Zero;    // 位置/大小变化（限定到目标进程）
         private IntPtr _foregroundHook = IntPtr.Zero;  // 前台切换（系统级，无进程过滤）
+        private IntPtr _moveSizeHook = IntPtr.Zero;    // 拖动 / 缩放开始与结束（系统级）
         private IntPtr _trackedHwnd = IntPtr.Zero;     // 当前被跟踪的窗口
+
+        /// <summary>被跟踪的游戏窗口开始被拖动 / 缩放</summary>
+        public event Action? GameWindowMoveStarted;
+
+        /// <summary>被跟踪的游戏窗口结束拖动 / 缩放</summary>
+        public event Action? GameWindowMoveEnded;
 
         // 「前台豁免」窗口集合：会被 UI 线程增删、被状态机线程读取，所以用锁保护
         private readonly object _exemptLock = new object();
@@ -166,21 +168,53 @@ namespace NG_bear.core.Window
             foreach (var p in processes)
                 targetPids.Add((uint)p.Id);
 
-            IntPtr result = IntPtr.Zero;
+            // 一个游戏进程里会同时挂着好几个可见顶层窗口：游戏主窗口和启动器界面。
+            // 以前取「第一个可见窗口」，启动器可见时就会绑到启动器上，后面截图、
+            // 模板识别全在错的窗口里做，看起来就是「绑不上游戏」。
+            // 现在只认 GameProfile.MainWindowClass 这一类，并在其中优先选没最小化、面积大的。
+            // 一个类名都没命中时，退回「第一个可见窗口」，保证游戏换版本改了类名也不会彻底失效。
+            IntPtr best = IntPtr.Zero;
+            int bestScore = int.MinValue;
+            IntPtr firstVisible = IntPtr.Zero;
 
-            // 枚举所有顶层窗口，找到属于目标进程的第一个可见窗口
             EnumWindows((hWnd, lParam) =>
             {
                 GetWindowThreadProcessId(hWnd, out uint pid);
-                if (targetPids.Contains(pid) && IsWindowVisible(hWnd))
+                if (!targetPids.Contains(pid) || !IsWindowVisible(hWnd))
+                    return true;
+
+                if (firstVisible == IntPtr.Zero)
+                    firstVisible = hWnd;
+
+                var className = new StringBuilder(256);
+                GetClassNameW(hWnd, className, className.Capacity);
+                if (!string.Equals(className.ToString(), GameProfile.MainWindowClass,
+                        StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                bool minimized = IsIconic(hWnd);
+                var rect = GetWindowRect(hWnd);
+
+                // 类名对了但尺寸异常（0x0 之类）：说明还没初始化好，继续等下一帧
+                if (!minimized && (rect.Width < 200 || rect.Height < 200))
+                    return true;
+
+                // 没最小化的更可用；同档再比面积
+                int score = minimized
+                    ? 0
+                    : 10_000 + Math.Min(rect.Width * rect.Height / 1000, 9_000);
+
+                if (score > bestScore)
                 {
-                    result = hWnd;
-                    return false; // 找到了，停止枚举
+                    bestScore = score;
+                    best = hWnd;
                 }
-                return true; // 继续
+
+                // 已经拿到「没最小化的游戏主窗口」：不可能有更好的了，停止枚举
+                return minimized;
             }, IntPtr.Zero);
 
-            return result;
+            return best != IntPtr.Zero ? best : firstVisible;
         }
 
         public bool IsForeground(IntPtr hwnd)
@@ -203,7 +237,11 @@ namespace NG_bear.core.Window
         public bool IsForegroundExempt()
         {
             IntPtr foreground = GetForegroundWindow();
-            if (foreground == IntPtr.Zero) return false;
+
+            // 前台为空是窗口切换过程中的瞬时状态（激活 / 去掉活动样式时都会出现一帧）。
+            // 这不能当成「用户切到别的程序」：算成豁免，HUD 就不会因为这一帧先藏再显示，
+            // 反复点 HUD 按钮时也就不会闪
+            if (foreground == IntPtr.Zero) return true;
 
             lock (_exemptLock) { return _foregroundExempt.Contains(foreground); }
         }
@@ -241,46 +279,6 @@ namespace NG_bear.core.Window
                 clientRect.Bottom - clientRect.Top);
         }
 
-        public Point ClientToScreen(IntPtr hwnd, Point clientPoint)
-        {
-            POINT point = new POINT { X = clientPoint.X, Y = clientPoint.Y };
-            ClientToScreenNative(hwnd, ref point);
-            return new Point(point.X, point.Y);
-        }
-
-        public bool SetParent(IntPtr childHwnd, IntPtr parentHwnd)
-        {
-            if (childHwnd == IntPtr.Zero || parentHwnd == IntPtr.Zero)
-                return false;
-
-            // 1. 样式必须先改：把「顶层弹出窗口」换成「子窗口」。
-            //    只调 SetParent 而不改样式的话，子窗口只是被父窗口「拥有」，
-            //    父窗口移动、缩放、最小化时它不会自动跟随，达不到 HUD 的效果。
-            int style = GetWindowLongW(childHwnd, GWL_STYLE);
-            style = (style & ~WS_POPUP) | WS_CHILD;
-            SetWindowLongW(childHwnd, GWL_STYLE, style);
-
-            // 2. 真正挂到父窗口下面（这一步之后用它来验证结果）
-            SetParentNative(childHwnd, parentHwnd);
-
-            // 3. 样式变更需要 SWP_FRAMECHANGED 才会生效。
-            //    成为子窗口后，坐标是相对父窗口客户区的，这里放到客户区左上角 (10, 10)
-            SetWindowPos(childHwnd, IntPtr.Zero, 10, 10, 0, 0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-
-            // 4. SetParent 的返回值是「原来的父窗口」，原来没有父窗口时即使成功也是 NULL，
-            //    所以用 GetParent 判断是否真的挂上去了
-            return GetParent(childHwnd) == parentHwnd;
-        }
-
-        public void HideFromAltTab(IntPtr hwnd)
-        {
-            // ShowInTaskbar="False" 只隐藏任务栏图标，Alt+Tab 列表不受它影响，
-            // 必须加上 WS_EX_TOOLWINDOW 扩展样式才能真正从 Alt+Tab 里去掉
-            int exStyle = GetWindowLongW(hwnd, GWL_EXSTYLE);
-            SetWindowLongW(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
-        }
-
         public void SetHudStyles(IntPtr hwnd)
         {
             // WS_EX_TOOLWINDOW —— 从 Alt+Tab 列表里去掉，这个样式一直保留。
@@ -309,15 +307,17 @@ namespace NG_bear.core.Window
         public void ResizeWindow(IntPtr hwnd, int width, int height)
         {
             // 只改尺寸，不动位置、不改 Z 序、不激活（避免抢走游戏焦点）
+            // ASYNCWINDOWPOS：调用线程和窗口线程不一致时只投递不等待，
+            // 移动指令能插到窗口线程消息队列里，不会被调用方的重绘拖住
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height,
-                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
 
         public void MoveWindow(IntPtr hwnd, int x, int y)
         {
             // 只改位置，不动尺寸、不改 Z 序、不激活
             SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
 
         public void ForceFocusToWindow(IntPtr hwnd)
@@ -342,7 +342,7 @@ namespace NG_bear.core.Window
             AttachThreadInput(currentThread, targetThread, false);
         }
 
-        public void StartWindowTracking(IntPtr hwnd, Action onMoved)
+        public void StartWindowTracking(IntPtr hwnd, Action onMoved, Action? onForegroundChanged = null)
         {
             if (hwnd == IntPtr.Zero || onMoved == null) return;
 
@@ -352,11 +352,24 @@ namespace NG_bear.core.Window
 
             _winEventProc = (hWinEventHook, eventType, target, idObject, idChild, dwEventThread, dwmsEventTime) =>
             {
-                // 前台切换也通知一次：游戏是否在前台直接决定 HUD 显不显示，
-                // 而「切回游戏」时窗口位置并没有变，光靠 LOCATIONCHANGE 收不到。
+                // 拖动 / 缩放开始与结束：只有被跟踪的那个窗口才通知
+                if (eventType == EVENT_SYSTEM_MOVESIZESTART)
+                {
+                    if (target == _trackedHwnd) GameWindowMoveStarted?.Invoke();
+                    return;
+                }
+
+                if (eventType == EVENT_SYSTEM_MOVESIZEEND)
+                {
+                    if (target == _trackedHwnd) GameWindowMoveEnded?.Invoke();
+                    return;
+                }
+
+                // 前台切换单独走一个回调：游戏是否在前台直接决定 HUD 显不显示，
+                // 需要重新做一次完整的显隐判定；而位置变化只做平移，两者开销差很多
                 if (eventType == EVENT_SYSTEM_FOREGROUND)
                 {
-                    onMoved();
+                    (onForegroundChanged ?? onMoved)();
                     return;
                 }
 
@@ -376,6 +389,12 @@ namespace NG_bear.core.Window
             _foregroundHook = SetWinEventHook(
                 EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
                 IntPtr.Zero, _winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+
+            // 拖动 / 缩放开始与结束：也是系统级事件（被拖的是别的进程的窗口），
+            // 回调里再用 _trackedHwnd 过滤成「只关心游戏窗口」
+            _moveSizeHook = SetWinEventHook(
+                EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND,
+                IntPtr.Zero, _winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
         }
 
         public void StopWindowTracking()
@@ -390,6 +409,12 @@ namespace NG_bear.core.Window
             {
                 UnhookWinEvent(_foregroundHook);
                 _foregroundHook = IntPtr.Zero;
+            }
+
+            if (_moveSizeHook != IntPtr.Zero)
+            {
+                UnhookWinEvent(_moveSizeHook);
+                _moveSizeHook = IntPtr.Zero;
             }
 
             _winEventProc = null;

@@ -1,0 +1,78 @@
+<UserControl x:Class="NG_bear.Views.LogHudView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="clr-namespace:NG_bear.Views.Controls"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        MouseRightButtonDown="OnMouseRightButtonDown">
+    <!-- 日志悬浮层的界面部分（UserControl），铺在 UnifiedHudWindow 的根 Canvas 上。
+         参考 BetterGI 的 MaskWindow 思路：整块画布铺满游戏客户区，
+         日志面板是画布上的一个「可拖动控件」，按比例定位，换分辨率也不会跑偏。
+         平时不接收鼠标，点击直接落到下面的游戏上；进入布局编辑后才临时接管鼠标，右键退出。
+         显隐 / 尺寸 / 跟随由 HudManager 统一管理。 -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Views/Styles/HudTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Canvas x:Name="OverlayCanvas" Background="{x:Null}" ClipToBounds="True">
+
+        <ctrl:OverlayPanel x:Name="LogPanel"
+                           LayoutKey="LogPanel"
+                           MinWidth="220" MinHeight="90">
+            <Border Style="{StaticResource HudLogPanelBorder}">
+                <Grid Margin="9,6,9,6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 标题行：编辑时右侧给出退出提示 -->
+                    <Grid Grid.Row="0" Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TitleText"
+                                   Grid.Column="0"
+                                   Text="运行日志"
+                                   FontSize="11"
+                                   Foreground="#CCFFFFFF"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock x:Name="EditHint"
+                                   Grid.Column="1"
+                                   Text="拖动调整 · 右键完成"
+                                   FontSize="10"
+                                   Foreground="{StaticResource HudAccent}"
+                                   VerticalAlignment="Center"
+                                   Visibility="Collapsed"/>
+                    </Grid>
+
+                    <!-- 日志主体：不可点击，滚轮 / 点击都穿透给游戏；新日志自动滚到底 -->
+                    <ScrollViewer x:Name="LogScrollViewer"
+                                  Grid.Row="1"
+                                  VerticalScrollBarVisibility="Hidden"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  IsHitTestVisible="False"
+                                  Focusable="False">
+                        <ItemsControl ItemsSource="{Binding Logs}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding FormattedText}"
+                                               Foreground="{Binding Color}"
+                                               FontFamily="Consolas"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               Margin="0,1"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </ctrl:OverlayPanel>
+    </Canvas>
+</UserControl>

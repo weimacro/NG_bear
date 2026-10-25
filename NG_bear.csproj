@@ -7,23 +7,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
-    <Platforms>AnyCPU;x64</Platforms>
+    <Platforms>x64</Platforms>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="H.InputSimulator" Version="1.5.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.13" />
-    <PackageReference Include="MouseKeyHook" Version="5.7.1" />
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
     <PackageReference Include="OpenCvSharp4.Extensions" Version="4.13.0.20260627" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
-    <PackageReference Include="OpenCvSharp4.Windows" Version="4.13.0.20260627" />
-    <PackageReference Include="PaddleOCRSharp" Version="6.2.0" />
     <PackageReference Include="Sdcb.PaddleInference" Version="3.3.1" />
     <PackageReference Include="Sdcb.PaddleInference.runtime.win64.mkl" Version="3.3.1.70" />
     <PackageReference Include="Sdcb.PaddleOCR" Version="3.3.1" />
     <PackageReference Include="Sdcb.PaddleOCR.Models.Local" Version="3.3.1" />
-    <PackageReference Include="Sdcb.PaddleOCR.Models.LocalV4" Version="2.7.0.1" />
     <PackageReference Include="System.Drawing.Common" Version="10.0.13" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
   </ItemGroup>
@@ -31,15 +26,19 @@
     <Folder Include="core\StateMachine\" />
     <Folder Include="Views\" />
     <Folder Include="ViewModels\" />
-    <Folder Include="Services\" />
-    <Folder Include="Models\" />
-    <Folder Include="Assets\" />
   </ItemGroup>
-	<!-- 自动复制 PaddleOCR 原生 DLL 到输出目录 -->
-	<Target Name="CopyPaddleNativeLibs" AfterTargets="Build">
-		<ItemGroup>
-			<PaddleLibs Include="$(NuGetPackageRoot)paddle.runtime.win_x64\**\runtimes\win-x64\native\**\*.*" />
-		</ItemGroup>
+  <!-- PaddleOCR 的原生 DLL 不在普通 lib 复制范围内，需要手工从 NuGet 缓存里取。
+       放在 Target 外面：Target 的 Inputs/Outputs 要在求值阶段就能拿到这份文件列表。 -->
+  <ItemGroup>
+    <PaddleLibs Include="$(NuGetPackageRoot)paddle.runtime.win_x64\**\runtimes\win-x64\native\**\*.*" />
+  </ItemGroup>
+
+	<!-- 自动复制 PaddleOCR 原生 DLL 到输出目录。
+	     Inputs/Outputs 让 MSBuild 在源文件没变时整段跳过：以前每次 Build 都重复复制几百 MB，
+	     这既是输出目录膨胀的原因，也是 Debug 启动前等待变长的主要来源。 -->
+	<Target Name="CopyPaddleNativeLibs" AfterTargets="Build"
+	        Inputs="@(PaddleLibs)"
+	        Outputs="@(PaddleLibs->'$(OutputPath)%(Filename)%(Extension)')">
 		<Copy SourceFiles="@(PaddleLibs)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
 	</Target>
 </Project>

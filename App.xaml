@@ -9,6 +9,8 @@
                 <!-- Wpf.Ui 主题与控件样式：FluentWindow / NavigationView 等控件依赖它们 -->
                 <ui:ThemesDictionary Theme="Dark" />
                 <ui:ControlsDictionary />
+                <!-- 悬浮面板模板（日志 HUD 以及以后的悬浮窗口共用） -->
+                <ResourceDictionary Source="/Views/Controls/OverlayPanelStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

@@ -1,12 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NG_bear.core.Account;
-using NG_bear.core.Window;
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using System.Windows;
 
 namespace NG_bear.ViewModels
 {
@@ -26,28 +24,21 @@ namespace NG_bear.ViewModels
     {
         private readonly IAccountRepository _accountRepository;
         private readonly IAccountSwitcher _accountSwitcher;
-        private readonly IWindowManager _windowManager;
-
-        // HUD 自己的窗口句柄，由 HudWindow 加载后传进来，用来动态开关 NOACTIVATE
-        private IntPtr _hudHwnd = IntPtr.Zero;
 
         // 标记：本次编辑是否重置过密码（用于 HasUnsavedChanges 判断）
         private bool _passwordReset;
 
-        public HudViewModel(IAccountRepository repo, IAccountSwitcher switcher, IWindowManager windowManager)
+        public HudViewModel(IAccountRepository repo, IAccountSwitcher switcher)
         {
             _accountRepository = repo;
             _accountSwitcher = switcher;
-            _windowManager = windowManager;
             ReloadAccounts();
         }
 
-        public void AttachHudHandle(IntPtr hwnd) => _hudHwnd = hwnd;
-
         // ========== 确认框 ==========
         // 刻意不用系统 MessageBox：它是一个新的顶层窗口，弹出后会抢走前台焦点，
-        // 状态机检测到游戏不在前台就会隐藏 HUD（HideHud → ForceExitEditMode → SelectedAccount 被清空）。
-        // 改成由 HudWindow 在 HUD 内部显示遮罩层，全程不改变前台窗口。
+        // 状态机检测到游戏不在前台就会隐藏 HUD（HideHud → ForceCloseDialog → SelectedAccount 被清空）。
+        // 改成由 AccountHudView 在 HUD 内部显示遮罩层，全程不改变前台窗口。
 
         /// <summary>UI 层订阅：显示确认框并返回用户选择</summary>
         public event Func<string, ConfirmButtons, bool, Task<ConfirmChoice>>? ConfirmRequested;
@@ -74,52 +65,17 @@ namespace NG_bear.ViewModels
                 if (_selectedAccount == value) return;
                 _selectedAccount = value;
                 OnPropertyChanged();
-
-                // 从添加模式切到编辑模式
-                if (value != null && IsAddingNew)
-                    IsAddingNew = false;
-                if (value != null)
-                    LoadEditFieldsFromSelected();
             }
         }
 
-        /// <summary>
-        /// 尝试选中某个账号。有未保存修改时弹三选项。
-        /// 返回 false 表示用户取消，UI 层应还原选中状态。
-        /// </summary>
-        public async Task<bool> TrySelectAccountAsync(AccountViewModel? newSelection)
-        {
-            if (_selectedAccount == newSelection) return true;
+        /// <summary>右键菜单点击“修改”前，由界面代码把目标行设为选中</summary>
+        public void SelectAccount(AccountViewModel? account) => SelectedAccount = account;
 
-            if (HasUnsavedChanges)
-            {
-                var choice = await AskAsync("当前有未保存的修改，是否保存？", ConfirmButtons.YesNoCancel);
+        // ========== 编辑弹窗状态 ==========
 
-                if (choice == ConfirmChoice.Cancel) return false;
-                if (choice == ConfirmChoice.Yes) await SaveEditInternalAsync();
-                // No：放弃修改
-            }
-
-            SelectedAccount = newSelection;
-            return true;
-        }
-
-        // ========== 编辑区状态 ==========
-
+        // HUD 只有账号列表；账号编辑 / 添加走弹窗，由它自己的状态控制显示
         [ObservableProperty]
-        private bool isEditMode;
-
-        // 窗口尺寸：纯列表模式窄，编辑模式宽（界面绑 Width / Height）
-        // 宽度只在这里配置：改 ListModeWidth 一处，编辑模式总宽度和 HUD 的定位都会自动跟随
-        public const double ListModeWidth = 280;                 // 列表模式（窄）宽度
-        public const double EditPanelWidth = 300;                // 右侧编辑面板展开时额外增加的宽度
-        public const double EditModeWidth = ListModeWidth + EditPanelWidth;
-
-        [ObservableProperty]
-        private double hudWidth = ListModeWidth;
-
-        [ObservableProperty]
-        private double hudHeight = 420;
+        private bool isDialogOpen;
 
         [ObservableProperty]
         private bool isAddingNew;
@@ -136,152 +92,39 @@ namespace NG_bear.ViewModels
         [ObservableProperty]
         private bool isPasswordEditable;
 
-        // 账号管理按钮的文字
-        public string EditModeButtonText => IsEditMode ? "退出账号管理" : "账号管理";
-
-        // 编辑区标题
-        public string EditTitle => IsAddingNew ? "账号添加" : "账号编辑";
+        // 编辑弹窗标题
+        public string EditTitle => IsAddingNew ? "添加账号" : "修改账号";
 
         // 保存按钮文字
         public string SaveButtonText => IsAddingNew ? "添加" : "更新数据";
 
-        // 是否允许点击“添加新账号”
-        public bool CanAddNew => !IsAddingNew;
-
-        // 是否有未保存修改
-        public bool HasUnsavedChanges
-        {
-            get
-            {
-                if (IsAddingNew)
-                {
-                    return !string.IsNullOrEmpty(EditDisplayName)
-                        || !string.IsNullOrEmpty(EditAccountName)
-                        || !string.IsNullOrEmpty(EditPassword);
-                }
-
-                if (SelectedAccount == null) return false;
-
-                var o = SelectedAccount.Raw;
-                if (EditDisplayName != o.DisplayName) return true;
-                if (EditAccountName != o.AccountName) return true;
-                if (_passwordReset) return true;
-                if (IsPasswordEditable && !string.IsNullOrEmpty(EditPassword)) return true;
-                return false;
-            }
-        }
-
         // 密码清空事件：UI 层订阅，收到后清空 PasswordBox
         public event Action? PasswordShouldClear;
-
-        // 尺寸变化时请求 UI 层调整窗口（SetParent 成子窗口后 WPF 的 Width/Height 不总生效）
-        public event Action<double, double>? SizeRequested;
-
-        partial void OnIsEditModeChanged(bool value)
-        {
-            OnPropertyChanged(nameof(EditModeButtonText));
-        }
 
         // 属性变化时刷新依赖属性
         partial void OnIsAddingNewChanged(bool value)
         {
             OnPropertyChanged(nameof(EditTitle));
             OnPropertyChanged(nameof(SaveButtonText));
-            OnPropertyChanged(nameof(CanAddNew));
-        }
-
-        partial void OnHudWidthChanged(double value)
-        {
-            SizeRequested?.Invoke(HudWidth, HudHeight);
-        }
-
-        partial void OnHudHeightChanged(double value)
-        {
-            SizeRequested?.Invoke(HudWidth, HudHeight);
         }
 
         // ========== 命令 ==========
 
+        /// <summary>右键菜单「修改」：把选中账号载入弹窗并打开</summary>
         [RelayCommand]
-        private async Task ToggleEditMode()
+        private void BeginEdit()
         {
-            if (IsEditMode)
-            {
-                // 退出编辑区前检查未保存
-                if (HasUnsavedChanges)
-                {
-                    var choice = await AskAsync("有未保存的修改，是否保存？", ConfirmButtons.YesNoCancel);
-                    if (choice == ConfirmChoice.Cancel) return;
-                    if (choice == ConfirmChoice.Yes) await SaveEditInternalAsync();
-                }
+            if (SelectedAccount == null) return;
 
-                IsEditMode = false;
-                SelectedAccount = null;
-                IsAddingNew = false;
-
-                // 恢复 NOACTIVATE（HUD 不再抢游戏焦点），窗口缩回列表模式尺寸
-                HudWidth = ListModeWidth;
-
-                if (_hudHwnd != IntPtr.Zero)
-                    _windowManager.SetNoActivate(_hudHwnd, true);
-
-                // 关键：HUD 在编辑模式已经拿到过键盘焦点，
-                // 加 NOACTIVATE 只是让「以后不再被激活」，已持有的焦点不会自动释放，
-                // 这里主动把焦点还给游戏窗口
-                var gameHwnd = _windowManager.FindWindow("netcraft.exe");
-                if (gameHwnd != IntPtr.Zero)
-                    _windowManager.ForceFocusToWindow(gameHwnd);
-            }
-            else
-            {
-                IsEditMode = true;
-
-                // 扩大窗口，给右侧编辑区腾地方
-                HudWidth = EditModeWidth;
-
-                // 去掉 NOACTIVATE 并激活 HUD，编辑框才能拿到键盘焦点
-                if (_hudHwnd != IntPtr.Zero)
-                {
-                    _windowManager.SetNoActivate(_hudHwnd, false);
-                    _windowManager.Activate(_hudHwnd);
-                }
-
-                // 进入时如果未选中任何账号，默认进入添加模式
-                if (SelectedAccount == null && !IsAddingNew)
-                    await AddNewInternalAsync();
-            }
-        }
-
-        /// <summary>
-        /// 强制退出编辑模式（不弹提示，放弃修改）
-        /// </summary>
-        public void ForceExitEditMode()
-        {
-            if (!IsEditMode) return;
-
-            IsEditMode = false;
-            SelectedAccount = null;
             IsAddingNew = false;
-            HudWidth = ListModeWidth; // 恢复小窗口尺寸
-
-            if (_hudHwnd != IntPtr.Zero)
-            {
-                _windowManager.SetNoActivate(_hudHwnd, true);
-            }
+            LoadEditFieldsFromSelected();
+            IsDialogOpen = true;
         }
 
+        /// <summary>右键菜单「添加新账号」：清空字段，以添加模式打开弹窗</summary>
         [RelayCommand]
-        private async Task AddNew() => await AddNewInternalAsync();
-
-        private async Task AddNewInternalAsync()
+        private void AddNew()
         {
-            if (HasUnsavedChanges)
-            {
-                var choice = await AskAsync("有未保存的修改，是否保存？", ConfirmButtons.YesNoCancel);
-                if (choice == ConfirmChoice.Cancel) return;
-                if (choice == ConfirmChoice.Yes) await SaveEditInternalAsync();
-            }
-
             SelectedAccount = null;
             IsAddingNew = true;
             EditDisplayName = "";
@@ -290,6 +133,21 @@ namespace NG_bear.ViewModels
             IsPasswordEditable = true;
             _passwordReset = false;
 
+            PasswordShouldClear?.Invoke();
+            IsDialogOpen = true;
+        }
+
+        [RelayCommand]
+        private void CancelEdit() => ForceCloseDialog();
+
+        /// <summary>强制关闭编辑弹窗（不保存）：HUD 收起 / 被隐藏时调用</summary>
+        public void ForceCloseDialog()
+        {
+            if (!IsDialogOpen) return;
+
+            IsDialogOpen = false;
+            IsAddingNew = false;
+            EditPassword = "";
             PasswordShouldClear?.Invoke();
         }
 
@@ -325,6 +183,9 @@ namespace NG_bear.ViewModels
                 IsAddingNew = false;
                 _passwordReset = false;
                 IsPasswordEditable = !vm.HasPassword;
+                EditPassword = "";
+                PasswordShouldClear?.Invoke();
+                IsDialogOpen = false;
                 return;
             }
 
@@ -350,12 +211,13 @@ namespace NG_bear.ViewModels
             IsPasswordEditable = !SelectedAccount.HasPassword;
             EditPassword = "";
             PasswordShouldClear?.Invoke();
+            IsDialogOpen = false;
         }
 
         [RelayCommand]
         private async Task ResetPassword()
         {
-            // 弹框前先抓局部变量：await 期间 SelectedAccount 可能被 ForceExitEditMode 清空
+            // 弹框前先抓局部变量：await 期间 SelectedAccount 可能被收起 HUD 清空
             var selected = SelectedAccount;
             if (selected == null) return;
 
@@ -383,19 +245,10 @@ namespace NG_bear.ViewModels
         }
 
         [RelayCommand]
-        private void ResetFields()
-        {
-            if (SelectedAccount == null) return;
-            EditDisplayName = SelectedAccount.Raw.DisplayName;
-            EditAccountName = SelectedAccount.Raw.AccountName;
-            // 密码不在恢复范围内
-        }
-
-        [RelayCommand]
         private async Task DeleteAccount()
         {
             // 弹框前先把选中项抓成局部变量：await 期间 HudManager 可能因登录状态变化
-            // 调用 ForceExitEditMode()，把 SelectedAccount 置为 null
+            // 收起 HUD，把 SelectedAccount 置为 null
             var selected = SelectedAccount;
             if (selected == null) return;
 
@@ -420,8 +273,8 @@ namespace NG_bear.ViewModels
             Accounts.Remove(selected);
             SelectedAccount = null;
 
-            // 删除后让编辑区切到「添加账号」状态，避免残留被删账号的信息
-            await AddNewInternalAsync();
+            // 弹窗里删除时一并关掉，回到纯列表
+            ForceCloseDialog();
         }
 
         /// <summary>
@@ -449,7 +302,7 @@ namespace NG_bear.ViewModels
             _accountRepository.Save(all);
         }
 
-        // 双击列表项触发的切换
+        // 列表行要求切换账号（点击已选中行 / 切换按钮）时触发的切换
         private void OnSwitchRequested(Account account)
         {
             // 放到后台线程执行，避免阻塞 UI

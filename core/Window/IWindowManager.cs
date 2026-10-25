@@ -20,15 +20,6 @@ namespace NG_bear.core.Window
         // 获取客户区在屏幕上的矩形（不含标题栏和边框）
         Rectangle GetClientScreenRect(IntPtr hwnd);
 
-        // 把客户区内的坐标转换成屏幕坐标
-        Point ClientToScreen(IntPtr hwnd, Point clientPoint);
-
-        // 把 childHwnd 变成 parentHwnd 的子窗口（HUD 跟随游戏窗口移动/最小化）
-        bool SetParent(IntPtr childHwnd, IntPtr parentHwnd);
-
-        // 从 Alt+Tab 列表里去掉（ShowInTaskbar=False 做不到这一点）
-        void HideFromAltTab(IntPtr hwnd);
-
         // 设置 HUD 的扩展样式：从 Alt+Tab 隐藏（WS_EX_TOOLWINDOW，永久保留）
         void SetHudStyles(IntPtr hwnd);
 
@@ -46,10 +37,22 @@ namespace NG_bear.core.Window
         // 强制把键盘焦点设置到指定窗口（跨进程也能用）
         void ForceFocusToWindow(IntPtr hwnd);
 
-        // 监听窗口的位置/大小变化，以及前台窗口切换；发生变化时回调 onMoved。
+        // 监听窗口的位置/大小变化，以及前台窗口切换。
+        //   onMoved             —— 位置/大小变化（拖动游戏窗口时每个像素都会触发，必须够轻）
+        //   onForegroundChanged —— 前台窗口切换（切走 / 切回游戏，用来重新判定 HUD 显隐）
+        // 两者传 null 时都退回到 onMoved。
         // WinEventHook 是 OUTOFCONTEXT 模式，回调跟着「安装钩子的线程」走，
         // 所以必须在 UI 线程调用本方法，否则回调永远收不到。
-        void StartWindowTracking(IntPtr hwnd, Action onMoved);
+        void StartWindowTracking(IntPtr hwnd, Action onMoved, Action? onForegroundChanged = null);
+
+        /// <summary>
+        /// 被跟踪的游戏窗口开始被拖动 / 缩放（EVENT_SYSTEM_MOVESIZESTART）。
+        /// HUD 在这段时间里直接隐身，松手再瞬间出现，避免跟随时序抖动。
+        /// </summary>
+        event Action? GameWindowMoveStarted;
+
+        /// <summary>被跟踪的游戏窗口结束拖动 / 缩放（EVENT_SYSTEM_MOVESIZEEND）</summary>
+        event Action? GameWindowMoveEnded;
 
         // 停止监听（重复调用无害）
         void StopWindowTracking();
@@ -67,7 +70,9 @@ namespace NG_bear.core.Window
         // 注销「前台豁免」
         void UnregisterForegroundExempt(IntPtr hwnd);
 
-        // 当前前台窗口是不是已登记的「前台豁免」窗口
+        // 当前前台窗口是不是已登记的「前台豁免」窗口。
+        // 注意：系统没有前台窗口（切换过程中的瞬时状态）时也返回 true，
+        // 避免 HUD 因为这一帧被误判成「用户切走了」
         bool IsForegroundExempt();
     }
 }

@@ -1,0 +1,69 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctrl="clr-namespace:NG_bear.Views.Controls">
+
+    <!-- ===== 悬浮面板模板（参考 BetterGI 的 AdjustableOverlayItem） =====
+         内容层永远在下面；编辑模式时叠一层透明 Thumb 接管拖动、右下角出缩放手柄，
+         再叠一圈蓝色虚线框提示「现在可以拖动」。非编辑模式三者全部隐藏/不参与命中测试。 -->
+    <Style TargetType="{x:Type ctrl:OverlayPanel}">
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ctrl:OverlayPanel}">
+                    <Grid>
+                        <Border Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Stretch"/>
+                        </Border>
+
+                        <!-- 拖动层：透明但可命中，覆盖整个面板。
+                             必须自带透明模板：全局主题（WPF-UI）给 Thumb 的默认模板带底色，
+                             直接用一个裸 Thumb 会把整个面板盖成一块白板。 -->
+                        <Thumb x:Name="PART_MoveThumb"
+                               Cursor="SizeAll"
+                               Focusable="False"
+                               Visibility="Collapsed">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Border Background="Transparent"/>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+
+                        <!-- 右下角缩放手柄 -->
+                        <Thumb x:Name="PART_ResizeThumb"
+                               Width="18" Height="18"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,3,3"
+                               Cursor="SizeNWSE"
+                               Focusable="False"
+                               Visibility="Collapsed">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Border Background="#33000000" CornerRadius="3">
+                                        <Line X1="5" Y1="16" X2="16" Y2="5"
+                                              Stroke="#FF64B5F6" StrokeThickness="1.4"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+
+                        <!-- 编辑态提示框 -->
+                        <Rectangle x:Name="EditFrame"
+                                   Stroke="#FF64B5F6"
+                                   StrokeThickness="1"
+                                   StrokeDashArray="4 3"
+                                   Fill="Transparent"
+                                   IsHitTestVisible="False"
+                                   Visibility="Collapsed"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

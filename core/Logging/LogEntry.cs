@@ -1,15 +1,17 @@
-using System;
+﻿using System;
 using System.Windows.Media;
 
 namespace NG_bear.core.Logging
 {
     // 日志级别：决定这一行在日志 HUD 里显示成什么颜色
+    // Detail：只写本地文件、不在界面显示（排查用的细节）
     public enum LogLevel
     {
         Info,
         Warning,
         Error,
-        Action
+        Action,
+        Detail
     }
 
     public class LogEntry
@@ -30,6 +32,7 @@ namespace NG_bear.core.Logging
             LogLevel.Warning => Brushes.Orange,
             LogLevel.Error => Brushes.IndianRed,
             LogLevel.Action => Brushes.LightGreen,
+            LogLevel.Detail => Brushes.Gray,
             _ => Brushes.White
         };
     }

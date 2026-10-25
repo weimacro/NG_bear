@@ -4,32 +4,30 @@ namespace NG_bear.core.Recognition
 {
     public class OpenCvTemplateMatcher : ITemplateMatcher
     {
-        // 阈值：相似度超过这个值，才认为“找到了”
-        // 你自己决定设多少，比如 0.8
-        private const double MatchThreshold = 0.8;
-
-        public MatchResult Find(Mat bigImage, Mat templateImage)
+        public MatchResult Find(Mat bigImage, Mat templateImage, double threshold = 0.8,
+            TemplateMatchModes mode = TemplateMatchModes.CCoeffNormed)
         {
-            // 1. 创建结果矩阵
-            //    尺寸 = (大图宽 - 模板宽 + 1, 大图高 - 模板高 + 1)
-            var result = new Mat(
-                bigImage.Height - templateImage.Height + 1,  // 高度
-                bigImage.Width - templateImage.Width + 1,    // 宽度
+            // 空图或模板比大图还大：直接当作没找到，避免 MatchTemplate 抛异常
+            if (bigImage.Empty() || templateImage.Empty()
+                || templateImage.Width > bigImage.Width
+                || templateImage.Height > bigImage.Height)
+            {
+                return new MatchResult { IsFound = false, X = 0, Y = 0, Confidence = 0 };
+            }
+
+            // 结果矩阵的尺寸固定，用完必须释放（之前没有 using，每轮都泄漏一块内存）
+            using var result = new Mat(
+                bigImage.Height - templateImage.Height + 1,
+                bigImage.Width - templateImage.Width + 1,
                 MatType.CV_32FC1);
 
-            // 2. 执行模板匹配
-            //    提示：Cv2.MatchTemplate(大图, 小图, 结果矩阵, 匹配模式)
-            //    匹配模式用 TemplateMatchModes.CCoeffNormed
-            Cv2.MatchTemplate(bigImage, templateImage, result, TemplateMatchModes.CCoeffNormed);
+            Cv2.MatchTemplate(bigImage, templateImage, result, mode);
 
-            // 3. 找结果矩阵里的最大值和它的位置
-            //    提示：Cv2.MinMaxLoc(result, out minVal, out maxVal, out minLoc, out maxLoc)
             Cv2.MinMaxLoc(result, out _, out double maxVal, out _, out Point maxLoc);
 
-            // 4. 根据 maxVal 和阈值，构造 MatchResult 并返回
             return new MatchResult
             {
-                IsFound = maxVal >= MatchThreshold,
+                IsFound = maxVal >= threshold,
                 X = maxLoc.X,
                 Y = maxLoc.Y,
                 Confidence = maxVal

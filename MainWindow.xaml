@@ -80,6 +80,14 @@
                                    FontSize="16" FontWeight="Bold"
                                    Click="OnToggleRunClick"
                                    Appearance="Primary" />
+
+                        <!-- 日志悬浮层的布局编辑：开启后可直接在游戏画面上拖动 / 缩放日志面板 -->
+                        <ui:Button x:Name="EditLogLayoutButton"
+                                   Content="调整日志布局"
+                                   Width="220" Height="34"
+                                   Margin="0,14,0,0"
+                                   Click="OnEditLogLayoutClick"
+                                   Appearance="Secondary" />
                     </StackPanel>
                 </Grid>
             </Border>

@@ -1,0 +1,68 @@
+using NG_bear.core.Logging;
+using NG_bear.core.Overlay;
+using NG_bear.core.Window;
+using NG_bear.ViewModels;
+using System.Windows;
+
+namespace NG_bear.Views
+{
+    /// <summary>
+    /// 唯一的全屏透明 HUD 窗口（统一平台）。
+    /// 账号 HUD、日志悬浮层都是根 Canvas 上的 UserControl 子元素，
+    /// 尺寸 = 游戏客户区、位置 = 客户区左上角，由 HudManager 用 Win32 驱动。
+    ///
+    /// 后添加的子元素在上层，所以先加日志、后加账号：
+    /// 账号按钮 / 面板始终压在日志面板之上。
+    /// </summary>
+    public partial class UnifiedHudWindow : Window
+    {
+        /// <summary>账号 HUD（按钮 + 账号列表面板）</summary>
+        public AccountHudView AccountHud { get; }
+
+        /// <summary>日志悬浮层</summary>
+        public LogHudView LogHud { get; }
+
+        public UnifiedHudWindow(
+            HudViewModel viewModel,
+            IWindowManager windowManager,
+            ILogService logService,
+            OverlayLayoutStore layoutStore)
+        {
+            InitializeComponent();
+
+            LogHud = new LogHudView(logService, layoutStore);
+            AccountHud = new AccountHudView(viewModel, windowManager);
+
+            // Canvas 子元素不会自动拉伸，这里按画布尺寸手动铺满
+            HudCanvas.Children.Add(LogHud);
+            HudCanvas.Children.Add(AccountHud);
+
+            HudCanvas.SizeChanged += (_, _) => SyncChildSizes();
+            SyncChildSizes();
+
+            // 窗口尺寸由 HudManager 用 Win32 撑满客户区，WPF 的 Width/Height 属性不会自己跟着变。
+            // 不同步的话，依赖 Window 尺寸的布局计算会一直按初始的 1280x720 来算
+            SizeChanged += (_, _) =>
+            {
+                if (ActualWidth > 0) Width = ActualWidth;
+                if (ActualHeight > 0) Height = ActualHeight;
+            };
+
+            // 用户点到游戏 / 桌面 / 别的程序时收回账号面板（不用装全局鼠标钩子）
+            Deactivated += (_, _) => AccountHud.NotifyWindowDeactivated();
+        }
+
+        /// <summary>把两个 UserControl 撑满画布（窗口被 ResizeWindow 改变尺寸后调用）</summary>
+        private void SyncChildSizes()
+        {
+            double width = HudCanvas.ActualWidth;
+            double height = HudCanvas.ActualHeight;
+            if (width <= 0 || height <= 0) return;
+
+            LogHud.Width = width;
+            LogHud.Height = height;
+            AccountHud.Width = width;
+            AccountHud.Height = height;
+        }
+    }
+}

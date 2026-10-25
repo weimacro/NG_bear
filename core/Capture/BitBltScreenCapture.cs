@@ -20,6 +20,13 @@ namespace NG_bear.core.Capture
         // PW_RENDERFULLCONTENT = 0x00000002，专用于截取 DirectComposition / 硬件加速窗口
         private const uint PW_RENDERFULLCONTENT = 0x00000002;
 
+        // 主屏尺寸：GetSystemMetrics(0/1) 返回物理像素，和 CopyFromScreen 的坐标一致
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
+
+        private const int SM_CXSCREEN = 0;
+        private const int SM_CYSCREEN = 1;
+
         public BitBltScreenCapture(IWindowManager windowManager)
         {
             _windowManager = windowManager;
@@ -34,14 +41,15 @@ namespace NG_bear.core.Capture
             if (windowHandle == IntPtr.Zero)
             {
                 // 截全屏不需要 PrintWindow，直接 Copy
-                var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-                if (screen.Width <= 0 || screen.Height <= 0)
+                int screenWidth = GetSystemMetrics(SM_CXSCREEN);
+                int screenHeight = GetSystemMetrics(SM_CYSCREEN);
+                if (screenWidth <= 0 || screenHeight <= 0)
                     return new Mat();
 
-                bitmap = new Bitmap(screen.Width, screen.Height);
+                bitmap = new Bitmap(screenWidth, screenHeight);
                 using (var g = Graphics.FromImage(bitmap))
                 {
-                    g.CopyFromScreen(screen.X, screen.Y, 0, 0, screen.Size);
+                    g.CopyFromScreen(0, 0, 0, 0, new System.Drawing.Size(screenWidth, screenHeight));
                 }
             }
             else

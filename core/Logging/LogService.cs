@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
@@ -13,12 +13,17 @@ namespace NG_bear.core.Logging
         // 本地日志文件只保留最近 7 天（含今天）
         private const int RetentionDays = 7;
 
-        private readonly string _logDirectory;
+        private string _logDirectory;
         private readonly object _fileLock = new();
 
         // 当前日志文件对应的日期：跨天时换新文件，顺手清一次过期日志
         private DateTime _currentDate = DateTime.MinValue;
         private bool _fileLoggingAvailable;
+
+        // 日志文件出问题（权限 / 磁盘满 / 被占用）时记下原因：
+        // 只在第一次出问题时往界面上提示一次，避免每条日志都重复报
+        private string? _fileError;
+        private bool _fileErrorReported;
 
         public ObservableCollection<LogEntry> Logs { get; } = new();
 
@@ -37,35 +42,68 @@ namespace NG_bear.core.Logging
             }
             catch (Exception ex)
             {
-                // 目录建不出来（权限/磁盘）不影响主流程，只是不落文件
-                System.Diagnostics.Debug.WriteLine($"[LogService] 日志目录不可用: {ex.Message}");
+                // 目录建不出来（权限/磁盘）：退到临时目录，至少别让排查线索全丢
+                _fileError = $"日志目录不可用（{ex.Message}）";
+                try
+                {
+                    string fallback = Path.Combine(Path.GetTempPath(), "NG_bear_logs");
+                    Directory.CreateDirectory(fallback);
+                    _logDirectory = fallback;
+                    _fileLoggingAvailable = true;
+                    _currentDate = DateTime.Today;
+                    _fileError += $"；已改用临时目录 {fallback}";
+                    CleanupOldLogs();
+                }
+                catch
+                {
+                    _fileLoggingAvailable = false;
+                    _fileError += "；临时目录也不可用，日志只显示在界面";
+                }
             }
+
+            // 启动就写一条：以后排查「日志到底有没有落盘」不用再猜
+            if (_fileLoggingAvailable)
+            {
+                WriteToFile(new LogEntry
+                {
+                    Level = LogLevel.Info,
+                    Module = "日志",
+                    Message = $"日志已启动：{_logDirectory}"
+                });
+            }
+
+            // 日志文件如果出过问题，先补一条界面提示（只提示一次）
+            ReportFileErrorOnce();
         }
 
         public void Log(LogLevel level, string module, string message)
         {
+            var entry = new LogEntry { Level = level, Module = module, Message = message };
+
+            // 文件必须先写：Detail 级别只在文件里保留，界面看不到
+            WriteToFile(entry);
+
+            if (level == LogLevel.Detail)
+                return;
+
             // 写日志的可能是状态机、账号切换这些后台线程，
             // 而 ObservableCollection 只能在 UI 线程修改，这里统一切回 UI 线程
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher != null && !dispatcher.CheckAccess())
-                dispatcher.Invoke(() => Append(level, module, message));
+                dispatcher.Invoke(() => AddToUi(entry));
             else
-                Append(level, module, message);
+                AddToUi(entry);
 
             // 依然保留 VS 输出，没开日志 HUD 时也能排查
             System.Diagnostics.Debug.WriteLine($"[{module}] {message}");
         }
 
-        private void Append(LogLevel level, string module, string message)
+        private void AddToUi(LogEntry entry)
         {
             if (Logs.Count >= MaxEntries)
                 Logs.RemoveAt(0);
 
-            var entry = new LogEntry { Level = level, Module = module, Message = message };
             Logs.Add(entry);
-
-            WriteToFile(entry);
-
             LogAdded?.Invoke();
         }
 
@@ -74,8 +112,14 @@ namespace NG_bear.core.Logging
         /// </summary>
         private void WriteToFile(LogEntry entry)
         {
-            if (!_fileLoggingAvailable) return;
+            if (!_fileLoggingAvailable)
+            {
+                _fileError ??= "日志文件不可用";
+                ReportFileErrorOnce();
+                return;
+            }
 
+            string? error = null;
             try
             {
                 lock (_fileLock)
@@ -94,8 +138,36 @@ namespace NG_bear.core.Logging
             catch (Exception ex)
             {
                 // 文件被占用/磁盘满等情况不能影响主流程，日志 HUD 照常显示
-                System.Diagnostics.Debug.WriteLine($"[LogService] 写入日志文件失败: {ex.Message}");
+                error = ex.Message;
             }
+
+            if (error != null)
+            {
+                _fileError ??= $"写入日志文件失败：{error}";
+                ReportFileErrorOnce();
+                System.Diagnostics.Debug.WriteLine($"[LogService] 写入日志文件失败: {error}");
+            }
+        }
+
+        /// <summary>日志文件出问题时在界面提示一次（只提示一次，不刷屏）</summary>
+        private void ReportFileErrorOnce()
+        {
+            if (_fileErrorReported || _fileError == null)
+                return;
+
+            _fileErrorReported = true;
+            var entry = new LogEntry
+            {
+                Level = LogLevel.Warning,
+                Module = "日志",
+                Message = _fileError
+            };
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+                dispatcher.BeginInvoke(new Action(() => AddToUi(entry)));
+            else
+                AddToUi(entry);
         }
 
         /// <summary>
@@ -129,5 +201,6 @@ namespace NG_bear.core.Logging
         public void Action(string module, string message) => Log(LogLevel.Action, module, message);
         public void Warning(string module, string message) => Log(LogLevel.Warning, module, message);
         public void Error(string module, string message) => Log(LogLevel.Error, module, message);
+        public void Detail(string module, string message) => Log(LogLevel.Detail, module, message);
     }
 }

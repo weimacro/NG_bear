@@ -11,7 +11,7 @@ namespace NG_bear.ViewModels
         // 原始数据引用，编辑后可以直接读回
         private readonly Account _account;
 
-        // 双击这一行时要执行的动作（由 HudViewModel 提供）
+        // 这一行被要求切换账号时执行的动作（由 HudViewModel 提供）
         private readonly Action<Account> _onSwitchRequested;
 
         // 暴露原始 Account 引用（供 HudViewModel 直接读写）
