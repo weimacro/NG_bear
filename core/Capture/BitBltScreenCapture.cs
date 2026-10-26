@@ -7,9 +7,19 @@ using System.Runtime.InteropServices;
 
 namespace NG_bear.core.Capture
 {
-    public class BitBltScreenCapture : IScreenCapture
+    public class BitBltScreenCapture : IScreenCapture, IDisposable
     {
         private readonly IWindowManager _windowManager;
+
+        // 缓存最近一次整帧截图：登录状态机、坐标识别、账号切换共用同一个实例，
+        // 同一小段时间内取图时只真正执行一次 PrintWindow，其余请求从缓存帧裁剪。
+        // 100ms 足够覆盖几路识别的接近同时取图，又不会让画面明显过期。
+        private const int CacheTtlMs = 100;
+
+        private readonly object _frameLock = new();
+        private Mat? _cachedFrame;
+        private long _cachedAt;
+        private IntPtr _cachedHwnd;
 
         // 引入 PrintWindow API：强制向窗口索要画面，
         // 能拿到 DirectComposition / 硬件加速（DirectX）渲染的最新结果，
@@ -33,6 +43,111 @@ namespace NG_bear.core.Capture
         }
 
         public Mat Capture(IntPtr windowHandle)
+        {
+            lock (_frameLock)
+            {
+                var frame = GetFrameLocked(windowHandle);
+                // 返回副本：调用方用 using 释放，不能让它把缓存帧本身释放掉
+                return frame == null || frame.Empty() ? new Mat() : frame.Clone();
+            }
+        }
+
+        public Mat CaptureRegion(IntPtr windowHandle, Rectangle clientRect)
+        {
+            // 优先走「只截这块屏幕区域」的快速路径：坐标识别只要几百×几十像素，
+            // 为它执行一次 PrintWindow 全窗口截图（几百毫秒）完全不值得。
+            var direct = CaptureRegionFromScreen(windowHandle, clientRect);
+            if (direct != null && !direct.Empty())
+                return direct;
+
+            // 快速路径不可用（窗口无效 / 屏幕坐标异常）时，退回共享缓存帧裁剪
+            lock (_frameLock)
+            {
+                var frame = GetFrameLocked(windowHandle);
+                if (frame == null || frame.Empty())
+                    return new Mat();
+
+                var area = Rectangle.Intersect(clientRect,
+                    new Rectangle(0, 0, frame.Width, frame.Height));
+                if (area.Width <= 0 || area.Height <= 0)
+                    return new Mat();
+
+                using var view = new Mat(frame,
+                    new OpenCvSharp.Rect(area.X, area.Y, area.Width, area.Height));
+                return view.Clone();
+            }
+        }
+
+        /// <summary>
+        /// 直接从屏幕拷贝客户区里的一小块。比 PrintWindow 快一个数量级，
+        /// 调用方必须保证游戏窗口在前台且这块区域没有被别的窗口遮住。
+        /// </summary>
+        private Mat? CaptureRegionFromScreen(IntPtr windowHandle, Rectangle clientRect)
+        {
+            if (windowHandle == IntPtr.Zero) return null;
+
+            var client = _windowManager.GetClientScreenRect(windowHandle);
+            if (client.Width <= 0 || client.Height <= 0) return null;
+
+            var area = Rectangle.Intersect(clientRect,
+                new Rectangle(0, 0, client.Width, client.Height));
+            if (area.Width <= 0 || area.Height <= 0) return null;
+
+            try
+            {
+                using var bitmap = new Bitmap(area.Width, area.Height);
+                using (var g = Graphics.FromImage(bitmap))
+                {
+                    g.CopyFromScreen(
+                        client.X + area.X, client.Y + area.Y,
+                        0, 0, bitmap.Size);
+                }
+
+                var mat = BitmapConverter.ToMat(bitmap);
+                if (mat.Channels() == 4)
+                {
+                    Mat bgr = new Mat();
+                    Cv2.CvtColor(mat, bgr, ColorConversionCodes.BGRA2BGR);
+                    mat.Dispose();
+                    return bgr;
+                }
+
+                return mat;
+            }
+            catch
+            {
+                // 屏幕坐标越界 / 设备丢失等情况：交给缓存路径兜底
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 取最近一帧：缓存未过期就直接复用，只有过期 / 换了窗口时才真正截图。
+        /// 调用方必须持有 _frameLock。
+        /// </summary>
+        private Mat? GetFrameLocked(IntPtr windowHandle)
+        {
+            long now = Environment.TickCount64;
+
+            if (_cachedFrame != null && !_cachedFrame.Empty()
+                && _cachedHwnd == windowHandle
+                && now - _cachedAt < CacheTtlMs)
+            {
+                return _cachedFrame;
+            }
+
+            var frame = CaptureCore(windowHandle);
+            _cachedFrame?.Dispose();
+            _cachedFrame = frame;
+            _cachedHwnd = windowHandle;
+            _cachedAt = now;
+            return frame;
+        }
+
+        /// <summary>
+        /// 真正执行一次截图（PrintWindow / CopyFromScreen），不做缓存。
+        /// </summary>
+        private Mat CaptureCore(IntPtr windowHandle)
         {
             // 传了窗口句柄：只截这个窗口的客户区（游戏画面，不含标题栏和边框）
             // 传 IntPtr.Zero：截整个主屏，保持「截图测试」按钮原来的行为
@@ -71,6 +186,15 @@ namespace NG_bear.core.Capture
             }
 
             return mat;
+        }
+
+        public void Dispose()
+        {
+            lock (_frameLock)
+            {
+                _cachedFrame?.Dispose();
+                _cachedFrame = null;
+            }
         }
 
         /// <summary>

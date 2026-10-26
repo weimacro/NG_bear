@@ -65,6 +65,15 @@ namespace NG_bear.Views.Controls
                 nameof(HeightRatio), typeof(double), typeof(OverlayPanel),
                 new PropertyMetadata(0.2, OnRatioChanged));
 
+        /// <summary>
+        /// 锁定为正方形：地图这类内容必须等比缩放的面板设为 true。
+        /// 拖动右下角时只取一个边长（水平/垂直增量取平均），宽高始终相等。
+        /// </summary>
+        public static readonly DependencyProperty KeepAspectRatioProperty =
+            DependencyProperty.Register(
+                nameof(KeepAspectRatio), typeof(bool), typeof(OverlayPanel),
+                new PropertyMetadata(false, OnRatioChanged));
+
         /// <summary>布局标识：存进 OverlayLayoutStore 的 key</summary>
         public string LayoutKey
         {
@@ -124,8 +133,24 @@ namespace NG_bear.Views.Controls
             set => SetValue(HeightRatioProperty, value);
         }
 
+        /// <summary>是否锁定宽高相等（地图面板使用）</summary>
+        public bool KeepAspectRatio
+        {
+            get => (bool)GetValue(KeepAspectRatioProperty);
+            set => SetValue(KeepAspectRatioProperty, value);
+        }
+
         /// <summary>拖动 / 缩放结束：把最终比例抛给调用方保存</summary>
         public event Action<OverlayLayout>? LayoutCommitted;
+
+        /// <summary>进入编辑模式瞬间的布局快照，用于「取消本次调整」</summary>
+        public OverlayLayout EditStartLayout { get; private set; } = OverlayLayout.Default;
+
+        /// <summary>恢复本次编辑开始时的布局（不会自动写回 OverlayLayoutStore，由调用方保存）</summary>
+        public void RevertToEditStart()
+        {
+            SetLayout(EditStartLayout);
+        }
 
         private Thumb? _moveThumb;
         private Thumb? _resizeThumb;
@@ -212,6 +237,13 @@ namespace NG_bear.Views.Controls
             if (d is not OverlayPanel panel) return;
 
             bool edit = (bool)e.NewValue;
+            if (edit)
+            {
+                // 进入编辑前先记一份布局，取消调整时恢复到这里
+                panel.EditStartLayout = new OverlayLayout(
+                    panel.LeftRatio, panel.TopRatio, panel.WidthRatio, panel.HeightRatio);
+            }
+
             panel.UpdateHitTest();
             Panel.SetZIndex(panel, edit ? 100 : 0);
             panel.UpdateTemplateParts();
@@ -285,13 +317,32 @@ namespace NG_bear.Views.Controls
             if (_canvas == null || _canvas.ActualWidth <= 0 || _canvas.ActualHeight <= 0)
                 return;
 
-            Canvas.SetLeft(this, LeftRatio * _canvas.ActualWidth);
-            Canvas.SetTop(this, TopRatio * _canvas.ActualHeight);
+            double left = LeftRatio * _canvas.ActualWidth;
+            double top = TopRatio * _canvas.ActualHeight;
+            Canvas.SetLeft(this, left);
+            Canvas.SetTop(this, top);
 
             double minWidth = double.IsNaN(MinWidth) ? 0 : MinWidth;
             double minHeight = double.IsNaN(MinHeight) ? 0 : MinHeight;
-            Width = Math.Max(minWidth, WidthRatio * _canvas.ActualWidth);
-            Height = Math.Max(minHeight, HeightRatio * _canvas.ActualHeight);
+
+            double width = Math.Max(minWidth, WidthRatio * _canvas.ActualWidth);
+            double height = Math.Max(minHeight, HeightRatio * _canvas.ActualHeight);
+
+            if (KeepAspectRatio)
+            {
+                // 以宽度比例为基准算边长，再夹到画布剩余空间内，保证永远是正方形
+                double minSide = Math.Max(minWidth, minHeight);
+                double maxSide = Math.Min(_canvas.ActualWidth - left, _canvas.ActualHeight - top);
+                double side = Math.Min(Math.Max(width, minSide), Math.Max(minSide, maxSide));
+
+                Width = side;
+                Height = side;
+            }
+            else
+            {
+                Width = width;
+                Height = height;
+            }
         }
 
         private void OnDragStarted(object sender, DragStartedEventArgs e)
@@ -333,6 +384,23 @@ namespace NG_bear.Views.Controls
 
             double minWidth = double.IsNaN(MinWidth) ? 0 : MinWidth;
             double minHeight = double.IsNaN(MinHeight) ? 0 : MinHeight;
+
+            if (KeepAspectRatio)
+            {
+                // 地图等需要保持等边的面板：横竖增量取平均，宽高始终同时变化
+                double minSide = Math.Max(minWidth, minHeight);
+                double maxSide = Math.Max(minSide, Math.Min(
+                    _canvas.ActualWidth - _dragStartLeft,
+                    _canvas.ActualHeight - _dragStartTop));
+
+                double side = _dragStartWidth + (_dragDeltaX + _dragDeltaY) / 2;
+                side = Math.Clamp(side, minSide, maxSide);
+
+                Width = side;
+                Height = side;
+                return;
+            }
+
             double maxWidth = Math.Max(minWidth, _canvas.ActualWidth - _dragStartLeft);
             double maxHeight = Math.Max(minHeight, _canvas.ActualHeight - _dragStartTop);
 

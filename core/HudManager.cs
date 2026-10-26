@@ -1,4 +1,5 @@
 using NG_bear.core.Logging;
+using NG_bear.core.Map;
 using NG_bear.core.Overlay;
 using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
@@ -22,11 +23,30 @@ namespace NG_bear.core
         // 游戏在辅助启动之后才打开时收不到任何事件，只能靠它兜底发现
         private const int TrackWatchdogIntervalMs = 1000;
 
+        // 坐标识别间隔（ms）：先降到 150ms 做对比测试（原值 10），
+        // 用来观察慢速采样是否比高频更稳定；测试完再决定最终值
+        private const int CoordIntervalMs = 150;
+
+        private CancellationTokenSource? _coordCts;
+
+        // 上一次推给地图的坐标：坐标没变就不重刷 UI，
+        // 否则高速循环会把 Dispatcher 队列塞满，反而拖慢界面
+        private int _lastCoordX = int.MinValue;
+        private int _lastCoordY = int.MinValue;
+        private int _lastCoordZ = int.MinValue;
+        private string _lastCoordWorld = "";
+        private int _lastCoordWorldNumber = int.MinValue;
+
+        // XYZ 三维距离超过 50 视为传送：只记日志，轨迹断开由 MapViewModel 处理
+        private const int CoordTeleportDistance = 50;
+
         private readonly ILoginStateMachine _stateMachine;
         private readonly HudViewModel _viewModel;
+        private readonly MapViewModel _mapViewModel;
         private readonly IWindowManager _windowManager;
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
+        private readonly CoordinateRecognizer _coordRecognizer;
 
         // 唯一的全屏透明 HUD 窗口：账号 HUD 和日志悬浮层都是它根 Canvas 上的 UserControl
         private UnifiedHudWindow? _hudWindow;
@@ -57,21 +77,11 @@ namespace NG_bear.core
         private System.Drawing.Point _loginInputOffset;
         private bool _hasInputOffset;
 
-        // 账号 HUD 隐藏的短暂缓冲：展开 / 收起时前台会在 HUD 和游戏之间来回切，
-        // 中间可能出现一帧「无前台」，立刻隐藏就会闪一下；晚 150ms 收掉肉眼无感
-        private const int AccountHideGraceMs = 150;
-        private DispatcherTimer? _accountHideTimer;
-
         // 状态机说「登录界面消失」时再等一小段才收账号 HUD：
         // 识别偶尔会抖一帧 false，随后马上又 true，立刻隐藏就会闪一下；
         // 真正点登录的情况走 LoginButtonClicked，仍然是立即隐藏
         private const int LoginGoneGraceMs = 600;
         private DispatcherTimer? _loginGoneTimer;
-
-        // HUD 正在展开 / 收起的保护期：交互本身会让前台在 HUD 和游戏之间跳，
-        // 这段时间内一律不做隐藏决策，避免 HUD 自己把自己的显隐搅乱
-        private const int HudInteractGuardMs = 400;
-        private long _hudInteractUntil;
 
         // 位置更新合并开关：拖动游戏窗口时 LOCATIONCHANGE 几乎每个像素触发一次，
         // 这里保证一个消息泵周期内最多重排一次
@@ -86,15 +96,19 @@ namespace NG_bear.core
         public HudManager(
             ILoginStateMachine stateMachine,
             HudViewModel viewModel,
+            MapViewModel mapViewModel,
             IWindowManager windowManager,
             ILogService logService,
-            OverlayLayoutStore overlayLayoutStore)
+            OverlayLayoutStore overlayLayoutStore,
+            CoordinateRecognizer coordRecognizer)
         {
             _stateMachine = stateMachine;
             _viewModel = viewModel;
+            _mapViewModel = mapViewModel;
             _windowManager = windowManager;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
+            _coordRecognizer = coordRecognizer;
         }
 
         /// <summary>日志悬浮层的布局编辑态是否开启</summary>
@@ -104,8 +118,8 @@ namespace NG_bear.core
         public event Action<bool>? LogEditModeChanged;
 
         /// <summary>
-        /// 开关日志悬浮层的布局编辑：开启后悬浮层临时取消鼠标穿透，
-        /// 用户可以在游戏画面上拖动 / 缩放日志面板，松手即时保存；右键完成。
+        /// 开关 HUD 布局编辑：开启后悬浮层临时取消鼠标穿透，
+        /// 用户可以拖动 / 缩放日志和地图面板，松手即时保存；右键完成。
         /// </summary>
         public void SetLogEditMode(bool enabled)
         {
@@ -114,11 +128,12 @@ namespace NG_bear.core
 
             IsLogEditMode = enabled;
             _hudWindow.LogHud.SetEditMode(enabled);
+            _hudWindow.MapHud.SetEditMode(enabled);
 
             // 编辑时即使前台是自己的主界面也要保持显示
             UpdateHudPositions();
 
-            _logService.Info("HUD", enabled ? "日志布局编辑：开启（右键完成）" : "日志布局编辑：关闭");
+            _logService.Info("HUD", enabled ? "布局编辑：开启（拖动/缩放，右键完成）" : "布局编辑：关闭");
             LogEditModeChanged?.Invoke(enabled);
         }
 
@@ -142,6 +157,11 @@ namespace NG_bear.core
             UpdateHudPositions();
             StartWatchdog();
 
+            // 坐标识别：后台循环。目前只写细节日志，第二步/第三步接上地图数据与 HUD
+            var coordCts = new CancellationTokenSource();
+            _coordCts = coordCts;
+            _ = Task.Run(() => CoordLoopAsync(coordCts));
+
             _logService.Info("HUD", "已启动");
         }
 
@@ -154,6 +174,11 @@ namespace NG_bear.core
             _stateMachine.Stop();
 
             StopWatchdog();
+
+            // 坐标循环先停：OCR 较重，停辅助后不应再占用资源
+            _coordCts?.Cancel();
+            _coordCts = null;
+
             // 先摘钩子再关窗口：否则最后一次位置回调可能落在已经关闭的窗口上
             _windowManager.StopWindowTracking();
             _trackedHwnd = IntPtr.Zero;
@@ -163,13 +188,19 @@ namespace NG_bear.core
             _gameWindowDragging = false;
 
             CloseHud();
-            CancelPendingHudHide();
             CancelLoginGoneHide();
 
             // 停止后旧锚点和登录态都作废：重新启动时等状态机重新识别、重新给位置
             _loginInputRect = System.Drawing.Rectangle.Empty;
             _hasInputOffset = false;
             _isLogin = false;
+
+            // 坐标去重状态也复位：重新启动后第一帧坐标要能推给地图
+            _lastCoordX = int.MinValue;
+            _lastCoordY = int.MinValue;
+            _lastCoordZ = int.MinValue;
+            _lastCoordWorld = "";
+            _lastCoordWorldNumber = int.MinValue;
 
             // 布局编辑态跟着窗口一起收掉，主界面按钮同步复位
             IsLogEditMode = false;
@@ -187,7 +218,6 @@ namespace NG_bear.core
 
                 if (isLogin)
                 {
-                    CancelPendingHudHide();
                     CancelLoginGoneHide();
                     ShowHud();
                 }
@@ -250,16 +280,6 @@ namespace NG_bear.core
         }
 
         private void CancelLoginGoneHide() => _loginGoneTimer?.Stop();
-
-        /// <summary>
-        /// 账号 HUD 开始展开 / 收起时调用：接下来 400ms 内不做任何隐藏决策，
-        /// 让前台在 HUD 和游戏之间的瞬时跳动自然过去
-        /// </summary>
-        private void OnHudInteractionStarted()
-        {
-            _hudInteractUntil = Environment.TickCount64 + HudInteractGuardMs;
-            CancelPendingHudHide();
-        }
 
         /// <summary>
         /// 状态机回传用户名输入框的屏幕矩形（后台线程触发）。
@@ -335,13 +355,12 @@ namespace NG_bear.core
         {
             if (_hudWindow != null) return;
 
-            _hudWindow = new UnifiedHudWindow(_viewModel, _windowManager, _logService, _overlayLayoutStore);
+            _hudWindow = new UnifiedHudWindow(_viewModel, _mapViewModel, _windowManager, _logService, _overlayLayoutStore);
             // 显示时不激活：减少「Show 的瞬间抢走游戏前台」的机会
             _hudWindow.ShowActivated = false;
-            // 展开 / 收起期间不做隐藏决策，避免 HUD 自己触发自己闪
-            _hudWindow.AccountHud.InteractionStarted += OnHudInteractionStarted;
-            // 日志编辑模式里右键「完成调整」，交给总调度器统一收口
+            // 布局编辑模式里右键「完成调整」，日志和地图面板都交给总调度器统一收口
             _hudWindow.LogHud.EditModeExitRequested += () => SetLogEditMode(false);
+            _hudWindow.MapHud.EditModeExitRequested += () => SetLogEditMode(false);
 
             // 新窗口尺寸未知，先清掉缓存，让下一次 FollowGameWindow 一定补一次 Resize
             _hudWindowSize = System.Drawing.Size.Empty;
@@ -388,37 +407,6 @@ namespace NG_bear.core
             _logService.Info("HUD", $"隐藏（{reason}）");
         }
 
-        /// <summary>
-        /// 窗口切换时延迟一小段再收账号 HUD：展开 / 收起会把前台在 HUD 和游戏之间来回切，
-        /// 中间可能出现一帧「无前台」，立即隐藏就会闪一下。缓冲期内恢复前台就取消隐藏。
-        /// </summary>
-        private void HideHudDeferred()
-        {
-            if (_hudWindow == null) return;
-
-            var transition = _hudWindow.AccountHud.Transition;
-            if (!transition.IsVisible || transition.IsHiding) return;
-
-            if (_accountHideTimer == null)
-            {
-                _accountHideTimer = new DispatcherTimer(DispatcherPriority.Normal)
-                {
-                    Interval = TimeSpan.FromMilliseconds(AccountHideGraceMs)
-                };
-                _accountHideTimer.Tick += (s, e) =>
-                {
-                    _accountHideTimer!.Stop();
-                    if (Environment.TickCount64 < _hudInteractUntil) return;
-                    if (!IsGameWindowActive()) HideHud("窗口切换");
-                };
-            }
-
-            _accountHideTimer.Stop();
-            _accountHideTimer.Start();
-        }
-
-        private void CancelPendingHudHide() => _accountHideTimer?.Stop();
-
         private void CloseHud()
         {
             if (_hudWindow == null) return;
@@ -439,10 +427,9 @@ namespace NG_bear.core
         }
 
         /// <summary>
-        /// 统一收口两个 HUD 的位置与显隐：
-        /// 游戏客户区决定窗口位置；窗口活跃度决定显隐——游戏不在前台 / 最小化 / 关闭时
-        /// 立即收掉两个 HUD（窗口切换优先级最高），活跃时日志悬浮层常显、账号 HUD 按 _isLogin 显示。
-        /// 切回游戏走的是前台事件，不再依赖状态机重新识别，所以恢复是即时的。
+        /// 统一收口 HUD 的位置与显隐，分两层：
+        ///   容器层：游戏不在前台 / 最小化 / 关闭时，整块 HUD 瞬间透明，不播任何子控件动画；
+        ///   组件层：窗口可见时，日志常显、地图按「有没有坐标」显隐、账号 HUD 按登录态显示。
         /// </summary>
         private void UpdateHudPositions()
         {
@@ -454,51 +441,44 @@ namespace NG_bear.core
 
             if (_hudWindow == null) return;
 
-            // 前台是我们的 HUD / 正在编辑布局时不能算「游戏不在前台」：
-            // 用户正在调整日志位置，这时藏掉悬浮层就没法拖了
-            if (gameHwnd == IntPtr.Zero
-                || _windowManager.IsWindowMinimized(gameHwnd)
-                || (!_windowManager.IsForeground(gameHwnd) && !_windowManager.IsForegroundExempt() && !IsLogEditMode))
-            {
-                // 刚展开 / 收起过 HUD：前台正在 HUD 和游戏之间跳，这段时间不处理隐藏
-                if (Environment.TickCount64 < _hudInteractUntil)
-                    return;
+            // ===== 容器层：游戏不活跃 → 整窗秒隐 =====
+            // 前台是我们的 HUD（点按钮 / 编辑布局）也算活跃，否则一交互整块就消失
+            bool gameForeground = gameHwnd != IntPtr.Zero
+                && (_windowManager.IsForeground(gameHwnd) || _windowManager.IsForegroundExempt());
 
-                // 两个 HUD 都不该显示：整窗穿透，游戏完全不受影响
+            bool isGameActive = gameHwnd != IntPtr.Zero
+                && !_windowManager.IsWindowMinimized(gameHwnd)
+                && (gameForeground || IsLogEditMode);
+
+            if (!isGameActive)
+            {
+                // 透明的同时保持鼠标穿透：顶层窗口不能挡住别的程序
                 SetWindowClickThrough(true);
 
-                HideLogOverlay();
-
-                // 窗口切换是最高优先级：账号 HUD 也只晚 150ms 收掉。
-                // 这点缓冲用来吸收「点 HUD → 交还前台」过程中一帧的「无前台」，
-                // 否则反复点按钮时 HUD 会闪一下
-                HideHudDeferred();
+                // 拖动 / 缩放期间本来就是透明的，不要在这里把它拉回来
+                if (!_gameWindowDragging)
+                    _hudWindow.Opacity = 0;
                 return;
             }
 
-            CancelPendingHudHide();
+            if (!_gameWindowDragging)
+                _hudWindow.Opacity = 1;
 
             var client = _windowManager.GetClientScreenRect(gameHwnd);
             if (client.Width <= 0 || client.Height <= 0)
             {
                 SetWindowClickThrough(true);
-                HideLogOverlay();
-                HideHud("游戏窗口无效");
+                _hudWindow.Opacity = 0;
                 return;
             }
 
             // 位置部分和拖拽跟随共用同一份代码，保证两条路径不会打架
             FollowGameWindow(client);
 
-            // 账号 HUD：以用户名输入框为唯一锚点
+            // ===== 组件层：窗口已可见，各 HUD 只管自己的业务 =====
+            // 账号 HUD：以用户名输入框为唯一锚点，还没拿到锚点时先不显示
             bool hasAnchor = _loginInputRect.Width > 0 && _loginInputRect.Height > 0;
-
-            // 显隐只看窗口活跃度，不把「日志布局编辑态」算进来：
-            // 窗口切换优先级最高，切到别的程序时即使正在调日志布局也要收掉账号 HUD；
-            // 用户点账号 HUD 自己进入编辑时它已是前台豁免窗口，仍然保留。
-            // 还没拿到输入框锚点时先不显示，避免按钮出现在屏幕左上角
-            bool accountHudActive = _isLogin && hasAnchor
-                && (_windowManager.IsForeground(gameHwnd) || _windowManager.IsForegroundExempt());
+            bool accountHudActive = _isLogin && hasAnchor && gameForeground;
 
             // 鼠标穿透：账号 HUD 可见或日志正在编辑时关掉穿透，其余时候整窗穿透。
             // 日志面板是半透明的（alpha>0），不穿透的话系统会认为点在窗口上，游戏就点不动了
@@ -508,6 +488,9 @@ namespace NG_bear.core
             var logTransition = _hudWindow.LogHud.Transition;
             if (!logTransition.IsVisible || logTransition.IsHiding)
                 logTransition.Show(GetLogOverlayEdge());
+
+            // 地图 HUD：只判断有没有坐标
+            SyncMapVisibility();
 
             var accountTransition = _hudWindow.AccountHud.Transition;
             if (accountHudActive && (!accountTransition.IsVisible || accountTransition.IsHiding))
@@ -644,16 +627,21 @@ namespace NG_bear.core
                 DispatcherPriority.Send);
         }
 
-        private void HideLogOverlay()
+        /// <summary>
+        /// 地图 HUD 的显隐只看「有没有坐标」这一条业务规则：
+        /// 有坐标就显示，没有（登录界面 / 还没进世界）就收起。
+        /// 布局编辑时强制显示，否则没坐标时没法调地图面板的位置和大小。
+        /// 游戏在不在前台由容器层统一处理，这里不再重复判断。
+        /// </summary>
+        private void SyncMapVisibility()
         {
             if (_hudWindow == null) return;
 
-            var transition = _hudWindow.LogHud.Transition;
-            if (!transition.IsVisible || transition.IsHiding) return;
-
-            // 悬浮层只会因为「游戏不是前台 / 最小化 / 关闭」被藏起来，
-            // 这些都属于窗口切换场景 —— 按需求不播动画，直接消失
-            transition.Hide(GetLogOverlayEdge(), animated: false);
+            var target = (_mapViewModel.HasData || IsLogEditMode)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            if (_hudWindow.MapHud.Visibility != target)
+                _hudWindow.MapHud.Visibility = target;
         }
 
         /// <summary>
@@ -740,8 +728,17 @@ namespace NG_bear.core
             };
             _trackWatchdog.Tick += (s, e) =>
             {
-                // HUD 在前台（用户正在编辑）时不走动：这不是「游戏丢了」，位置变化仍由钩子事件推送
-                if (_trackedHwnd == IntPtr.Zero
+                // HUD 已经显示、游戏也在前台时不走动：这不是「游戏丢了」，位置变化仍由钩子事件推送。
+                //
+                // 但 HUD 处于透明状态时必须继续轮询。从最小化恢复时，
+                // EVENT_SYSTEM_FOREGROUND 比窗口还原先到：那一刻 IsIconic 还是 true，
+                // 这一轮会被判成「不活跃」→ Opacity=0；之后的还原只产生位置事件，
+                // 而位置回调不做显隐判定，前台又一直成立导致这里不再走动，
+                // 结果就是 HUD 永远回不来。把「HUD 是否已显示」也纳入条件即可兜住这种情况
+                bool hudInvisible = _hudWindow == null || _hudWindow.Opacity <= 0;
+
+                if (hudInvisible
+                    || _trackedHwnd == IntPtr.Zero
                     || (!_windowManager.IsForeground(_trackedHwnd) && !_windowManager.IsForegroundExempt()))
                     UpdateHudPositions();
             };
@@ -754,6 +751,104 @@ namespace NG_bear.core
 
             _trackWatchdog.Stop();
             _trackWatchdog = null;
+        }
+
+        /// <summary>
+        /// 坐标识别循环：只做识别和细节日志，不碰任何 UI。
+        /// 每轮重新判断窗口 / 前台；识别失败直接跳过，单轮异常也只记一条，绝不让循环退出。
+        /// </summary>
+        private async Task CoordLoopAsync(CancellationTokenSource cts)
+        {
+            var token = cts.Token;
+
+            try
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    try
+                    {
+                        var coord = _coordRecognizer.Recognize();
+                        if (coord.IsFound)
+                        {
+                            _logService.Detail("坐标",
+                                $"X:{coord.X} Y:{coord.Y} Z:{coord.Z} | {coord.WorldName}-{coord.WorldNumber}");
+
+                            // 传送判定：XYZ 三维距离超过 50 只记日志；
+                            // 轨迹断开、清空旧轨迹由 MapViewModel 自己处理。
+                            // 世界编号 OCR 会抖（3 偶尔读成 0），这里只比世界名
+                            bool sameWorld = !string.IsNullOrEmpty(coord.WorldName)
+                                && string.Equals(coord.WorldName, _lastCoordWorld, StringComparison.Ordinal);
+
+                            if (sameWorld && _lastCoordX != int.MinValue)
+                            {
+                                long dx = (long)coord.X - _lastCoordX;
+                                long dy = (long)coord.Y - _lastCoordY;
+                                long dz = (long)coord.Z - _lastCoordZ;
+
+                                if (dx * dx + dy * dy + dz * dz >
+                                    (long)CoordTeleportDistance * CoordTeleportDistance)
+                                {
+                                    _logService.Detail("坐标",
+                                        $"传送: ({_lastCoordX},{_lastCoordY},{_lastCoordZ}) -> " +
+                                        $"({coord.X},{coord.Y},{coord.Z})，轨迹断开");
+                                }
+                            }
+
+                            // 坐标没变就不推 UI：高速循环下每帧重建轨迹会把 Dispatcher 塞满，
+                            // 反而让界面掉帧；朝向 / 轨迹本来也只在移动时才需要更新
+                            bool changed = coord.X != _lastCoordX
+                                || coord.Y != _lastCoordY
+                                || coord.Z != _lastCoordZ
+                                || coord.WorldNumber != _lastCoordWorldNumber
+                                || !string.Equals(coord.WorldName, _lastCoordWorld, StringComparison.Ordinal);
+
+                            if (changed)
+                            {
+                                _lastCoordX = coord.X;
+                                _lastCoordY = coord.Y;
+                                _lastCoordZ = coord.Z;
+                                _lastCoordWorld = coord.WorldName;
+                                _lastCoordWorldNumber = coord.WorldNumber;
+
+                                // 更新地图数据必须在 UI 线程：ViewModel 里要改 ObservableCollection。
+                                // 用 BeginInvoke 而不是 Invoke：识别线程不阻塞等待 UI
+                                var dispatcher = Application.Current?.Dispatcher;
+                                if (dispatcher != null)
+                                {
+                                    _ = dispatcher.BeginInvoke(new Action(() =>
+                                    {
+                                        _mapViewModel.UpdateCoordinate(
+                                            coord.X, coord.Y, coord.Z, coord.WorldName, coord.WorldNumber);
+
+                                        // 第一帧坐标到手时地图还是隐藏的，这里直接补一次显示
+                                        SyncMapVisibility();
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // 截图 / OCR 异常不能把循环带死，下一轮继续
+                        _logService.Detail("坐标", $"识别异常: {ex.Message}");
+                    }
+
+                    try
+                    {
+                        await Task.Delay(CoordIntervalMs, token);
+                    }
+                    catch (TaskCanceledException)
+                    {
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                // 只在循环彻底退出后释放：Stop 里只 Cancel，不 Dispose，
+                // 否则 Task.Delay 正拿着 token 时会抛 ObjectDisposedException
+                cts.Dispose();
+            }
         }
 
         public void Dispose()

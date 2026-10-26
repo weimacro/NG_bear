@@ -8,6 +8,7 @@ using NG_bear.core.Account;//注册账号仓储和账号切换服务
 using NG_bear.core.Logging;//注册日志服务
 using NG_bear.core.Overlay;//注册悬浮面板布局存储
 using NG_bear.core.StateMachine;//注册登录状态机
+using NG_bear.core.Map;//注册坐标识别器
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.core;//注册 HUD 总调度器
 using System.Windows;
@@ -20,7 +21,18 @@ public partial class App : Application
 
     public App()
     {
+        // 默认的 OnLastWindowClose 会把 HUD 悬浮窗也算作「还没关完的窗口」：
+        // 关掉主窗口后进程和游戏内 HUD 都会留在原地。HUD 是 ShowInTaskbar=false 的附庸窗口，
+        // 生命周期必须跟主窗口走，主窗口一关就整个进程退出（OnExit 里会 CloseHud）
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+
         var builder = Host.CreateApplicationBuilder();
+
+        // 匹配模板图：随程序发布在输出目录的 Assets/Templates/ 下（见 csproj 的 Content 复制规则），
+        // 不再依赖桌面上的临时文件。用 BaseDirectory 而不是当前工作目录，快捷方式启动也能找到。
+        string templateDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Templates");
+        string usernameTemplatePath = System.IO.Path.Combine(templateDir, "username_template.png");
+        string passwordTemplatePath = System.IO.Path.Combine(templateDir, "password_template.png");
 
         // 注册服务
         builder.Services.AddSingleton<IScreenCapture, BitBltScreenCapture>();//注册屏幕捕获服务
@@ -53,8 +65,7 @@ public partial class App : Application
                 "NG_bear",
                 "accounts.json")));
 
-        // 账号切换：同样需要传两个模板图路径。模板图现在临时放在桌面，
-        // 正式版本应改到程序目录的 Assets/Templates/ 下随程序一起发布。
+        // 账号切换：同样需要传两个模板图路径（随程序发布，见上面的 templateDir）
         builder.Services.AddSingleton<IAccountSwitcher>(sp =>
             new AccountSwitcher(
                 sp.GetRequiredService<IWindowManager>(),
@@ -63,12 +74,8 @@ public partial class App : Application
                 sp.GetRequiredService<IOcrEngine>(),
                 sp.GetRequiredService<IInputSimulator>(),
                 sp.GetRequiredService<ILogService>(),
-                System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                    "username_template.png"),
-                System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                    "password_template.png")));
+                usernameTemplatePath,
+                passwordTemplatePath));
 
         // 登录状态机：需要两张模板图路径，同样用 lambda 形式注册。
         // 构造函数里会把模板图读进内存，之后循环识别不再重复读盘。
@@ -79,15 +86,17 @@ public partial class App : Application
                 sp.GetRequiredService<IOcrEngine>(),
                 sp.GetRequiredService<ITemplateMatcher>(),
                 sp.GetRequiredService<ILogService>(),
-                System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                    "username_template.png"),
-                System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                    "password_template.png")));
+                usernameTemplatePath,
+                passwordTemplatePath));
 
         // HUD 界面的数据管家：需要的两个服务都已注册，直接按类型注册即可
         builder.Services.AddSingleton<HudViewModel>();
+
+        // 地图数据管家：视口、轨迹、朝向和坐标映射，供地图 HUD 绑定
+        builder.Services.AddSingleton<MapViewModel>();
+
+        // 坐标识别器：截图 + OCR 解析游戏内坐标，后续给地图 HUD 用
+        builder.Services.AddSingleton<CoordinateRecognizer>();
 
         // HUD 总调度器：接管 HUD 生命周期，随游戏登录界面自动显示/隐藏
         builder.Services.AddSingleton<HudManager>();

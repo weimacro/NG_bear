@@ -13,6 +13,14 @@ namespace NG_bear.core.Recognition
         // Lazy 默认线程安全，状态机线程和账号切换同时首次调用也只会加载一次。
         private readonly Lazy<PaddleOcrAll> _ocr = new(CreateEngine);
 
+        // Paddle 的推理器不是线程安全的：坐标识别循环和账号切换可能同时调 Recognize，
+        // 这里串行化 Run，避免并发访问原生预测器
+        private readonly object _gate = new();
+
+        // 单行识别器：自己持有 predictor，不做 clone，专供坐标这类固定 ROI 文本使用
+        private readonly Lazy<PaddleLineRecognizer> _lineRecognizer =
+            new(() => new PaddleLineRecognizer());
+
         private static PaddleOcrAll CreateEngine()
         {
             // 1. 加载内置的V5中文模型
@@ -38,23 +46,15 @@ namespace NG_bear.core.Recognition
                 input = new Mat();
                 Cv2.CvtColor(image, input, ColorConversionCodes.BGRA2BGR);
             }
-            // 文字太小会漏检/误识：只有高度不足 200 时才放大 2 倍再送去识别。
-            // （原来的 600 会把整屏截图也放大，多耗 4 倍像素量、识别明显变慢）
-            // scale 记录实际放大倍数，识别完成后用它把坐标还原回原图坐标系。
-            double scale = 1.0;
-            if (input.Height < 200)
-            {
-                Mat enlarged = new Mat();
-                Cv2.Resize(input, enlarged, new Size(input.Width * 2, input.Height * 2), 0, 0, InterpolationFlags.Cubic);
-                if (input != image) input.Dispose();
-                input = enlarged;
-                scale = 2.0;
-            }
 
+            // 不再对小图做 2 倍放大：坐标 ROI 只有几百像素宽，放大后输入像素翻 4 倍，
+            // 推理时间也成倍增加，是识别慢的主要来源之一。原图直接送 OCR。
             // 不要手工做 BGR2RGB：Sdcb.PaddleOCR 内部已按 OpenCvSharp 的 BGR 约定处理三通道输入。
-            // 实测直接传 BGR 与手工转 RGB 的识别结果完全一致（都受上面 AllowRotateDetection 影响），
-            // 多转一次反而让识别概率变差，且 rgb 这个 Mat 未释放会持续泄漏。
-            PaddleOcrResult paddleResult = _ocr.Value.Run(input);
+            PaddleOcrResult paddleResult;
+            lock (_gate)
+            {
+                paddleResult = _ocr.Value.Run(input);
+            }
             var result = new OcrResult();
 
             foreach (PaddleOcrResultRegion region in paddleResult.Regions)
@@ -63,13 +63,13 @@ namespace NG_bear.core.Recognition
                 result.Blocks.Add(new OcrTextBlock
                 {
                     Text = region.Text,
-                    X = (int)(region.Rect.Center.X / scale),
-                    Y = (int)(region.Rect.Center.Y / scale),
+                    X = (int)region.Rect.Center.X,
+                    Y = (int)region.Rect.Center.Y,
                     Bounds = new Rect(
-                        (int)(bounds.X / scale),
-                        (int)(bounds.Y / scale),
-                        (int)(bounds.Width / scale),
-                        (int)(bounds.Height / scale)),
+                        (int)bounds.X,
+                        (int)bounds.Y,
+                        (int)bounds.Width,
+                        (int)bounds.Height),
                     Confidence = region.Score
                 });
             }
@@ -83,11 +83,36 @@ namespace NG_bear.core.Recognition
             return result;
         }
 
+        public OcrResult RecognizeLine(Mat image)
+        {
+            var result = new OcrResult();
+            if (image.Empty()) return result;
+
+            (string text, float score) line;
+            lock (_gate)
+            {
+                line = _lineRecognizer.Value.Recognize(image);
+            }
+
+            result.Blocks.Add(new OcrTextBlock
+            {
+                Text = line.text,
+                X = image.Width / 2,
+                Y = image.Height / 2,
+                Bounds = new Rect(0, 0, image.Width, image.Height),
+                Confidence = line.score
+            });
+            return result;
+        }
+
         public void Dispose()
         {
             // 从没识别过就没加载模型，也就没有需要释放的原生资源
             if (_ocr.IsValueCreated)
                 _ocr.Value.Dispose();
+
+            if (_lineRecognizer.IsValueCreated)
+                _lineRecognizer.Value.Dispose();
         }
     }
 }

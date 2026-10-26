@@ -44,7 +44,7 @@
                                    VerticalAlignment="Center"/>
                         <TextBlock x:Name="EditHint"
                                    Grid.Column="1"
-                                   Text="拖动调整 · 右键完成"
+                                   Text="拖动调整 · 右键菜单"
                                    FontSize="10"
                                    Foreground="{StaticResource HudAccent}"
                                    VerticalAlignment="Center"

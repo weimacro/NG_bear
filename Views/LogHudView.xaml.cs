@@ -4,6 +4,7 @@ using NG_bear.Views.Overlay;
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 
 namespace NG_bear.Views
@@ -72,7 +73,42 @@ namespace NG_bear.Views
             if (!LogPanel.IsEditEnabled) return;
 
             e.Handled = true;
-            EditModeExitRequested?.Invoke();
+            ShowEditMenu();
+        }
+
+        /// <summary>编辑模式右键菜单：完成保存 / 取消恢复进入编辑前的布局</summary>
+        private void ShowEditMenu()
+        {
+            var menu = new ContextMenu
+            {
+                PlacementTarget = this,
+                Placement = PlacementMode.MousePoint
+            };
+
+            var complete = new MenuItem { Header = "完成布局调整" };
+            complete.Click += (_, _) =>
+            {
+                menu.IsOpen = false;
+                EditModeExitRequested?.Invoke();
+            };
+
+            var cancel = new MenuItem { Header = "取消本次调整" };
+            cancel.Click += (_, _) =>
+            {
+                menu.IsOpen = false;
+
+                // 恢复进入编辑时的快照，并同步写回布局文件，
+                // 否则下一次启动仍会读到拖动过程中已经保存的新布局
+                var snapshot = LogPanel.EditStartLayout;
+                LogPanel.RevertToEditStart();
+                _layoutStore.Save(LayoutKey, snapshot);
+
+                EditModeExitRequested?.Invoke();
+            };
+
+            menu.Items.Add(complete);
+            menu.Items.Add(cancel);
+            menu.IsOpen = true;
         }
     }
 }

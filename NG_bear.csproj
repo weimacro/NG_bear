@@ -27,6 +27,15 @@
     <Folder Include="Views\" />
     <Folder Include="ViewModels\" />
   </ItemGroup>
+
+  <!-- 匹配模板图随程序一起发布：构建时复制到输出目录的 Assets/Templates/，
+       运行期按 AppContext.BaseDirectory 定位，不再依赖桌面的临时文件。 -->
+  <ItemGroup>
+    <None Remove="Assets\Templates\*.png" />
+    <Content Include="Assets\Templates\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
   <!-- PaddleOCR 的原生 DLL 不在普通 lib 复制范围内，需要手工从 NuGet 缓存里取。
        放在 Target 外面：Target 的 Inputs/Outputs 要在求值阶段就能拿到这份文件列表。 -->
   <ItemGroup>

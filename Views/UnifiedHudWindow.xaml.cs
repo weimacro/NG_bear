@@ -3,16 +3,17 @@ using NG_bear.core.Overlay;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
 using System.Windows;
+using System.Windows.Controls;
 
 namespace NG_bear.Views
 {
     /// <summary>
     /// 唯一的全屏透明 HUD 窗口（统一平台）。
-    /// 账号 HUD、日志悬浮层都是根 Canvas 上的 UserControl 子元素，
+    /// 账号 HUD、日志悬浮层、地图 HUD 都是根 Canvas 上的 UserControl 子元素，
     /// 尺寸 = 游戏客户区、位置 = 客户区左上角，由 HudManager 用 Win32 驱动。
     ///
-    /// 后添加的子元素在上层，所以先加日志、后加账号：
-    /// 账号按钮 / 面板始终压在日志面板之上。
+    /// 后添加的子元素在上层，所以先加日志、再加地图、最后加账号：
+    /// 账号按钮 / 面板始终压在最上面。
     /// </summary>
     public partial class UnifiedHudWindow : Window
     {
@@ -22,8 +23,12 @@ namespace NG_bear.Views
         /// <summary>日志悬浮层</summary>
         public LogHudView LogHud { get; }
 
+        /// <summary>地图 HUD（可拖动 / 缩放，默认在坐标文字下方）</summary>
+        public MapHudView MapHud { get; }
+
         public UnifiedHudWindow(
             HudViewModel viewModel,
+            MapViewModel mapViewModel,
             IWindowManager windowManager,
             ILogService logService,
             OverlayLayoutStore layoutStore)
@@ -31,10 +36,12 @@ namespace NG_bear.Views
             InitializeComponent();
 
             LogHud = new LogHudView(logService, layoutStore);
+            MapHud = new MapHudView(mapViewModel, layoutStore);
             AccountHud = new AccountHudView(viewModel, windowManager);
 
             // Canvas 子元素不会自动拉伸，这里按画布尺寸手动铺满
             HudCanvas.Children.Add(LogHud);
+            HudCanvas.Children.Add(MapHud);
             HudCanvas.Children.Add(AccountHud);
 
             HudCanvas.SizeChanged += (_, _) => SyncChildSizes();
@@ -63,6 +70,11 @@ namespace NG_bear.Views
             LogHud.Height = height;
             AccountHud.Width = width;
             AccountHud.Height = height;
+
+            // 地图 HUD 也铺满画布，真正的面板由内部 OverlayPanel 按保存的比例摆放；
+            // 这样拖动 / 缩放 / 换分辨率都由 OverlayPanel 自己处理，不再写死右下角
+            MapHud.Width = width;
+            MapHud.Height = height;
         }
     }
 }

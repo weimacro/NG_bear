@@ -1,0 +1,101 @@
+<UserControl x:Class="NG_bear.Views.MapHudView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:NG_bear.Views.Controls"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             MouseRightButtonDown="OnMouseRightButtonDown">
+
+    <!-- 地图 HUD：根 Canvas 铺满游戏客户区，地图面板是可拖动 / 可缩放的 OverlayPanel。
+         默认位置在右上角坐标文字下方；平时不参与命中测试，点击穿透到游戏。
+         进入布局编辑后可以拖动、拖右下角缩放，比例保存到 OverlayLayoutStore。 -->
+    <Canvas x:Name="OverlayCanvas" Background="{x:Null}" ClipToBounds="True">
+
+        <ctrl:OverlayPanel x:Name="MapPanel"
+                           LayoutKey="MapPanel"
+                           KeepAspectRatio="True"
+                           MinWidth="180" MinHeight="180">
+            <Border Background="#B3101010"
+                    CornerRadius="8"
+                    BorderBrush="#55000000"
+                    BorderThickness="1"
+                    ClipToBounds="True">
+                <!-- 地图内容固定按 400x400 绘制，由 Viewbox 跟随面板大小等比缩放；
+                     不用 Stretch=Fill，避免 X/Y 缩放不一致导致地图比例失真 -->
+                <Viewbox Stretch="Uniform">
+                    <Canvas x:Name="MapCanvas" Width="400" Height="400" ClipToBounds="True">
+
+                        <!-- 1. 网格背景 (用 DrawingBrush 平铺) -->
+                        <Canvas.Background>
+                            <DrawingBrush TileMode="Tile" Viewport="0,0,20,20" ViewportUnits="Absolute">
+                                <DrawingBrush.Drawing>
+                                    <GeometryDrawing>
+                                        <GeometryDrawing.Geometry>
+                                            <GeometryGroup>
+                                                <LineGeometry StartPoint="0,0" EndPoint="0,20"/>
+                                                <LineGeometry StartPoint="0,0" EndPoint="20,0"/>
+                                            </GeometryGroup>
+                                        </GeometryDrawing.Geometry>
+                                        <GeometryDrawing.Pen>
+                                            <Pen Brush="#33FFFFFF" Thickness="1"/>
+                                        </GeometryDrawing.Pen>
+                                    </GeometryDrawing>
+                                </DrawingBrush.Drawing>
+                            </DrawingBrush>
+                        </Canvas.Background>
+
+                        <!-- 2. 历史轨迹 (多段) -->
+                        <ItemsControl ItemsSource="{Binding UiPathSegments}"
+                                      Width="400" Height="400"
+                                      IsHitTestVisible="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Polyline Points="{Binding}" Stroke="Cyan" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- 3. 标点 (预留，目前为空) -->
+                        <ItemsControl ItemsSource="{Binding WaypointsUi}"
+                                      Width="400" Height="400"
+                                      IsHitTestVisible="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="ContentPresenter">
+                                    <Setter Property="Canvas.Left" Value="{Binding UiX}" />
+                                    <Setter Property="Canvas.Top" Value="{Binding UiY}" />
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Ellipse Width="8" Height="8" Fill="Orange" Stroke="White" StrokeThickness="1" Margin="-4,-4,0,0"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- 4. 玩家当前位置 (导航箭头) -->
+                        <Canvas Canvas.Left="{Binding PlayerUiX}" Canvas.Top="{Binding PlayerUiY}">
+                            <!-- 20x20 画布锁定中心，-10 偏移让中心对准坐标 -->
+                            <Canvas Width="20" Height="20" Canvas.Left="-10" Canvas.Top="-10">
+                                <Polygon Points="10,2 2,18 10,14 18,18" Fill="DeepSkyBlue" Stroke="White" StrokeThickness="1.5"
+                                         RenderTransformOrigin="0.5,0.5">
+                                    <Polygon.RenderTransform>
+                                        <RotateTransform x:Name="FacingArrowTransform" Angle="0"/>
+                                    </Polygon.RenderTransform>
+                                    <Polygon.Effect>
+                                        <DropShadowEffect Color="DeepSkyBlue" BlurRadius="8" Opacity="0.6"/>
+                                    </Polygon.Effect>
+                                </Polygon>
+                            </Canvas>
+                        </Canvas>
+                    </Canvas>
+                </Viewbox>
+            </Border>
+        </ctrl:OverlayPanel>
+    </Canvas>
+</UserControl>

@@ -36,12 +36,12 @@ namespace NG_bear
             }
         }
 
-        /// <summary>开关日志悬浮层的布局编辑</summary>
+        /// <summary>开关日志 / 地图悬浮层的布局编辑</summary>
         private void OnEditLogLayoutClick(object sender, RoutedEventArgs e)
         {
             if (!_isRunning)
             {
-                System.Windows.MessageBox.Show("请先启动辅助，日志悬浮层才会出现。", "提示",
+                System.Windows.MessageBox.Show("请先启动辅助，HUD 悬浮层才会出现。", "提示",
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
                 return;
             }
@@ -51,7 +51,7 @@ namespace NG_bear
 
         private void OnLogEditModeChanged(bool editing)
         {
-            EditLogLayoutButton.Content = editing ? "完成日志布局调整" : "调整日志布局";
+            EditLogLayoutButton.Content = editing ? "完成 HUD 布局调整" : "调整 HUD 布局";
         }
 
         // 选择游戏路径
