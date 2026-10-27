@@ -16,3 +16,6 @@ logs/
 # ===== 系统文件 =====
 Thumbs.db
 Desktop.ini
+
+# ===== 测试产物（每次 run-tests.ps1 生成）=====
+tests/reports/

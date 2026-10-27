@@ -6,4 +6,7 @@
   <Project Path="NG_bear.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="tests/NG_bear.Tests/NG_bear.Tests.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
 </Solution>

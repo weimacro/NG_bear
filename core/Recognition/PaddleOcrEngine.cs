@@ -105,6 +105,19 @@ namespace NG_bear.core.Recognition
             return result;
         }
 
+        public void WarmUpLine()
+        {
+            // Lazy 保证模型只创建一次；这里再跑一张小白图，把推理图（内存池、
+            // MKLDNN primitive）也一并建好。否则第一次真实识别仍会有一次额外尖峰。
+            lock (_gate)
+            {
+                PaddleLineRecognizer recognizer = _lineRecognizer.Value;
+                using var probe = new Mat(
+                    new OpenCvSharp.Size(64, 24), MatType.CV_8UC3, new Scalar(255, 255, 255));
+                recognizer.Recognize(probe);
+            }
+        }
+
         public void Dispose()
         {
             // 从没识别过就没加载模型，也就没有需要释放的原生资源

@@ -1,4 +1,6 @@
 using NG_bear.core.Logging;
+using NG_bear.core.Direction;
+using NG_bear.core.Direction.Visual;
 using NG_bear.core.Map;
 using NG_bear.core.Overlay;
 using NG_bear.core.StateMachine;
@@ -47,6 +49,8 @@ namespace NG_bear.core
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
         private readonly CoordinateRecognizer _coordRecognizer;
+        private readonly DirectionHudMonitor _directionHudMonitor;
+        private readonly VisualRotationMonitor _visualRotationMonitor;
 
         // 唯一的全屏透明 HUD 窗口：账号 HUD 和日志悬浮层都是它根 Canvas 上的 UserControl
         private UnifiedHudWindow? _hudWindow;
@@ -100,7 +104,9 @@ namespace NG_bear.core
             IWindowManager windowManager,
             ILogService logService,
             OverlayLayoutStore overlayLayoutStore,
-            CoordinateRecognizer coordRecognizer)
+            CoordinateRecognizer coordRecognizer,
+            DirectionHudMonitor directionHudMonitor,
+            VisualRotationMonitor visualRotationMonitor)
         {
             _stateMachine = stateMachine;
             _viewModel = viewModel;
@@ -109,6 +115,8 @@ namespace NG_bear.core
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
             _coordRecognizer = coordRecognizer;
+            _directionHudMonitor = directionHudMonitor;
+            _visualRotationMonitor = visualRotationMonitor;
         }
 
         /// <summary>日志悬浮层的布局编辑态是否开启</summary>
@@ -162,8 +170,28 @@ namespace NG_bear.core
             _coordCts = coordCts;
             _ = Task.Run(() => CoordLoopAsync(coordCts));
 
+            // 方向 HUD 识别：独立 200ms 循环，只做标签观测与结构化日志。
+            // 本轮不修改地图箭头，也不计算绝对方向。
+            _directionHudMonitor.Start();
+
+            // 方向分界事件同时写入视觉日志（vis_hud_anchor）：用于验证「像素位移」与
+            // 真实 90° 标签变化是否成比例。只记日志，不做标定、不影响箭头。
+            _directionHudMonitor.LabelTransitionDetected -= OnDirectionLabelTransition;
+            _directionHudMonitor.LabelTransitionDetected += OnDirectionLabelTransition;
+
+            // 视觉相对转角：独立 10fps 循环，只做帧间位移、相对累计与性能统计。
+            // 结果只通过日志和只读快照给出，不参与箭头显示、不驱动任何 UI 覆盖层。
+            _visualRotationMonitor.Start();
+
             _logService.Info("HUD", "已启动");
         }
+
+        /// <summary>
+        /// 方向 HUD 的分界事件（在 HUD 循环线程上触发）：转给视觉模块记录锚点日志。
+        /// 这里不做任何方向计算，也不改地图箭头。
+        /// </summary>
+        private void OnDirectionLabelTransition(HudTransitionEvent transition)
+            => _visualRotationMonitor.NoteHudTransition(transition);
 
         public void Stop()
         {
@@ -175,7 +203,14 @@ namespace NG_bear.core
 
             StopWatchdog();
 
-            // 坐标循环先停：OCR 较重，停辅助后不应再占用资源
+            // 方向 HUD 循环先停：它与坐标识别共用同一个 OCR 引擎
+            _directionHudMonitor.LabelTransitionDetected -= OnDirectionLabelTransition;
+            _directionHudMonitor.Stop();
+
+            // 视觉循环也停：它每 100ms 截一次整帧，不停会持续占用 CPU
+            _visualRotationMonitor.Stop();
+
+            // 坐标循环再停：OCR 较重，停辅助后不应再占用资源
             _coordCts?.Cancel();
             _coordCts = null;
 

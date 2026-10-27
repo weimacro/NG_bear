@@ -9,6 +9,8 @@ using NG_bear.core.Logging;//注册日志服务
 using NG_bear.core.Overlay;//注册悬浮面板布局存储
 using NG_bear.core.StateMachine;//注册登录状态机
 using NG_bear.core.Map;//注册坐标识别器
+using NG_bear.core.Direction;//注册方向 HUD 识别与监控
+using NG_bear.core.Direction.Visual;//注册视觉相对转角监控
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.core;//注册 HUD 总调度器
 using System.Windows;
@@ -97,6 +99,15 @@ public partial class App : Application
 
         // 坐标识别器：截图 + OCR 解析游戏内坐标，后续给地图 HUD 用
         builder.Services.AddSingleton<CoordinateRecognizer>();
+
+        // 方向 HUD：独立 ROI + 现有 OCR 实例，只做标签观测与结构化日志。
+        // 第二轮不改变地图箭头的数据源，绝对方向由后续的校准/视觉模块负责。
+        builder.Services.AddSingleton<DirectionHudRecognizer>();
+        builder.Services.AddSingleton<DirectionHudMonitor>();
+
+        // 视觉相对转角：第三轮。整帧快速截图 + 光流位移，只写日志与只读状态，
+        // 不参与箭头显示，也不做绝对方向校准。
+        builder.Services.AddSingleton<VisualRotationMonitor>();
 
         // HUD 总调度器：接管 HUD 生命周期，随游戏登录界面自动显示/隐藏
         builder.Services.AddSingleton<HudManager>();
