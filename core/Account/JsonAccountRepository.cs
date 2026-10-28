@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace NG_bear.core.Account
@@ -52,9 +53,13 @@ namespace NG_bear.core.Account
                 // 目录可能还没建过（比如第一次保存）
                 Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
 
-                // WriteIndented = true 让 JSON 好看一点，方便手动查看
-                string json = JsonSerializer.Serialize(accounts,
-                    new JsonSerializerOptions { WriteIndented = true });
+                // WriteIndented = true 让 JSON 好看一点，方便手动查看；
+                // Encoder 换成宽松模式，中文原样写出而不是 \uXXXX 转义
+                string json = JsonSerializer.Serialize(accounts, new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+                });
 
                 File.WriteAllText(_filePath, json);
             }

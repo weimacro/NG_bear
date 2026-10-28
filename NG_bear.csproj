@@ -42,6 +42,22 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+
+  <!-- 标点图标集：和模板图一样随程序发布，运行期从输出目录的 Assets/Mapioc 枚举 -->
+  <ItemGroup>
+    <None Remove="Assets\Mapioc\*.png" />
+    <Content Include="Assets\Mapioc\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- 标点地图底图：按世界配置的整张地图截图，见 Views/MapBackgrounds.cs -->
+  <ItemGroup>
+    <None Remove="Assets\treasure_map\*.png" />
+    <Content Include="Assets\treasure_map\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
   <!-- PaddleOCR 的原生 DLL 不在普通 lib 复制范围内，需要手工从 NuGet 缓存里取。
        放在 Target 外面：Target 的 Inputs/Outputs 要在求值阶段就能拿到这份文件列表。 -->
   <ItemGroup>

@@ -61,8 +61,8 @@ namespace NG_bear.core.Direction.Visual
         private double _lastValidShiftNorm;
         private bool _lastAnchorSteady;
 
-        // F9 切换测试阶段：全局取键状态轮询，不需要窗口消息循环，也不会抢占游戏输入
-        private const int VkF9 = 0x78;
+        // 测试阶段切换键：F10（原 F9 让给「多开主控台」，避免一次按键触发两件事）
+        private const int VkPhaseKey = 0x79;
         private bool _phaseKeyDown;
         private long _phaseStartMs;
         private long _phaseStartFrames;
@@ -96,16 +96,25 @@ namespace NG_bear.core.Direction.Visual
         private string _lastInvalidReason = "";
         private long _lastInvalidLogMs = long.MinValue / 2;
 
+        // 绑定的游戏窗口：多开时每个实例各自绑定自己的句柄；
+        // 传 IntPtr.Zero 时沿用旧的「按进程名查找第一个窗口」行为
+        private readonly IntPtr _fixedHwnd;
+        private readonly string _instanceTag;
+
         public VisualRotationMonitor(
             IWindowManager windowManager,
             IScreenCapture screenCapture,
             ILogService logService,
-            OverlayLayoutStore overlayLayoutStore)
+            OverlayLayoutStore overlayLayoutStore,
+            IntPtr gameWindow = default,
+            string instanceTag = "")
         {
             _windowManager = windowManager;
             _screenCapture = screenCapture;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
+            _fixedHwnd = gameWindow;
+            _instanceTag = instanceTag;
         }
 
         /// <summary>
@@ -149,6 +158,8 @@ namespace NG_bear.core.Direction.Visual
             DirectionLog.Detail(_logService, "vis_start",
                 ("rev", DirectionSettings.DiagnosticsRevision),
                 ("phase", _phase.Label),
+                ("hwnd", _fixedHwnd),
+                ("tag", _instanceTag),
                 ("interval_ms", DirectionSettings.VisualFrameIntervalMs),
                 ("proc_width", DirectionSettings.VisualProcessWidth),
                 ("calibrated", _tracker.IsCalibrated));
@@ -228,7 +239,9 @@ namespace NG_bear.core.Direction.Visual
         {
             PollPhaseKey();
 
-            IntPtr hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
+            IntPtr hwnd = _fixedHwnd != IntPtr.Zero
+                ? _fixedHwnd
+                : _windowManager.FindWindow(GameProfile.ProcessName);
             bool available = hwnd != IntPtr.Zero
                              && !_windowManager.IsWindowMinimized(hwnd)
                              && _windowManager.IsForeground(hwnd);
@@ -670,7 +683,7 @@ namespace NG_bear.core.Direction.Visual
         /// </summary>
         private void PollPhaseKey()
         {
-            bool down = (GetAsyncKeyState(VkF9) & 0x8000) != 0;
+            bool down = (GetAsyncKeyState(VkPhaseKey) & 0x8000) != 0;
             if (down && !_phaseKeyDown)
             {
                 long now = DirectionClock.NowMs;

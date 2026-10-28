@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace NG_bear.core.Overlay
@@ -91,7 +92,9 @@ namespace NG_bear.core.Overlay
 
                 var json = JsonSerializer.Serialize(_layouts, new JsonSerializerOptions
                 {
-                    WriteIndented = true
+                    WriteIndented = true,
+                    // 中文原样写出，不转义成 \uXXXX
+                    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
                 });
                 File.WriteAllText(_path, json);
             }

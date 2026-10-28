@@ -1,11 +1,13 @@
-using NG_bear.core.Logging;
+﻿using NG_bear.core.Logging;
 using NG_bear.core.Overlay;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
 using System.Windows;
 using System.Windows.Controls;
 
-namespace NG_bear.Views
+using NG_bear.Views.Hud;
+
+namespace NG_bear.Views.Windows
 {
     /// <summary>
     /// 唯一的全屏透明 HUD 窗口（统一平台）。
@@ -31,12 +33,13 @@ namespace NG_bear.Views
             MapViewModel mapViewModel,
             IWindowManager windowManager,
             ILogService logService,
-            OverlayLayoutStore layoutStore)
+            OverlayLayoutStore layoutStore,
+            NG_bear.core.Map.WaypointService waypointService)
         {
             InitializeComponent();
 
             LogHud = new LogHudView(logService, layoutStore);
-            MapHud = new MapHudView(mapViewModel, layoutStore);
+            MapHud = new MapHudView(mapViewModel, layoutStore, waypointService);
             AccountHud = new AccountHudView(viewModel, windowManager);
 
             // Canvas 子元素不会自动拉伸，这里按画布尺寸手动铺满

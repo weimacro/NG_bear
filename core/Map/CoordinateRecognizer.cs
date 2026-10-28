@@ -68,9 +68,15 @@ namespace NG_bear.core.Map
         }
 
         public CoordinateResult Recognize()
+            => Recognize(_windowManager.FindWindow(GameProfile.ProcessName));
+
+        /// <summary>
+        /// 识别指定窗口的坐标（多开时由调用方传入实例句柄，避免总读第一个窗口）。
+        /// 前置条件仍是「窗口存在、未最小化、在前台」：后台窗口不识别。
+        /// </summary>
+        public CoordinateResult Recognize(IntPtr hwnd)
         {
             var result = new CoordinateResult();
-            var hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
 
             // 前置检查：窗口存在、未最小化、在前台
             if (hwnd == IntPtr.Zero || _windowManager.IsWindowMinimized(hwnd) || !_windowManager.IsForeground(hwnd))

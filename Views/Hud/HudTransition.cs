@@ -1,9 +1,9 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
-namespace NG_bear.Views.Overlay
+namespace NG_bear.Views.Hud
 {
     /// <summary>HUD 相对游戏客户区的位置，决定显示 / 收起动画的方向</summary>
     public enum HudEdge

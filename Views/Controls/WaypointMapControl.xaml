@@ -1,0 +1,116 @@
+<UserControl x:Class="NG_bear.Views.Controls.WaypointMapControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+
+    <!-- 静态地图预览：只负责把标点按坐标画在画布上，不涉及玩家位置 / 轨迹 -->
+    <Border Background="#1A1A1A"
+            CornerRadius="8"
+            BorderBrush="#333333"
+            BorderThickness="1"
+            ClipToBounds="True">
+        <!-- 地图内容层：滚轮 1x-5x 缩放，按住左键拖动。
+             RenderTransformOrigin 锁在左下角，1x 时地图左下角和边框左下角重合 -->
+        <Grid RenderTransformOrigin="0,1">
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="MapScale" ScaleX="1" ScaleY="1" />
+                    <TranslateTransform x:Name="MapTranslate" />
+                </TransformGroup>
+            </Grid.RenderTransform>
+
+            <!-- 世界底图：配置了底图的世界显示它，同时隐藏下面的网格 -->
+            <Image x:Name="BackgroundImage"
+                   Stretch="UniformToFill"
+                   Visibility="Collapsed"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+
+            <!-- 网格背景：只做视觉参考，不参与命中测试 -->
+            <Canvas x:Name="GridLayer" IsHitTestVisible="False">
+                <Canvas.Background>
+                    <DrawingBrush TileMode="Tile" Viewport="0,0,50,50" ViewportUnits="Absolute">
+                        <DrawingBrush.Drawing>
+                            <GeometryDrawing>
+                                <GeometryDrawing.Geometry>
+                                    <GeometryGroup>
+                                        <LineGeometry StartPoint="0,0" EndPoint="0,50" />
+                                        <LineGeometry StartPoint="0,0" EndPoint="50,0" />
+                                    </GeometryGroup>
+                                </GeometryDrawing.Geometry>
+                                <GeometryDrawing.Pen>
+                                    <Pen Brush="#22FFFFFF" Thickness="1" />
+                                </GeometryDrawing.Pen>
+                            </GeometryDrawing>
+                        </DrawingBrush.Drawing>
+                    </DrawingBrush>
+                </Canvas.Background>
+            </Canvas>
+
+            <!-- 录制路径：在标点列表里选中标点时显示它录制的行走路线 -->
+            <Polyline x:Name="PathLine"
+                      Stroke="#FFA0522D"
+                      StrokeThickness="4"
+                      StrokeLineJoin="Round"
+                      IsHitTestVisible="False"
+                      Visibility="Collapsed" />
+
+            <!-- 标点渲染层：位置由 DisplayWaypoints 里的 UiX / UiY 决定 -->
+            <ItemsControl x:Name="MapItems" ItemsSource="{Binding DisplayWaypoints}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <Canvas />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemContainerStyle>
+                    <Style TargetType="ContentPresenter">
+                        <Setter Property="Canvas.Left" Value="{Binding UiX}" />
+                        <Setter Property="Canvas.Top" Value="{Binding UiY}" />
+                    </Style>
+                </ItemsControl.ItemContainerStyle>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <!-- 负 Margin 让标记中心对准坐标点；60x60 的标记是 20px 版本的 3 倍。
+                             地图放大时按 MarkerScale 反向缩小，标记本身保持原大小 -->
+                        <Grid Margin="-30,-30,0,0"
+                              IsHitTestVisible="False"
+                              ToolTip="{Binding Name}"
+                              RenderTransformOrigin="0.5,0">
+                            <Grid.RenderTransform>
+                                <ScaleTransform ScaleX="{Binding MarkerScale}" ScaleY="{Binding MarkerScale}" />
+                            </Grid.RenderTransform>
+
+                            <Grid Width="60" Height="60"
+                                  HorizontalAlignment="Center" VerticalAlignment="Top">
+                                <Ellipse x:Name="Dot" Fill="#8000E5FF" />
+                                <Image x:Name="MarkerImage"
+                                       Source="{Binding IconImage}"
+                                       Width="60" Height="60"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                <TextBlock x:Name="MarkerText"
+                                           Text="{Binding IconText}"
+                                           FontSize="32"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Text="{Binding Name}"
+                                       Foreground="White" FontSize="12"
+                                       HorizontalAlignment="Center" VerticalAlignment="Top"
+                                       Margin="0,64,0,0" />
+                        </Grid>
+                        <DataTemplate.Triggers>
+                            <!-- 图片图标直接当标记用，不再叠蓝色圆点 -->
+                            <DataTrigger Binding="{Binding HasIconImage}" Value="True">
+                                <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="MarkerText" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding HasIconImage}" Value="False">
+                                <Setter TargetName="MarkerImage" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Grid>
+    </Border>
+</UserControl>

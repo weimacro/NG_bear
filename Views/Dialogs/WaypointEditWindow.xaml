@@ -1,0 +1,97 @@
+﻿<ui:FluentWindow x:Class="NG_bear.Views.Dialogs.WaypointEditWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:NG_bear.Views.Controls"
+                 Title="标点"
+                 Width="440" Height="710"
+                 WindowStartupLocation="CenterOwner"
+                 ResizeMode="NoResize"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 Background="Transparent">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="新增标点" />
+
+        <StackPanel Grid.Row="1" Margin="20,10,20,0">
+            <!-- 名称 -->
+            <TextBlock Text="名称" FontSize="12" Margin="0,0,0,5" />
+            <ui:TextBox x:Name="NameBox" PlaceholderText="标点名称" Margin="0,0,0,12" />
+
+            <!-- 世界 + 编号 -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="100" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="世界" FontSize="12" Margin="0,0,0,5" />
+                    <ComboBox x:Name="WorldNameCombo" SelectionChanged="OnWorldChanged" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="编号" FontSize="12" Margin="0,0,0,5" />
+                    <ComboBox x:Name="WorldNumCombo" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 图标：Emoji + Assets/Mapioc 下的图片 -->
+            <TextBlock Text="图标" FontSize="12" Margin="0,0,0,5" />
+            <controls:WaypointIconPicker x:Name="IconPicker" Height="212" Margin="0,0,0,12" />
+
+            <!-- 坐标：游戏顺序是 X（东西）/ Z（高度）/ Y（南北），按 X-Z-Y 摆放 -->
+            <TextBlock Text="坐标" FontSize="12" Margin="0,0,0,5" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="X 轴" FontSize="12" Margin="0,0,0,5" />
+                    <ui:NumberBox x:Name="XBox"
+                                  Minimum="0" Maximum="9999"
+                                  MaxDecimalPlaces="0"
+                                  ClearButtonEnabled="False"
+                                  SpinButtonPlacementMode="Inline" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Z 轴（高度）" FontSize="12" Margin="0,0,0,5" />
+                    <ui:NumberBox x:Name="ZBox"
+                                  Minimum="-256" Maximum="256"
+                                  MaxDecimalPlaces="0"
+                                  ClearButtonEnabled="False"
+                                  SpinButtonPlacementMode="Inline" />
+                </StackPanel>
+                <StackPanel Grid.Column="4">
+                    <TextBlock Text="Y 轴" FontSize="12" Margin="0,0,0,5" />
+                    <ui:NumberBox x:Name="YBox"
+                                  Minimum="0" Maximum="9999"
+                                  MaxDecimalPlaces="0"
+                                  ClearButtonEnabled="False"
+                                  SpinButtonPlacementMode="Inline" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+
+        <StackPanel Grid.Row="2"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="20,12">
+            <ui:Button Content="重置" Click="OnResetClick" Margin="0,0,10,0" />
+            <ui:Button Content="保存" Click="OnSaveClick" Appearance="Primary" />
+        </StackPanel>
+    </Grid>
+</ui:FluentWindow>

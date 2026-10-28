@@ -8,6 +8,10 @@ namespace NG_bear.core.Window
         // 按进程名查找游戏窗口，返回窗口句柄（找不到返回 IntPtr.Zero）
         IntPtr FindWindow(string processName);
 
+        // 枚举当前所有「游戏主窗口」（进程名 + 主窗口类名 + 可见），用于多开。
+        // 返回的句柄顺序不保证，调用方自行排序 / 建字典。
+        System.Collections.Generic.IReadOnlyList<IntPtr> GetAllGameWindows();
+
         // 判断指定窗口是否在前台
         bool IsForeground(IntPtr hwnd);
 

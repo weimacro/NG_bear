@@ -11,6 +11,7 @@ using NG_bear.core.StateMachine;//注册登录状态机
 using NG_bear.core.Map;//注册坐标识别器
 using NG_bear.core.Direction;//注册方向 HUD 识别与监控
 using NG_bear.core.Direction.Visual;//注册视觉相对转角监控
+using NG_bear.core.MultiInstance;//注册多开实例与统一输入服务
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.core;//注册 HUD 总调度器
 using System.Windows;
@@ -100,14 +101,31 @@ public partial class App : Application
         // 坐标识别器：截图 + OCR 解析游戏内坐标，后续给地图 HUD 用
         builder.Services.AddSingleton<CoordinateRecognizer>();
 
+        // 标点仓储：手动标注的地图点，按世界隔离存到 %AppData%\NG_bear\waypoints.json，
+        // 和账号 / 日志一样放在 AppData，程序升级或换路径都不会丢
+        builder.Services.AddSingleton(sp =>
+            new WaypointService(System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "NG_bear",
+                "waypoints.json")));
+
+        // 标点路径：HUD 录制出来的行走轨迹，一个标点一条，存 waypoint_paths.json
+        builder.Services.AddSingleton(sp =>
+            new WaypointPathService(System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "NG_bear",
+                "waypoint_paths.json")));
+
         // 方向 HUD：独立 ROI + 现有 OCR 实例，只做标签观测与结构化日志。
         // 第二轮不改变地图箭头的数据源，绝对方向由后续的校准/视觉模块负责。
         builder.Services.AddSingleton<DirectionHudRecognizer>();
         builder.Services.AddSingleton<DirectionHudMonitor>();
 
-        // 视觉相对转角：第三轮。整帧快速截图 + 光流位移，只写日志与只读状态，
-        // 不参与箭头显示，也不做绝对方向校准。
-        builder.Services.AddSingleton<VisualRotationMonitor>();
+        // 视觉相对转角：不再作为全局单例。每个游戏窗口由 GameInstance 各持一个
+        // OpticalFlowTracker（内部复用 VisualRotationMonitor），只有前台实例在采样。
+        // 多开实例总管：枚举窗口、维护实例字典、决定前台实例、联动预览
+        builder.Services.AddSingleton<IGameInputService, GameInputService>();
+        builder.Services.AddSingleton<GameInstanceManager>();
 
         // HUD 总调度器：接管 HUD 生命周期，随游戏登录界面自动显示/隐藏
         builder.Services.AddSingleton<HudManager>();

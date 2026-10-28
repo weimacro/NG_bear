@@ -1,16 +1,29 @@
 using NG_bear.core;
+using NG_bear.core.Map;
+using NG_bear.core.MultiInstance;
 using NG_bear.core.Window;
+using NG_bear.Views.Pages;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using Wpf.Ui.Controls;
 
 namespace NG_bear
 {
     public partial class MainWindow : FluentWindow
     {
+        // 主控台（多开预览）开关热键：F9。
+        // 方向模块的测试阶段切换已改用 F10，避免一次按键触发两件事。
+        private const int VkF9 = 0x78;
+        private const int PreviewFps = 5;
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
         // 游戏路径的持久化位置：与账号文件同目录（%AppData%\NG_bear\）
         private static readonly string SettingsDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NG_bear");
@@ -18,21 +31,160 @@ namespace NG_bear
 
         private readonly HudManager _hudManager;
         private readonly IWindowManager _windowManager;
+        private readonly GameInstanceManager _instanceManager;
+        private readonly WaypointService _waypointService;
+        private readonly WaypointPathService _waypointPathService;
+
+        // 标点页按需创建：没点过「地图标点」就不必先建一遍控件
+        private WaypointManagerView? _waypointPage;
+
+        // F9 轮询：与方向模块一样用 GetAsyncKeyState，不注册全局热键、不改变游戏输入
+        private DispatcherTimer? _consoleHotkeyTimer;
+        private bool _consoleKeyDown;
+        private bool _consoleVisible;
+
         private bool _isRunning = false;
 
-        public MainWindow(HudManager hudManager, IWindowManager windowManager)
+        public MainWindow(
+            HudManager hudManager,
+            IWindowManager windowManager,
+            GameInstanceManager instanceManager,
+            WaypointService waypointService,
+            WaypointPathService waypointPathService)
         {
             InitializeComponent();
             _hudManager = hudManager;
             _windowManager = windowManager;
+            _instanceManager = instanceManager;
+            _waypointService = waypointService;
+            _waypointPathService = waypointPathService;
+
+            // 多开列表直接绑定实例集合；数量变化时更新标题
+            InstanceList.ItemsSource = _instanceManager.AllInstances;
+            _instanceManager.AllInstances.CollectionChanged += (_, _) => UpdateInstanceHeader();
+            UpdateInstanceHeader();
+
+            StartConsoleHotkey();
 
             // 右键「完成调整」等入口也会改变编辑态，按钮文案跟着同步
             _hudManager.LogEditModeChanged += OnLogEditModeChanged;
+
+            // 主窗口关闭后不再需要预览帧
+            Closed += (_, _) =>
+            {
+                StopConsoleHotkey();
+                _instanceManager.SetPreviewAll(false);
+            };
+
+            // 最小化 / 隐藏时停止预览：没人看就不该继续抓帧
+            StateChanged += OnWindowStateChanged;
+            IsVisibleChanged += (_, _) => OnWindowStateChanged(this, EventArgs.Empty);
 
             // 上次选过的路径要记住，省得每次重新浏览
             if (File.Exists(GamePathFile))
             {
                 GamePathTextBox.Text = File.ReadAllText(GamePathFile);
+            }
+        }
+
+        private void UpdateInstanceHeader()
+        {
+            InstanceHeaderText.Text =
+                $"多开窗口：{_instanceManager.AllInstances.Count}（F9 唤出主控台 / 关闭预览）"
+                + (_consoleVisible ? " · 预览中" : "");
+        }
+
+        /// <summary>导航：回到仪表盘</summary>
+        private void OnNavDashboardClick(object sender, RoutedEventArgs e) => ShowDashboard();
+
+        /// <summary>账号管理页还没做，先回仪表盘，免得内容区停在别的页面</summary>
+        private void OnNavAccountsClick(object sender, RoutedEventArgs e) => ShowDashboard();
+
+        /// <summary>导航：地图标点页</summary>
+        private void OnNavWaypointsClick(object sender, RoutedEventArgs e) => ShowWaypoints();
+
+        private void ShowDashboard()
+        {
+            PageHost.Visibility = Visibility.Collapsed;
+            DashboardPage.Visibility = Visibility.Visible;
+        }
+
+        private void ShowWaypoints()
+        {
+            // 首次进入才创建页面：WaypointService 由 DI 传进来，页面内部再用它查数据
+            if (_waypointPage == null)
+            {
+                _waypointPage = new WaypointManagerView(_waypointService, _waypointPathService);
+                PageHost.Content = _waypointPage;
+            }
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+        }
+
+        private void StartConsoleHotkey()
+        {
+            if (_consoleHotkeyTimer != null) return;
+
+            _consoleHotkeyTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(100)
+            };
+            _consoleHotkeyTimer.Tick += (_, _) => PollConsoleHotkey();
+            _consoleHotkeyTimer.Start();
+        }
+
+        private void StopConsoleHotkey()
+        {
+            if (_consoleHotkeyTimer == null) return;
+
+            _consoleHotkeyTimer.Stop();
+            _consoleHotkeyTimer = null;
+        }
+
+        private void PollConsoleHotkey()
+        {
+            bool down = (GetAsyncKeyState(VkF9) & 0x8000) != 0;
+            bool pressed = down && !_consoleKeyDown;
+            _consoleKeyDown = down;
+
+            // 辅助没启动时按 F9 不做事：没有实例，打开也只是一块空面板
+            if (pressed && _isRunning) ToggleConsole();
+        }
+
+        /// <summary>
+        /// F9 行为：唤出主控台并按 5fps 开启所有窗口预览；再按一次只关闭预览，
+        /// 不隐藏主窗口（主窗口是唯一可关闭程序的入口，隐藏后用户会以为程序已退出）。
+        /// </summary>
+        private void ToggleConsole()
+        {
+            if (_consoleVisible)
+            {
+                _consoleVisible = false;
+                _instanceManager.SetPreviewAll(false);
+                UpdateInstanceHeader();
+                return;
+            }
+
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Normal;
+
+            Show();
+            Activate();
+
+            _consoleVisible = true;
+            _instanceManager.SetPreviewAll(true, PreviewFps);
+            UpdateInstanceHeader();
+        }
+
+        /// <summary>主窗口被最小化 / 隐藏时停止预览，避免无人观看还在抓帧</summary>
+        private void OnWindowStateChanged(object? sender, EventArgs e)
+        {
+            if (_consoleVisible && (WindowState == WindowState.Minimized || !IsVisible))
+            {
+                _consoleVisible = false;
+                _instanceManager.SetPreviewAll(false);
+                UpdateInstanceHeader();
             }
         }
 

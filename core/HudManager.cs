@@ -1,14 +1,15 @@
-using NG_bear.core.Logging;
+﻿using NG_bear.core.Logging;
 using NG_bear.core.Direction;
-using NG_bear.core.Direction.Visual;
 using NG_bear.core.Map;
+using NG_bear.core.MultiInstance;
 using NG_bear.core.Overlay;
 using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
-using NG_bear.Views;
-using NG_bear.Views.Overlay;
+using NG_bear.Views.Hud;
+using NG_bear.Views.Windows;
 using System;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -50,10 +51,18 @@ namespace NG_bear.core
         private readonly OverlayLayoutStore _overlayLayoutStore;
         private readonly CoordinateRecognizer _coordRecognizer;
         private readonly DirectionHudMonitor _directionHudMonitor;
-        private readonly VisualRotationMonitor _visualRotationMonitor;
+        private readonly GameInstanceManager _instanceManager;
+        private readonly WaypointService _waypointService;
+        private readonly WaypointPathService _waypointPathService;
+
+        // 当前 HUD 正在展示的地图数据：跟着前台实例切换（无实例时用 DI 里的占位 ViewModel）
+        private MapViewModel _activeMap;
 
         // 唯一的全屏透明 HUD 窗口：账号 HUD 和日志悬浮层都是它根 Canvas 上的 UserControl
         private UnifiedHudWindow? _hudWindow;
+
+        // 独立的标点 HUD 窗口：锁定在地图面板下方，按 V 唤出（可点击）
+        private WaypointHudWindow? _waypointHudWindow;
 
         // 当前已被 WinEventHook 跟踪的游戏窗口；句柄变了（游戏重启）要重挂
         private IntPtr _trackedHwnd = IntPtr.Zero;
@@ -97,6 +106,16 @@ namespace NG_bear.core
 
         private DispatcherTimer? _trackWatchdog;
 
+        // ===== 地图 HUD 的坐标新鲜度 =====
+        // 识别不到坐标超过 1 秒就把地图 HUD 收起来（连同下方标点窗口），
+        // 恢复识别后由同一个定时器重新显示；避免地图一直挂着上一帧的陈旧画面
+        private const int MapStaleMs = 1000;
+        private const int MapStaleCheckMs = 250;
+
+        // 最近一次成功识别到坐标的时间戳（Environment.TickCount64，识别线程写、UI 线程读）
+        private long _lastCoordFoundAt;
+        private DispatcherTimer? _mapStaleTimer;
+
         public HudManager(
             ILoginStateMachine stateMachine,
             HudViewModel viewModel,
@@ -106,17 +125,25 @@ namespace NG_bear.core
             OverlayLayoutStore overlayLayoutStore,
             CoordinateRecognizer coordRecognizer,
             DirectionHudMonitor directionHudMonitor,
-            VisualRotationMonitor visualRotationMonitor)
+            GameInstanceManager instanceManager,
+            WaypointService waypointService,
+            WaypointPathService waypointPathService)
         {
             _stateMachine = stateMachine;
             _viewModel = viewModel;
             _mapViewModel = mapViewModel;
+            _activeMap = mapViewModel;
             _windowManager = windowManager;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
             _coordRecognizer = coordRecognizer;
             _directionHudMonitor = directionHudMonitor;
-            _visualRotationMonitor = visualRotationMonitor;
+            _instanceManager = instanceManager;
+            _waypointService = waypointService;
+            _waypointPathService = waypointPathService;
+
+            // 占位地图数据也接上标点服务，HUD 一启动就能画标点
+            _mapViewModel.WaypointSource = waypointService;
         }
 
         /// <summary>日志悬浮层的布局编辑态是否开启</summary>
@@ -137,6 +164,10 @@ namespace NG_bear.core
             IsLogEditMode = enabled;
             _hudWindow.LogHud.SetEditMode(enabled);
             _hudWindow.MapHud.SetEditMode(enabled);
+
+            // 调整地图面板时先收起标点 HUD，避免挡在面板下方妨碍拖动
+            if (enabled)
+                _waypointHudWindow?.HideImmediate();
 
             // 编辑时即使前台是自己的主界面也要保持显示
             UpdateHudPositions();
@@ -161,9 +192,11 @@ namespace NG_bear.core
             // 统一 HUD 窗口常驻：账号 HUD 和日志悬浮层都挂在它的根 Canvas 上，
             // 各自的显隐由 UpdateHudPositions 控制。
             // Start 由主界面按钮在 UI 线程调用，WinEventHook 必须装在 UI 线程才收得到回调
+            _lastCoordFoundAt = Environment.TickCount64;
             CreateHudWindow();
             UpdateHudPositions();
             StartWatchdog();
+            StartMapStaleTimer();
 
             // 坐标识别：后台循环。目前只写细节日志，第二步/第三步接上地图数据与 HUD
             var coordCts = new CancellationTokenSource();
@@ -179,19 +212,67 @@ namespace NG_bear.core
             _directionHudMonitor.LabelTransitionDetected -= OnDirectionLabelTransition;
             _directionHudMonitor.LabelTransitionDetected += OnDirectionLabelTransition;
 
-            // 视觉相对转角：独立 10fps 循环，只做帧间位移、相对累计与性能统计。
-            // 结果只通过日志和只读快照给出，不参与箭头显示、不驱动任何 UI 覆盖层。
-            _visualRotationMonitor.Start();
+            // 视觉相对转角：每个游戏窗口一个实例，只有前台实例在采样。
+            // 主控台/HUD 只读 ActiveInstance 的数据，不共享任何光流状态。
+            _instanceManager.PropertyChanged -= OnInstanceManagerPropertyChanged;
+            _instanceManager.PropertyChanged += OnInstanceManagerPropertyChanged;
+            _instanceManager.Start();
+
+            // 主界面增删改标点 / 外部改 JSON 时，HUD 上的标点跟着刷新
+            _waypointService.Changed -= OnWaypointDataChanged;
+            _waypointService.Changed += OnWaypointDataChanged;
 
             _logService.Info("HUD", "已启动");
         }
 
+        /// <summary>标点数据变化：通知当前 HUD 正在展示的地图重新拉取</summary>
+        private void OnWaypointDataChanged(object? sender, EventArgs e)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(() => _activeMap.RefreshWaypoints()));
+                return;
+            }
+
+            _activeMap.RefreshWaypoints();
+        }
+
         /// <summary>
-        /// 方向 HUD 的分界事件（在 HUD 循环线程上触发）：转给视觉模块记录锚点日志。
-        /// 这里不做任何方向计算，也不改地图箭头。
+        /// 前台实例切换：把唯一的 HUD 地图数据源换成新实例的 MapData。
+        /// 切源在 UI 线程完成（实例扫描与前台事件都在 UI 线程）。
+        /// </summary>
+        private void OnInstanceManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(GameInstanceManager.ActiveInstance)) return;
+
+            GameInstance? active = _instanceManager.ActiveInstance;
+            MapViewModel target = active?.MapData ?? _mapViewModel;
+            if (ReferenceEquals(target, _activeMap)) return;
+
+            _activeMap = target;
+            if (target.WaypointSource == null) target.WaypointSource = _waypointService;
+            _hudWindow?.MapHud.AttachViewModel(target);
+
+            // 标点 HUD 跟着换数据源；换源后收起，等用户重新按 V
+            if (_hudWindow != null)
+                _waypointHudWindow?.Attach(target, _hudWindow.MapHud);
+
+            // 换窗口后坐标去重状态作废：第一帧必须能推到地图上
+            ResetCoordinateDedupe();
+            SyncMapVisibility();
+
+            _logService.Detail("多开", active == null
+                ? "前台实例为空，HUD 使用占位地图数据"
+                : $"HUD 地图数据切换为 0x{active.Hwnd.ToInt64():X}");
+        }
+
+        /// <summary>
+        /// 方向 HUD 的分界事件（在 HUD 循环线程上触发）：转给「前台实例」的光流模块记录锚点。
+        /// 标签观测本身只属于前台窗口，后台窗口不参与标定。
         /// </summary>
         private void OnDirectionLabelTransition(HudTransitionEvent transition)
-            => _visualRotationMonitor.NoteHudTransition(transition);
+            => _instanceManager.ActiveInstance?.FlowTracker.NoteHudTransition(transition);
 
         public void Stop()
         {
@@ -202,13 +283,18 @@ namespace NG_bear.core
             _stateMachine.Stop();
 
             StopWatchdog();
+            _mapStaleTimer?.Stop();
+            _mapStaleTimer = null;
 
             // 方向 HUD 循环先停：它与坐标识别共用同一个 OCR 引擎
             _directionHudMonitor.LabelTransitionDetected -= OnDirectionLabelTransition;
             _directionHudMonitor.Stop();
 
             // 视觉循环也停：它每 100ms 截一次整帧，不停会持续占用 CPU
-            _visualRotationMonitor.Stop();
+            _instanceManager.PropertyChanged -= OnInstanceManagerPropertyChanged;
+            _instanceManager.Stop();
+
+            _waypointService.Changed -= OnWaypointDataChanged;
 
             // 坐标循环再停：OCR 较重，停辅助后不应再占用资源
             _coordCts?.Cancel();
@@ -366,8 +452,11 @@ namespace NG_bear.core
 
         private void ShowHud()
         {
-            // 游戏窗口没了就不用显示
-            if (_windowManager.FindWindow(GameProcessName) == IntPtr.Zero) return;
+            // 游戏窗口没了就不用显示（多开时以被跟踪的那个实例为准）
+            IntPtr gameHwnd = _trackedHwnd != IntPtr.Zero
+                ? _trackedHwnd
+                : _windowManager.FindWindow(GameProcessName);
+            if (gameHwnd == IntPtr.Zero) return;
 
             if (_hudWindow == null)
                 CreateHudWindow();
@@ -390,7 +479,8 @@ namespace NG_bear.core
         {
             if (_hudWindow != null) return;
 
-            _hudWindow = new UnifiedHudWindow(_viewModel, _mapViewModel, _windowManager, _logService, _overlayLayoutStore);
+            _hudWindow = new UnifiedHudWindow(_viewModel, _mapViewModel, _windowManager, _logService,
+                _overlayLayoutStore, _waypointService);
             // 显示时不激活：减少「Show 的瞬间抢走游戏前台」的机会
             _hudWindow.ShowActivated = false;
             // 布局编辑模式里右键「完成调整」，日志和地图面板都交给总调度器统一收口
@@ -412,12 +502,45 @@ namespace NG_bear.core
             _clickThroughApplied = true;
             _windowManager.RegisterForegroundExempt(hwnd);
 
+            // 独立的标点 HUD 窗口：和统一 HUD 一起创建，初始隐藏
+            CreateWaypointHudWindow();
+
             // 位置 / 尺寸立刻对齐客户区
             FollowGameWindow();
+            _waypointHudWindow?.UpdatePlacement();
 
             // 两个 HUD 初始都是隐藏的，由 UpdateHudPositions 决定何时出现
             _hudWindow.AccountHud.Transition.ResetToHidden();
             _hudWindow.LogHud.Transition.ResetToHidden();
+        }
+
+        /// <summary>
+        /// 创建独立的标点 HUD 窗口：它是真正的顶层窗口，不挂在统一 HUD 的 Canvas 上，
+        /// 所以列表 / 按钮不受整窗鼠标穿透影响，可以直接点击。
+        /// </summary>
+        private void CreateWaypointHudWindow()
+        {
+            if (_waypointHudWindow != null || _hudWindow == null) return;
+
+            _waypointHudWindow = new WaypointHudWindow(
+                _windowManager, _waypointService, _waypointPathService)
+            {
+                ShowActivated = false,
+                // V 只在游戏前台（或前台是本程序 HUD）时响应，避免在主界面输入时误触发
+                CanHandleHotkey = () => _trackedHwnd != IntPtr.Zero
+                    && (_windowManager.IsForeground(_trackedHwnd)
+                        || _windowManager.IsForegroundExempt())
+            };
+
+            _waypointHudWindow.Attach(_activeMap, _hudWindow.MapHud);
+            _waypointHudWindow.InitializeHidden();
+
+            var hwnd = new WindowInteropHelper(_waypointHudWindow).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                _windowManager.SetHudStyles(hwnd);
+                _windowManager.RegisterForegroundExempt(hwnd);
+            }
         }
 
         private void HideHud(string reason)
@@ -435,7 +558,8 @@ namespace NG_bear.core
             bool windowSwitch = !IsGameWindowActive();
             transition.Hide(GetAccountHudEdge(), animated: !windowSwitch);
 
-            // 账号 HUD 已经收起：只剩日志展示（不需要鼠标），整窗恢复穿透
+            // 账号 HUD 已经收起：只剩日志展示（不需要鼠标），整窗恢复穿透。
+            // 标点 HUD 是独立窗口，不受这里的穿透状态影响
             SetWindowClickThrough(!IsLogEditMode);
 
             // 带上原因：反复点击时如果还闪，日志能直接看出是哪条路径收掉的
@@ -444,6 +568,17 @@ namespace NG_bear.core
 
         private void CloseHud()
         {
+            // 标点 HUD 引用着地图控件，必须先关，否则 MapHud 销毁后它还在监听
+            if (_waypointHudWindow != null)
+            {
+                var waypointHwnd = new WindowInteropHelper(_waypointHudWindow).Handle;
+                if (waypointHwnd != IntPtr.Zero)
+                    _windowManager.UnregisterForegroundExempt(waypointHwnd);
+
+                _waypointHudWindow.Close();
+                _waypointHudWindow = null;
+            }
+
             if (_hudWindow == null) return;
 
             // 注销前台豁免：窗口关掉后它的句柄会被复用，留着会让别的窗口意外获得豁免
@@ -468,7 +603,12 @@ namespace NG_bear.core
         /// </summary>
         private void UpdateHudPositions()
         {
-            var gameHwnd = _windowManager.FindWindow(GameProcessName);
+            // 前台切换事件到达时立刻刷新实例归属，不必等 2 秒扫描周期；
+            // 之后统一以「当前前台实例」为 HUD 的对齐目标，而不是第一个游戏窗口
+            _instanceManager.SyncForegroundState();
+
+            var gameHwnd = _instanceManager.ActiveInstance?.Hwnd
+                           ?? _windowManager.FindWindow(GameProcessName);
 
             // 句柄变了（游戏刚启动 / 游戏重启）就重新挂钩子，否则收不到任何位置事件
             if (gameHwnd != _trackedHwnd)
@@ -489,6 +629,9 @@ namespace NG_bear.core
             {
                 // 透明的同时保持鼠标穿透：顶层窗口不能挡住别的程序
                 SetWindowClickThrough(true);
+
+                // 游戏不在前台时，独立标点 HUD 也一起收起
+                _waypointHudWindow?.HideImmediate();
 
                 // 拖动 / 缩放期间本来就是透明的，不要在这里把它拉回来
                 if (!_gameWindowDragging)
@@ -515,8 +658,9 @@ namespace NG_bear.core
             bool hasAnchor = _loginInputRect.Width > 0 && _loginInputRect.Height > 0;
             bool accountHudActive = _isLogin && hasAnchor && gameForeground;
 
-            // 鼠标穿透：账号 HUD 可见或日志正在编辑时关掉穿透，其余时候整窗穿透。
-            // 日志面板是半透明的（alpha>0），不穿透的话系统会认为点在窗口上，游戏就点不动了
+            // 鼠标穿透：账号 HUD 可见 / 日志编辑中时关掉穿透，其余时候整窗穿透。
+            // 日志面板是半透明的（alpha>0），不穿透的话系统会认为点在窗口上，游戏就点不动了。
+            // 标点 HUD 是独立窗口，和这里的穿透状态无关
             SetWindowClickThrough(!(accountHudActive || IsLogEditMode));
 
             // 日志悬浮层：常驻显示
@@ -526,6 +670,13 @@ namespace NG_bear.core
 
             // 地图 HUD：只判断有没有坐标
             SyncMapVisibility();
+
+            // 标点 HUD 贴在地图面板下方；地图没显示时它也一起收起
+            // （录制 / 追踪运行中不打断，由 HideIfIdle 判断）
+            if (_hudWindow.MapHud.Visibility == Visibility.Visible)
+                _waypointHudWindow?.UpdatePlacement();
+            else
+                _waypointHudWindow?.HideIfIdle();
 
             var accountTransition = _hudWindow.AccountHud.Transition;
             if (accountHudActive && (!accountTransition.IsVisible || accountTransition.IsHiding))
@@ -593,6 +744,9 @@ namespace NG_bear.core
                 _windowManager.MoveWindow(hwnd, client.X, client.Y);
             }
 
+            // 地图面板已经跟着统一窗口平移，独立的标点 HUD 也要同步贴到面板下方
+            _waypointHudWindow?.UpdatePlacement();
+
             // 输入框相对客户区的偏移是固定的：窗口内部控件不需要跟着拖动重排。
             // 这里的 SetAnchor 在坐标没变时会立刻返回，等于零开销
             if (!_hasInputOffset || _loginInputRect.Width <= 0 || _loginInputRect.Height <= 0) return;
@@ -612,6 +766,9 @@ namespace NG_bear.core
         private void OnGameWindowMoveStarted()
         {
             _gameWindowDragging = true;
+
+            // 拖动游戏窗口期间地图面板也在动，标点 HUD 先收起，松手后重新按 V 唤出
+            _waypointHudWindow?.HideImmediate();
 
             if (_hudWindow != null)
                 _hudWindow.Opacity = 0;
@@ -672,11 +829,29 @@ namespace NG_bear.core
         {
             if (_hudWindow == null) return;
 
-            var target = (_mapViewModel.HasData || IsLogEditMode)
+            // 识别不到坐标超过 1 秒：收起地图，不再把上一帧的画面一直挂着。
+            // 只在游戏前台时判：用户把焦点放到 HUD（标点窗口 / 布局编辑）时识别本来就会暂停，
+            // 这时候不能把地图收掉，否则一交互地图和标点列表就一起消失
+            bool gameForeground = _trackedHwnd != IntPtr.Zero
+                && _windowManager.IsForeground(_trackedHwnd);
+            bool coordinateFresh = !gameForeground
+                || Environment.TickCount64 - Interlocked.Read(ref _lastCoordFoundAt) <= MapStaleMs;
+
+            var target = ((_activeMap.HasData && coordinateFresh) || IsLogEditMode)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             if (_hudWindow.MapHud.Visibility != target)
                 _hudWindow.MapHud.Visibility = target;
+        }
+
+        /// <summary>切窗口后清空坐标去重状态：新窗口的第一帧必须能推到地图上</summary>
+        private void ResetCoordinateDedupe()
+        {
+            _lastCoordX = int.MinValue;
+            _lastCoordY = int.MinValue;
+            _lastCoordZ = int.MinValue;
+            _lastCoordWorld = "";
+            _lastCoordWorldNumber = int.MinValue;
         }
 
         /// <summary>
@@ -691,7 +866,9 @@ namespace NG_bear.core
         {
             if (_hudWindow == null) return HudEdge.Center;
 
-            var gameHwnd = _windowManager.FindWindow(GameProcessName);
+            var gameHwnd = _trackedHwnd != IntPtr.Zero
+                ? _trackedHwnd
+                : _windowManager.FindWindow(GameProcessName);
             if (gameHwnd == IntPtr.Zero) return HudEdge.Center;
 
             var client = _windowManager.GetClientScreenRect(gameHwnd);
@@ -711,7 +888,9 @@ namespace NG_bear.core
         /// </summary>
         private bool IsGameWindowActive()
         {
-            var gameHwnd = _windowManager.FindWindow(GameProcessName);
+            var gameHwnd = _trackedHwnd != IntPtr.Zero
+                ? _trackedHwnd
+                : _windowManager.FindWindow(GameProcessName);
             if (gameHwnd == IntPtr.Zero) return false;
             if (_windowManager.IsWindowMinimized(gameHwnd)) return false;
 
@@ -789,6 +968,32 @@ namespace NG_bear.core
         }
 
         /// <summary>
+        /// 坐标新鲜度定时器：识别不到坐标满 1 秒就收起地图 HUD（连同下方标点窗口），
+        /// 恢复识别后重新显示。显隐统一由 SyncMapVisibility 按时间戳判断。
+        /// </summary>
+        private void StartMapStaleTimer()
+        {
+            if (_mapStaleTimer != null) return;
+
+            _mapStaleTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(MapStaleCheckMs)
+            };
+            _mapStaleTimer.Tick += (s, e) =>
+            {
+                if (_hudWindow == null) return;
+
+                SyncMapVisibility();
+
+                if (_hudWindow.MapHud.Visibility == Visibility.Visible)
+                    _waypointHudWindow?.UpdatePlacement();
+                else
+                    _waypointHudWindow?.HideIfIdle();
+            };
+            _mapStaleTimer.Start();
+        }
+
+        /// <summary>
         /// 坐标识别循环：只做识别和细节日志，不碰任何 UI。
         /// 每轮重新判断窗口 / 前台；识别失败直接跳过，单轮异常也只记一条，绝不让循环退出。
         /// </summary>
@@ -802,11 +1007,19 @@ namespace NG_bear.core
                 {
                     try
                     {
-                        var coord = _coordRecognizer.Recognize();
-                        if (coord.IsFound)
+                        // 只识别前台实例：后台窗口不截图、不 OCR，坐标数据也不会串到别的窗口
+                        GameInstance? instance = _instanceManager.ActiveInstance;
+                        var coord = instance == null
+                            ? new CoordinateResult()
+                            : _coordRecognizer.Recognize(instance.Hwnd);
+
+                        if (instance != null && coord.IsFound)
                         {
+                            // 记录识别成功的时间：地图显隐按它判断坐标是否新鲜
+                            Interlocked.Exchange(ref _lastCoordFoundAt, Environment.TickCount64);
+
                             _logService.Detail("坐标",
-                                $"X:{coord.X} Y:{coord.Y} Z:{coord.Z} | {coord.WorldName}-{coord.WorldNumber}");
+                                $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coord.X} Y:{coord.Y} Z:{coord.Z} | {coord.WorldName}-{coord.WorldNumber}");
 
                             // 传送判定：XYZ 三维距离超过 50 只记日志；
                             // 轨迹断开、清空旧轨迹由 MapViewModel 自己处理。
@@ -845,6 +1058,8 @@ namespace NG_bear.core
                                 _lastCoordWorld = coord.WorldName;
                                 _lastCoordWorldNumber = coord.WorldNumber;
 
+                                MapViewModel targetMap = instance.MapData;
+
                                 // 更新地图数据必须在 UI 线程：ViewModel 里要改 ObservableCollection。
                                 // 用 BeginInvoke 而不是 Invoke：识别线程不阻塞等待 UI
                                 var dispatcher = Application.Current?.Dispatcher;
@@ -852,7 +1067,7 @@ namespace NG_bear.core
                                 {
                                     _ = dispatcher.BeginInvoke(new Action(() =>
                                     {
-                                        _mapViewModel.UpdateCoordinate(
+                                        targetMap.UpdateCoordinate(
                                             coord.X, coord.Y, coord.Z, coord.WorldName, coord.WorldNumber);
 
                                         // 第一帧坐标到手时地图还是隐藏的，这里直接补一次显示

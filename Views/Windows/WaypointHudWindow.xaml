@@ -1,0 +1,163 @@
+﻿<Window x:Class="NG_bear.Views.Windows.WaypointHudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="标点 HUD"
+        Width="280"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        SizeToContent="Height"
+        WindowStartupLocation="Manual"
+        Opacity="0"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <!-- 独立的标点 HUD 窗口：不再挂在地图 HUD 的 Canvas 里，
+         由 HudManager 定位到地图面板正下方，尺寸随地图面板宽度变化。
+         它是真正的顶层窗口，所以列表 / 按钮可以直接接收鼠标（不受统一 HUD 穿透影响）。 -->
+    <Border x:Name="Panel"
+            Background="#E6101010"
+            BorderBrush="#8800E5FF"
+            BorderThickness="1"
+            CornerRadius="8">
+        <Grid Margin="8,6,8,6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock x:Name="WaypointHudTitle"
+                       Grid.Row="0"
+                       Text="标点（V 收起）"
+                       FontSize="11"
+                       Foreground="#FFB8B8B8"
+                       Margin="0,0,0,4" />
+
+            <Grid Grid.Row="1">
+                <ListBox x:Name="WaypointHudList"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         MaxHeight="190"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="OnWaypointHudSelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="2,1" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Bd" Background="Transparent" CornerRadius="4"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#22FFFFFF" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#3300E5FF" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Grid Grid.Column="0" Width="16" Height="16"
+                                      Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <Image x:Name="HudIconImage"
+                                           Source="{Binding IconImage}"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock x:Name="HudIconText"
+                                               Text="{Binding IconText}"
+                                               FontSize="13"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding Name}"
+                                           Foreground="White"
+                                           FontSize="12"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Status}"
+                                           Foreground="#FF55C8FF"
+                                           FontSize="10"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0" />
+
+                                <TextBlock Grid.Column="3"
+                                           Text="{Binding Distance}"
+                                           Foreground="#FFB8B8B8"
+                                           FontSize="10"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0" />
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasIconImage}" Value="True">
+                                    <Setter TargetName="HudIconText" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasIconImage}" Value="False">
+                                    <Setter TargetName="HudIconImage" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock x:Name="EmptyHint"
+                           Text="暂无标点"
+                           Foreground="#FF888888"
+                           FontSize="11"
+                           HorizontalAlignment="Center"
+                           Margin="0,10"
+                           IsHitTestVisible="False"
+                           Visibility="Collapsed" />
+            </Grid>
+
+            <!-- 操作按钮：横向排在列表下方；没有选中标点时不可用 -->
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,6,0,0">
+                <Button x:Name="RecordButton"
+                        Content="录制路径"
+                        Click="OnRecordClick"
+                        MinWidth="60" FontSize="11" Padding="6,2"
+                        Background="#33FFFFFF" Foreground="White"
+                        BorderBrush="#55FFFFFF" BorderThickness="1" />
+                <Button x:Name="TrackButton"
+                        Content="追踪"
+                        Click="OnTrackClick"
+                        MinWidth="60" FontSize="11" Padding="6,2"
+                        Margin="4,0,0,0"
+                        Background="#33FFFFFF" Foreground="White"
+                        BorderBrush="#55FFFFFF" BorderThickness="1" />
+                <Button x:Name="NavigateButton"
+                        Content="导航"
+                        Click="OnNavigateClick"
+                        MinWidth="60" FontSize="11" Padding="6,2"
+                        Margin="4,0,0,0"
+                        Background="#33FFFFFF" Foreground="White"
+                        BorderBrush="#55FFFFFF" BorderThickness="1" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

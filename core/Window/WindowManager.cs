@@ -166,7 +166,10 @@ namespace NG_bear.core.Window
             // 收集所有目标进程的 ID
             var targetPids = new HashSet<uint>();
             foreach (var p in processes)
+            {
                 targetPids.Add((uint)p.Id);
+                p.Dispose();
+            }
 
             // 一个游戏进程里会同时挂着好几个可见顶层窗口：游戏主窗口和启动器界面。
             // 以前取「第一个可见窗口」，启动器可见时就会绑到启动器上，后面截图、
@@ -215,6 +218,45 @@ namespace NG_bear.core.Window
             }, IntPtr.Zero);
 
             return best != IntPtr.Zero ? best : firstVisible;
+        }
+
+        public IReadOnlyList<IntPtr> GetAllGameWindows()
+        {
+            string name = GameProfile.ProcessName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? GameProfile.ProcessName.Substring(0, GameProfile.ProcessName.Length - 4)
+                : GameProfile.ProcessName;
+
+            var targetPids = new HashSet<uint>();
+            Process[] processes = Process.GetProcessesByName(name);
+            foreach (var p in processes)
+            {
+                targetPids.Add((uint)p.Id);
+                // 多开扫描每 2 秒跑一次：Process 句柄必须立刻释放，别等终结器
+                p.Dispose();
+            }
+
+            var result = new List<IntPtr>();
+            if (targetPids.Count == 0) return result;
+
+            EnumWindows((hWnd, lParam) =>
+            {
+                GetWindowThreadProcessId(hWnd, out uint pid);
+                if (!targetPids.Contains(pid) || !IsWindowVisible(hWnd))
+                    return true;
+
+                var className = new StringBuilder(256);
+                GetClassNameW(hWnd, className, className.Capacity);
+
+                // 只认游戏主窗口类名：同一进程里还有启动器的 CEF 窗口，不能算一个「游戏实例」
+                if (!string.Equals(className.ToString(), GameProfile.MainWindowClass,
+                        StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                result.Add(hWnd);
+                return true;
+            }, IntPtr.Zero);
+
+            return result;
         }
 
         public bool IsForeground(IntPtr hwnd)

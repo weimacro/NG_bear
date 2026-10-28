@@ -1,7 +1,7 @@
-using NG_bear.core;
+﻿using NG_bear.core;
 using NG_bear.ViewModels;
 using NG_bear.core.Window;
-using NG_bear.Views.Overlay;
+
 using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -13,7 +13,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
-namespace NG_bear.Views
+namespace NG_bear.Views.Hud
 {
     /// <summary>
     /// 账号 HUD（UserControl）：按钮贴在游戏用户名输入框右端，点击后在输入框正下方展开账号列表。

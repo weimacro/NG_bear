@@ -1,13 +1,13 @@
-using NG_bear.core.Logging;
+﻿using NG_bear.core.Logging;
 using NG_bear.core.Overlay;
-using NG_bear.Views.Overlay;
+
 using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 
-namespace NG_bear.Views
+namespace NG_bear.Views.Hud
 {
     /// <summary>
     /// 日志悬浮层的界面部分（UserControl）。只负责：绑定日志集合、自动滚动、布局编辑态的开关。
