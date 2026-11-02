@@ -1,4 +1,4 @@
-﻿using NG_bear.core;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using NG_bear.core;
 using NG_bear.ViewModels;
 using NG_bear.core.Window;
 
@@ -78,8 +78,8 @@ namespace NG_bear.Views.Hud
         // ===== 确认框状态 =====
         private TaskCompletionSource<ConfirmChoice>? _confirmTcs;
 
-        private static readonly Brush DangerBrush =
-            new SolidColorBrush(Color.FromRgb(0xE8, 0x11, 0x23));
+        // 危险操作按钮的底色：优先取 HUD 设计变量，资源缺失时才退回系统红
+        private Brush DangerBrush => TryFindResource("HudDangerBrush") as Brush ?? Brushes.Red;
 
         /// <summary>整块 HUD 的显示 / 收起动画（作用在内部画布上，显隐作用在本控件上）</summary>
         public HudTransition Transition { get; }
@@ -713,10 +713,13 @@ namespace NG_bear.Views.Hud
             {
                 Width = width,
                 Height = height,
-                Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xE6, 0xF7)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x8F, 0xC8, 0x6E)),
+                // 幻影配色与圆角都取自 HudTokens，和账号条目保持同一套规则
+                Background = TryFindResource("HudAccountDragGhostBackground") as Brush,
+                BorderBrush = TryFindResource("HudAccountDragGhostBorder") as Brush,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = TryFindResource("HudCornerRadiusControl") is CornerRadius radius
+                    ? radius
+                    : new CornerRadius(6),
                 IsHitTestVisible = false,
                 Child = new Image
                 {
@@ -861,7 +864,7 @@ namespace NG_bear.Views.Hud
             if (danger)
             {
                 ConfirmYesButton.Background = DangerBrush;
-                ConfirmYesButton.Foreground = Brushes.White;
+                ConfirmYesButton.Foreground = TryFindResource("HudTextPrimaryBrush") as Brush ?? Brushes.White;
             }
             else
             {

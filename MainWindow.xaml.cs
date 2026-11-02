@@ -2,6 +2,7 @@ using NG_bear.core;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Window;
+using NG_bear.Views.Dev;
 using NG_bear.Views.Pages;
 using System;
 using System.Diagnostics;
@@ -9,6 +10,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Wpf.Ui.Controls;
 
@@ -20,6 +22,11 @@ namespace NG_bear
         // 方向模块的测试阶段切换已改用 F10，避免一次按键触发两件事。
         private const int VkF9 = 0x78;
         private const int PreviewFps = 5;
+
+        // 内部样式目录快捷键：Ctrl+Shift+D（开发用，不进入正式导航）
+        private const int VkControl = 0x11;
+        private const int VkShift = 0x10;
+        private const int VkD = 0x44;
 
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
@@ -38,10 +45,14 @@ namespace NG_bear
         // 标点页按需创建：没点过「地图标点」就不必先建一遍控件
         private WaypointManagerView? _waypointPage;
 
+        // 样式目录页同样按需创建，只在按下 Ctrl+Shift+D 时使用
+        private StyleCatalogView? _catalogPage;
+
         // F9 轮询：与方向模块一样用 GetAsyncKeyState，不注册全局热键、不改变游戏输入
         private DispatcherTimer? _consoleHotkeyTimer;
         private bool _consoleKeyDown;
         private bool _consoleVisible;
+        private bool _catalogKeyDown;
 
         private bool _isRunning = false;
 
@@ -150,6 +161,28 @@ namespace NG_bear
 
             // 辅助没启动时按 F9 不做事：没有实例，打开也只是一块空面板
             if (pressed && _isRunning) ToggleConsole();
+
+            // 样式目录：Ctrl+Shift+D，任何时候都能打开（开发速查）
+            bool catalogDown = IsKeyDown(VkControl) && IsKeyDown(VkShift) && IsKeyDown(VkD);
+            bool catalogPressed = catalogDown && !_catalogKeyDown;
+            _catalogKeyDown = catalogDown;
+
+            if (catalogPressed) ShowStyleCatalog();
+        }
+
+        private static bool IsKeyDown(int vk)
+        {
+            return (GetAsyncKeyState(vk) & 0x8000) != 0;
+        }
+
+        /// <summary>把内部样式目录显示在页面宿主里；不加入左侧导航，也不改变业务状态</summary>
+        private void ShowStyleCatalog()
+        {
+            _catalogPage ??= new StyleCatalogView();
+            PageHost.Content = _catalogPage;
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
         }
 
         /// <summary>
@@ -255,7 +288,7 @@ namespace NG_bear
             // 启动游戏并等待
             ToggleRunButton.IsEnabled = false; // 禁用按钮防抖
             StatusTextBlock.Text = "正在启动游戏...";
-            StatusTextBlock.Foreground = System.Windows.Media.Brushes.Orange;
+            StatusTextBlock.Foreground = GetBrush("AppWarningBrush", Brushes.Orange);
 
             try
             {
@@ -308,15 +341,24 @@ namespace NG_bear
                 ToggleRunButton.Content = "停止辅助";
                 ToggleRunButton.Appearance = ControlAppearance.Danger;
                 StatusTextBlock.Text = statusText;
-                StatusTextBlock.Foreground = System.Windows.Media.Brushes.MediumSeaGreen;
+                StatusTextBlock.Foreground = GetBrush("AppSuccessBrush", Brushes.MediumSeaGreen);
             }
             else
             {
                 ToggleRunButton.Content = "启动游戏并挂载辅助";
                 ToggleRunButton.Appearance = ControlAppearance.Primary;
                 StatusTextBlock.Text = statusText;
-                StatusTextBlock.Foreground = System.Windows.Media.Brushes.Gray;
+                StatusTextBlock.Foreground = GetBrush("AppTextMutedBrush", Brushes.Gray);
             }
+        }
+
+        /// <summary>
+        /// 从设计变量里取画笔。资源缺失时退回传入的默认值，
+        /// 避免样式字典调整期间因为缺键直接抛异常。
+        /// </summary>
+        private Brush GetBrush(string resourceKey, Brush fallback)
+        {
+            return TryFindResource(resourceKey) as Brush ?? fallback;
         }
 
         // 轮询等待窗口出现

@@ -26,16 +26,14 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- OpenPaneLength 是展开状态的栏宽（默认 320），收窄到 180；
-                 Background 用实色 #202020，比右侧内容区的 #272727 暗一档，
-                 两块区域有明确色差（实色不受 Mica 壁纸影响） -->
+            <!-- OpenPaneLength 是展开状态的栏宽（默认 320），收窄到 180 -->
             <ui:NavigationView x:Name="RootNavigation"
                                Grid.Column="0"
                                PaneDisplayMode="Left"
                                OpenPaneLength="180"
                                IsBackButtonVisible="Collapsed"
-                               Background="#FF202020"
-                               Foreground="#FFF5F5F5">
+                               Background="{StaticResource AppBackgroundBrush}"
+                               Foreground="{StaticResource AppTextPrimaryBrush}">
                 <ui:NavigationView.MenuItems>
                     <ui:NavigationViewItem Content="仪表盘" Tag="dashboard" Click="OnNavDashboardClick">
                         <ui:NavigationViewItem.Icon>
@@ -55,9 +53,11 @@
                 </ui:NavigationView.MenuItems>
             </ui:NavigationView>
 
-            <!-- 右侧内容区：实色 #272727，与左侧导航栏的 #202020 拉开一档色差；
+            <!-- 右侧内容区：实色表面，与左侧导航栏拉开一档色差；
                  TextElement.Foreground 级联给未显式设色的子文字 -->
-            <Border Grid.Column="1" Background="#FF272727" TextElement.Foreground="#FFF5F5F5">
+            <Border Grid.Column="1"
+                    Background="{StaticResource AppSurfaceBackgroundBrush}"
+                    TextElement.Foreground="{StaticResource AppTextPrimaryBrush}">
                 <Grid>
                     <!-- 页面宿主：切到「地图标点」时把 WaypointManagerView 放进来，仪表盘同时隐藏 -->
                     <ContentControl x:Name="PageHost" Visibility="Collapsed" />
@@ -71,10 +71,14 @@
                         <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400">
 
                             <ui:SymbolIcon Symbol="Play24" FontSize="48" HorizontalAlignment="Center" Margin="0,0,0,20" />
-                            <TextBlock Text="NG_bear 运行控制" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,20" />
+                            <TextBlock Text="NG_bear 运行控制"
+                                       Style="{StaticResource AppPageTitleText}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,20" />
 
                             <!-- 游戏路径配置 -->
-                            <TextBlock Text="游戏启动路径 (netcraft.exe)" FontSize="12" Margin="0,0,0,5" />
+                            <TextBlock Text="游戏启动路径 (netcraft.exe)"
+                                       Style="{StaticResource AppFieldLabelText}" />
                             <Grid Margin="0,0,0,20">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -85,14 +89,21 @@
                             </Grid>
 
                             <!-- 状态显示 -->
-                            <TextBlock Text="当前状态：" FontSize="14" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="StatusTextBlock" Text="未启动" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,30" />
+                            <TextBlock Text="当前状态："
+                                       Style="{StaticResource AppBodyText}"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock x:Name="StatusTextBlock"
+                                       Text="未启动"
+                                       Style="{StaticResource AppStatusValueText}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,30" />
 
-                            <!-- 启动按钮 -->
+                            <!-- 启动按钮：WPF-UI 控件保留 Appearance 机制，不套用普通 Button 样式 -->
                             <ui:Button x:Name="ToggleRunButton"
                                        Content="启动游戏并挂载辅助"
                                        Width="220" Height="50"
-                                       FontSize="16" FontWeight="Bold"
+                                       FontSize="{StaticResource AppFontSizeSectionTitle}"
+                                       FontWeight="Bold"
                                        Click="OnToggleRunClick"
                                        Appearance="Primary" />
 
@@ -107,10 +118,8 @@
 
                         <!-- 多开监控矩阵：F9 显示 / 隐藏主控台；只有显示时才按 5fps 抓取预览 -->
                         <Border Grid.Row="1"
-                                Margin="0,18,0,0"
-                                Padding="10"
-                                Background="#FF1E1E1E"
-                                CornerRadius="8">
+                                Style="{StaticResource AppCardBorder}"
+                                Margin="0,18,0,0">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -120,8 +129,7 @@
                                 <TextBlock Grid.Row="0"
                                            x:Name="InstanceHeaderText"
                                            Text="多开窗口：0（F9 显示 / 隐藏主控台）"
-                                           FontSize="12"
-                                           Foreground="#FFB8B8B8"
+                                           Style="{StaticResource AppStatusText}"
                                            Margin="0,0,0,8" />
 
                                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
@@ -135,17 +143,22 @@
                                             <DataTemplate>
                                                 <Border Width="240" Height="135"
                                                         Margin="0,0,10,10"
-                                                        BorderBrush="#5500E5FF"
+                                                        BorderBrush="{StaticResource AppPreviewBorderBrush}"
                                                         BorderThickness="2"
-                                                        CornerRadius="8"
+                                                        CornerRadius="{StaticResource AppCornerRadiusLarge}"
                                                         ClipToBounds="True">
                                                     <Grid>
                                                         <Image Source="{Binding PreviewImage}" Stretch="UniformToFill" />
-                                                        <StackPanel VerticalAlignment="Bottom" Background="#AA000000">
+                                                        <StackPanel VerticalAlignment="Bottom"
+                                                                    Background="{StaticResource AppScrimBrush}">
                                                             <TextBlock Text="{Binding DisplayName}"
-                                                                       Foreground="White" FontSize="11" Margin="6,2" />
+                                                                       Foreground="{StaticResource AppTextPrimaryBrush}"
+                                                                       FontSize="{StaticResource AppFontSizeSmall}"
+                                                                       Margin="6,2" />
                                                             <TextBlock Text="{Binding IsForeground, StringFormat='前台: {0}'}"
-                                                                       Foreground="LightGray" FontSize="11" Margin="6,0,6,3" />
+                                                                       Foreground="{StaticResource AppTextSecondaryBrush}"
+                                                                       FontSize="{StaticResource AppFontSizeSmall}"
+                                                                       Margin="6,0,6,3" />
                                                         </StackPanel>
                                                     </Grid>
                                                 </Border>

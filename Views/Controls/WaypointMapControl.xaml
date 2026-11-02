@@ -5,9 +5,9 @@
              SnapsToDevicePixels="True">
 
     <!-- 静态地图预览：只负责把标点按坐标画在画布上，不涉及玩家位置 / 轨迹 -->
-    <Border Background="#1A1A1A"
-            CornerRadius="8"
-            BorderBrush="#333333"
+    <Border Background="{StaticResource AppMapCanvasBackgroundBrush}"
+            CornerRadius="{StaticResource AppCornerRadiusLarge}"
+            BorderBrush="{StaticResource AppMapCanvasBorderBrush}"
             BorderThickness="1"
             ClipToBounds="True">
         <!-- 地图内容层：滚轮 1x-5x 缩放，按住左键拖动。
@@ -39,7 +39,7 @@
                                     </GeometryGroup>
                                 </GeometryDrawing.Geometry>
                                 <GeometryDrawing.Pen>
-                                    <Pen Brush="#22FFFFFF" Thickness="1" />
+                                    <Pen Brush="{StaticResource AppControlHoverBrush}" Thickness="1" />
                                 </GeometryDrawing.Pen>
                             </GeometryDrawing>
                         </DrawingBrush.Drawing>
@@ -49,7 +49,7 @@
 
             <!-- 录制路径：在标点列表里选中标点时显示它录制的行走路线 -->
             <Polyline x:Name="PathLine"
-                      Stroke="#FFA0522D"
+                      Stroke="{StaticResource AppRouteStrokeBrush}"
                       StrokeThickness="4"
                       StrokeLineJoin="Round"
                       IsHitTestVisible="False"
@@ -82,7 +82,7 @@
 
                             <Grid Width="60" Height="60"
                                   HorizontalAlignment="Center" VerticalAlignment="Top">
-                                <Ellipse x:Name="Dot" Fill="#8000E5FF" />
+                                <Ellipse x:Name="Dot" Fill="{StaticResource AppMapMarkerDotBrush}" />
                                 <Image x:Name="MarkerImage"
                                        Source="{Binding IconImage}"
                                        Width="60" Height="60"
@@ -94,7 +94,8 @@
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <TextBlock Text="{Binding Name}"
-                                       Foreground="White" FontSize="12"
+                                       Foreground="{StaticResource AppTextPrimaryBrush}"
+                                       FontSize="{StaticResource AppFontSizeCaption}"
                                        HorizontalAlignment="Center" VerticalAlignment="Top"
                                        Margin="0,64,0,0" />
                         </Grid>

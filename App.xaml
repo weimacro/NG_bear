@@ -9,8 +9,15 @@
                 <!-- Wpf.Ui 主题与控件样式：FluentWindow / NavigationView 等控件依赖它们 -->
                 <ui:ThemesDictionary Theme="Dark" />
                 <ui:ControlsDictionary />
-                <!-- 悬浮面板模板（日志 HUD 以及以后的悬浮窗口共用） -->
-                <ResourceDictionary Source="/Views/Controls/OverlayPanelStyles.xaml" />
+
+                <!-- 资源加载顺序：设计变量 → 控件样式 → 复合组件 → 浮层模板。
+                     后面的字典通过 StaticResource 引用前面的键，顺序不能颠倒。
+                     透明 HUD 的变量与样式不在这里：由 Views/Styles/HudTheme.xaml
+                     在各自的 HUD 窗口内合并，避免隐式样式影响 WPF-UI 控件。 -->
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/DesignTokens.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Controls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Components.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/OverlayPanelStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

@@ -5,7 +5,9 @@
              UseLayoutRounding="True"
              SnapsToDevicePixels="True">
 
-    <Border Background="#11FFFFFF" CornerRadius="6" Padding="6">
+    <Border Background="{StaticResource AppSubtleFillBrush}"
+            CornerRadius="{StaticResource AppCornerRadiusMedium}"
+            Padding="6">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -38,11 +40,11 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="#22FFFFFF" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AppControlHoverBrush}" />
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="#3300E5FF" />
-                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF64B5F6" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AppSelectedBrush}" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AppAccentBrush}" />
                                                 <Setter TargetName="Bd" Property="BorderThickness" Value="1" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>

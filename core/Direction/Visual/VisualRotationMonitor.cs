@@ -50,7 +50,11 @@ namespace NG_bear.core.Direction.Visual
         private double _pendingScale;
         private double _appliedScale;
 
-        // 对外唯一数据边界：每帧更新一次的不可变快照（本模块只提供相对旋转）
+        // 对外唯一数据边界：每帧更新一次的不可变快照（本模块只提供相对旋转）。
+        // 写入方是光流线程（每帧）和 UI 线程（Start / Stop / 暂停），读取方是 HUD 线程。
+        // record struct 赋值不是原子的（十几个字段），跨线程直接读可能读到半新半旧的组合，
+        // 因此读写都走同一把锁；锁内只做结构体复制，开销远小于一帧光流计算。
+        private readonly object _rotationGate = new();
         private RelativeViewRotationSnapshot _rotation = RelativeViewRotationSnapshot.Empty;
         private int _baselineId;
         private double _lastInlierRatio;
@@ -121,7 +125,13 @@ namespace NG_bear.core.Direction.Visual
         /// 当前相对旋转快照（只读）。这是本模块唯一的对外数据边界：
         /// 原始位移累计与角度分开表达，未标定时角度为 null，不冒充 0°。
         /// </summary>
-        public RelativeViewRotationSnapshot CurrentRotation => _rotation;
+        public RelativeViewRotationSnapshot CurrentRotation
+        {
+            get
+            {
+                lock (_rotationGate) return _rotation;
+            }
+        }
 
         public void Start()
         {
@@ -475,7 +485,7 @@ namespace NG_bear.core.Direction.Visual
             double uncertainty,
             ViewRotationTrend trend)
         {
-            _rotation = new RelativeViewRotationSnapshot(
+            RelativeViewRotationSnapshot snapshot = new RelativeViewRotationSnapshot(
                 Sequence: _frameSeq,
                 TimestampMs: now,
                 BaselineId: _baselineId,
@@ -488,6 +498,9 @@ namespace NG_bear.core.Direction.Visual
                 ObservationQuality: _lastInlierRatio,
                 Trend: trend,
                 TrackingState: state);
+
+            // 完整快照在锁外构造，锁内只做一次引用赋值，读方不会看到中间状态
+            lock (_rotationGate) _rotation = snapshot;
         }
 
         /// <summary>

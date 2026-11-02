@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!-- =====================================================================
+         设计变量（主界面 / 不透明 Fluent 表面）
+         =====================================================================
+         命名规范：
+           App{用途}{类型}        —— 主界面颜色、字体、尺寸
+           Hud{用途}{类型}        —— 透明 HUD 专用变量，见 HudTokens.xaml
+
+         本文件只放「值」，不放任何控件样式。样式在 Controls.xaml / Components.xaml
+         中通过 StaticResource 引用；HUD 样式在 HudTheme.xaml 中引用 HudTokens.xaml。
+         调整配色或尺寸时只改这里，不要在各个页面里逐个替换字面量。
+         ===================================================================== -->
+
+    <!-- ===== 背景 / 表面 ===== -->
+    <!-- 侧边导航：比内容区暗一档，两块区域有明确色差（实色不受 Mica 壁纸影响） -->
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#FF202020" />
+    <!-- 内容区 -->
+    <SolidColorBrush x:Key="AppSurfaceBackgroundBrush" Color="#FF272727" />
+    <!-- 卡片 / 列表面板 -->
+    <SolidColorBrush x:Key="AppCardBackgroundBrush" Color="#FF1E1E1E" />
+    <!-- 抬升控件：提示条、上下文小面板 -->
+    <SolidColorBrush x:Key="AppControlBackgroundBrush" Color="#FF2B2B2B" />
+    <!-- 列表项悬停 -->
+    <SolidColorBrush x:Key="AppHoverBrush" Color="#14FFFFFF" />
+    <!-- 更明显的控件悬停（图标选择器、地图网格） -->
+    <SolidColorBrush x:Key="AppControlHoverBrush" Color="#22FFFFFF" />
+    <!-- 极轻底色（图标选择器外框） -->
+    <SolidColorBrush x:Key="AppSubtleFillBrush" Color="#11FFFFFF" />
+    <!-- 选中态（青色调） -->
+    <SolidColorBrush x:Key="AppSelectedBrush" Color="#3300E5FF" />
+    <!-- 静态地图画布：比卡片再深一档 -->
+    <SolidColorBrush x:Key="AppMapCanvasBackgroundBrush" Color="#FF1A1A1A" />
+    <SolidColorBrush x:Key="AppMapCanvasBorderBrush" Color="#FF333333" />
+    <SolidColorBrush x:Key="AppRouteStrokeBrush" Color="#FFA0522D" />
+    <SolidColorBrush x:Key="AppMapMarkerDotBrush" Color="#8000E5FF" />
+    <!-- 预览卡片底部的半透明压条 -->
+    <SolidColorBrush x:Key="AppScrimBrush" Color="#AA000000" />
+
+    <!-- ===== 文字 ===== -->
+    <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="#FFF5F5F5" />
+    <SolidColorBrush x:Key="AppTextSecondaryBrush" Color="#FFB8B8B8" />
+    <SolidColorBrush x:Key="AppTextMutedBrush" Color="#FF888888" />
+
+    <!-- ===== 边框 ===== -->
+    <SolidColorBrush x:Key="AppBorderBrush" Color="#33FFFFFF" />
+    <SolidColorBrush x:Key="AppPreviewBorderBrush" Color="#5500E5FF" />
+
+    <!-- ===== 语义色 ===== -->
+    <SolidColorBrush x:Key="AppAccentBrush" Color="#FF64B5F6" />
+    <SolidColorBrush x:Key="AppAccentAltBrush" Color="#FF00E5FF" />
+    <SolidColorBrush x:Key="AppSuccessBrush" Color="#FF3CB371" />
+    <SolidColorBrush x:Key="AppWarningBrush" Color="#FFFFA500" />
+    <SolidColorBrush x:Key="AppErrorBrush" Color="#FFCD5C5C" />
+    <SolidColorBrush x:Key="AppDangerBrush" Color="#FFE81123" />
+
+    <!-- ===== 字体 ===== -->
+    <sys:Double x:Key="AppFontSizePageTitle">24</sys:Double>
+    <sys:Double x:Key="AppFontSizeSectionTitle">16</sys:Double>
+    <sys:Double x:Key="AppFontSizeBody">14</sys:Double>
+    <sys:Double x:Key="AppFontSizeCaption">12</sys:Double>
+    <sys:Double x:Key="AppFontSizeSmall">11</sys:Double>
+
+    <!-- ===== 圆角 ===== -->
+    <CornerRadius x:Key="AppCornerRadiusSmall">4</CornerRadius>
+    <CornerRadius x:Key="AppCornerRadiusMedium">6</CornerRadius>
+    <CornerRadius x:Key="AppCornerRadiusLarge">8</CornerRadius>
+
+    <!-- ===== 尺寸 / 间距 ===== -->
+    <sys:Double x:Key="AppControlHeightSmall">28</sys:Double>
+    <sys:Double x:Key="AppControlHeightDefault">34</sys:Double>
+    <sys:Double x:Key="AppControlHeightLarge">50</sys:Double>
+
+    <Thickness x:Key="AppBorderThicknessDefault">1</Thickness>
+    <Thickness x:Key="AppPagePadding">20</Thickness>
+    <Thickness x:Key="AppCardPadding">10</Thickness>
+    <Thickness x:Key="AppToolbarMargin">0,0,0,15</Thickness>
+    <Thickness x:Key="AppSectionMargin">0,0,0,12</Thickness>
+    <Thickness x:Key="AppFieldLabelMargin">0,0,0,5</Thickness>
+</ResourceDictionary>

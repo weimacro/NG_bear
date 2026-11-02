@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!-- =====================================================================
+         设计变量（透明 HUD 表面）
+         =====================================================================
+         只给 Views/Hud 与 Views/Windows 下的透明 HUD 使用，不要合并进 App.xaml：
+         HUD 需要透明 / 可穿透 / 贴着游戏画面，和主界面的不透明 Fluent 表面是两套规则。
+         样式在 HudTheme.xaml 中引用，页面只引用 Hud* 键，不写颜色字面量。
+         ===================================================================== -->
+
+    <!-- ===== 面板 ===== -->
+    <!-- 深色半透明浮层（日志、标点列表、最近标点预览共用） -->
+    <SolidColorBrush x:Key="HudOverlayPanelBackground" Color="#E6101010" />
+    <SolidColorBrush x:Key="HudOverlayPanelBorderBrush" Color="#33FFFFFF" />
+    <!-- 地图面板比普通浮层更透明，尽量露出游戏画面 -->
+    <SolidColorBrush x:Key="HudMapPanelBackground" Color="#B3101010" />
+    <SolidColorBrush x:Key="HudMapPanelBorderBrush" Color="#55000000" />
+    <!-- 强调描边（最近标点预览、标点 HUD 窗口） -->
+    <SolidColorBrush x:Key="HudOverlayAccentBorderBrush" Color="#8800E5FF" />
+    <!-- 编辑遮罩 / 确认对话框 -->
+    <SolidColorBrush x:Key="HudScrimBrush" Color="#80000000" />
+    <SolidColorBrush x:Key="HudDialogBackgroundBrush" Color="#FF1A1A1A" />
+
+    <!-- ===== 文字 ===== -->
+    <SolidColorBrush x:Key="HudTextPrimaryBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="HudTextSecondaryBrush" Color="#FFB8B8B8" />
+    <SolidColorBrush x:Key="HudTextMutedBrush" Color="#FF888888" />
+    <SolidColorBrush x:Key="HudTextDimBrush" Color="#CCFFFFFF" />
+    <SolidColorBrush x:Key="HudTextOnLightBrush" Color="#FF2B2B2B" />
+    <SolidColorBrush x:Key="HudAccentBrush" Color="#FF64B5F6" />
+    <SolidColorBrush x:Key="HudStatusBrush" Color="#FF55C8FF" />
+
+    <!-- ===== 按钮 ===== -->
+    <SolidColorBrush x:Key="HudDarkButtonBackground" Color="#FF2B2B2B" />
+    <SolidColorBrush x:Key="HudLightButtonBackground" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="HudDangerBrush" Color="#FFE81123" />
+    <SolidColorBrush x:Key="HudOverlayButtonBackground" Color="#33FFFFFF" />
+    <SolidColorBrush x:Key="HudOverlayButtonBorderBrush" Color="#55FFFFFF" />
+    <SolidColorBrush x:Key="HudOverlayItemHover" Color="#22FFFFFF" />
+    <SolidColorBrush x:Key="HudOverlayItemSelected" Color="#3300E5FF" />
+    <!-- 账号 HUD 内部右键小菜单的描边 -->
+    <SolidColorBrush x:Key="HudMenuBorderBrush" Color="#44FFFFFF" />
+    <!-- 米黄面板上的列表项悬停（浅色底用黑色叠加） -->
+    <SolidColorBrush x:Key="HudLightItemHoverBrush" Color="#26000000" />
+    <!-- 账号切换按钮的投影颜色 -->
+    <Color x:Key="HudToggleShadowColor">#55331A00</Color>
+
+    <!-- ===== 地图绘制 ===== -->
+    <SolidColorBrush x:Key="HudGridBrush" Color="#33FFFFFF" />
+    <SolidColorBrush x:Key="HudPathBrush" Color="Cyan" />
+    <!-- 玩家箭头需要同一颜色的画笔与阴影，颜色单独抽出来避免两处各写一份 -->
+    <Color x:Key="HudPlayerArrowColor">#FF00BFFF</Color>
+    <SolidColorBrush x:Key="HudPlayerArrowBrush" Color="{StaticResource HudPlayerArrowColor}" />
+    <SolidColorBrush x:Key="HudWaypointDotBrush" Color="#CCFF8C00" />
+    <SolidColorBrush x:Key="HudTrackingBrush" Color="#CCFF4081" />
+    <SolidColorBrush x:Key="HudTrackingTextBrush" Color="#FFFF80AB" />
+    <!-- 悬浮面板右下角缩放柄底色 -->
+    <SolidColorBrush x:Key="HudResizeHandleBackground" Color="#33000000" />
+
+    <!-- ===== 账号 HUD（绿色系，与其它 HUD 刻意区分开） ===== -->
+    <SolidColorBrush x:Key="HudAccountPanelBackground" Color="#FFE6F4EA" />
+    <SolidColorBrush x:Key="HudAccountPanelBorderBrush" Color="#FF34A853" />
+    <SolidColorBrush x:Key="HudAccountEntryBackground" Color="#FFF1F8E9" />
+    <SolidColorBrush x:Key="HudAccountEntryHover" Color="#FFE8F5E9" />
+    <SolidColorBrush x:Key="HudAccountEntryBorder" Color="#FFC8E6C9" />
+    <SolidColorBrush x:Key="HudAccountEntryBorderActive" Color="#FF34A853" />
+    <SolidColorBrush x:Key="HudAccountText" Color="#FF2E7D32" />
+    <SolidColorBrush x:Key="HudAccountTextMuted" Color="#FF66BB6A" />
+    <SolidColorBrush x:Key="HudAccountAddButtonBackground" Color="#FFF1F8E9" />
+    <SolidColorBrush x:Key="HudAccountAddButtonBorder" Color="#FFA5D6A7" />
+    <SolidColorBrush x:Key="HudAccountScrollThumbBrush" Color="#FFB7D6A2" />
+    <SolidColorBrush x:Key="HudAccountEditBrush" Color="#FFF0A32A" />
+    <SolidColorBrush x:Key="HudAccountDeleteBrush" Color="#FFE15A47" />
+    <SolidColorBrush x:Key="HudAccountSwitchBrush" Color="#FF64A93C" />
+    <SolidColorBrush x:Key="HudAccountToggleBorderBrush" Color="#FFD97706" />
+    <!-- 拖动排序时的幻影条 -->
+    <SolidColorBrush x:Key="HudAccountDragGhostBackground" Color="#FFFFE6F7" />
+    <SolidColorBrush x:Key="HudAccountDragGhostBorder" Color="#FF8FC86E" />
+
+    <LinearGradientBrush x:Key="HudAccountToggleBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFF59E0B" Offset="0" />
+        <GradientStop Color="#FFF59E0B" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- ===== 字体 / 圆角 / 尺寸 ===== -->
+    <sys:Double x:Key="HudFontSizeTiny">10</sys:Double>
+    <sys:Double x:Key="HudFontSizeSmall">11</sys:Double>
+    <sys:Double x:Key="HudFontSizeBody">12</sys:Double>
+    <sys:Double x:Key="HudFontSizeName">13</sys:Double>
+    <sys:Double x:Key="HudFontSizeTitle">14</sys:Double>
+
+    <FontFamily x:Key="HudMonoFontFamily">Consolas</FontFamily>
+
+    <CornerRadius x:Key="HudCornerRadiusSmall">4</CornerRadius>
+    <CornerRadius x:Key="HudCornerRadiusControl">6</CornerRadius>
+    <CornerRadius x:Key="HudCornerRadiusPanel">8</CornerRadius>
+
+    <Thickness x:Key="HudBorderThicknessDefault">1</Thickness>
+    <Thickness x:Key="HudBorderThicknessStrong">2</Thickness>
+</ResourceDictionary>

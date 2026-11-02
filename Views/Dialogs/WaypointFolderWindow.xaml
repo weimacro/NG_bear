@@ -1,4 +1,4 @@
-﻿<ui:FluentWindow x:Class="NG_bear.Views.Dialogs.WaypointFolderWindow"
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<ui:FluentWindow x:Class="NG_bear.Views.Dialogs.WaypointFolderWindow"
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -20,7 +20,7 @@
         <ui:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="新建文件夹" />
 
         <StackPanel Grid.Row="1" Margin="20,10,20,0">
-            <TextBlock Text="文件夹名称" FontSize="12" Margin="0,0,0,5" />
+            <TextBlock Text="文件夹名称" Style="{StaticResource AppFieldLabelText}" />
             <ui:TextBox x:Name="NameBox"
                         PlaceholderText="文件夹名称"
                         KeyDown="OnNameKeyDown" />

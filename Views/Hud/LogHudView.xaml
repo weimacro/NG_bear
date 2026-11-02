@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="NG_bear.Views.Hud.LogHudView"
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<UserControl x:Class="NG_bear.Views.Hud.LogHudView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctrl="clr-namespace:NG_bear.Views.Controls"
@@ -13,7 +13,7 @@
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/Views/Styles/HudTheme.xaml"/>
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -23,7 +23,7 @@
         <ctrl:OverlayPanel x:Name="LogPanel"
                            LayoutKey="LogPanel"
                            MinWidth="220" MinHeight="90">
-            <Border Style="{StaticResource HudLogPanelBorder}">
+            <Border Style="{StaticResource HudOverlayPanelBorder}">
                 <Grid Margin="9,6,9,6">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -39,15 +39,13 @@
                         <TextBlock x:Name="TitleText"
                                    Grid.Column="0"
                                    Text="运行日志"
-                                   FontSize="11"
-                                   Foreground="#CCFFFFFF"
+                                   FontSize="{StaticResource HudFontSizeSmall}"
+                                   Foreground="{StaticResource HudTextDimBrush}"
                                    VerticalAlignment="Center"/>
                         <TextBlock x:Name="EditHint"
                                    Grid.Column="1"
                                    Text="拖动调整 · 右键菜单"
-                                   FontSize="10"
-                                   Foreground="{StaticResource HudAccent}"
-                                   VerticalAlignment="Center"
+                                   Style="{StaticResource HudEditHintText}"
                                    Visibility="Collapsed"/>
                     </Grid>
 
@@ -63,8 +61,8 @@
                                 <DataTemplate>
                                     <TextBlock Text="{Binding FormattedText}"
                                                Foreground="{Binding Color}"
-                                               FontFamily="Consolas"
-                                               FontSize="12"
+                                               FontFamily="{StaticResource HudMonoFontFamily}"
+                                               FontSize="{StaticResource HudFontSizeBody}"
                                                TextWrapping="Wrap"
                                                Margin="0,1"/>
                                 </DataTemplate>

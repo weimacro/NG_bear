@@ -1,14 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ctrl="clr-namespace:NG_bear.Views.Controls">
 
     <!-- ===== 悬浮面板模板（参考 BetterGI 的 AdjustableOverlayItem） =====
          内容层永远在下面；编辑模式时叠一层透明 Thumb 接管拖动、右下角出缩放手柄，
-         再叠一圈蓝色虚线框提示「现在可以拖动」。非编辑模式三者全部隐藏/不参与命中测试。 -->
+         再叠一圈蓝色虚线框提示「现在可以拖动」。非编辑模式三者全部隐藏/不参与命中测试。
+         颜色取自 HudTokens.xaml，由本字典自行合并，保证脱离 App.xaml 也能单独加载。 -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTokens.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
     <Style TargetType="{x:Type ctrl:OverlayPanel}">
-        <Setter Property="Padding" Value="0"/>
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ctrl:OverlayPanel}">
@@ -17,7 +23,7 @@
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Stretch"
-                                              VerticalAlignment="Stretch"/>
+                                              VerticalAlignment="Stretch" />
                         </Border>
 
                         <!-- 拖动层：透明但可命中，覆盖整个面板。
@@ -29,7 +35,7 @@
                                Visibility="Collapsed">
                             <Thumb.Template>
                                 <ControlTemplate TargetType="Thumb">
-                                    <Border Background="Transparent"/>
+                                    <Border Background="Transparent" />
                                 </ControlTemplate>
                             </Thumb.Template>
                         </Thumb>
@@ -45,9 +51,10 @@
                                Visibility="Collapsed">
                             <Thumb.Template>
                                 <ControlTemplate TargetType="Thumb">
-                                    <Border Background="#33000000" CornerRadius="3">
+                                    <Border Background="{StaticResource HudResizeHandleBackground}"
+                                            CornerRadius="3">
                                         <Line X1="5" Y1="16" X2="16" Y2="5"
-                                              Stroke="#FF64B5F6" StrokeThickness="1.4"/>
+                                              Stroke="{StaticResource HudAccentBrush}" StrokeThickness="1.4" />
                                     </Border>
                                 </ControlTemplate>
                             </Thumb.Template>
@@ -55,12 +62,12 @@
 
                         <!-- 编辑态提示框 -->
                         <Rectangle x:Name="EditFrame"
-                                   Stroke="#FF64B5F6"
+                                   Stroke="{StaticResource HudAccentBrush}"
                                    StrokeThickness="1"
                                    StrokeDashArray="4 3"
                                    Fill="Transparent"
                                    IsHitTestVisible="False"
-                                   Visibility="Collapsed"/>
+                                   Visibility="Collapsed" />
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>
