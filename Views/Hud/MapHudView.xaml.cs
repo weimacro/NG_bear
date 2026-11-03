@@ -249,11 +249,7 @@ namespace NG_bear.Views.Hud
             int playerX = _viewModel.PlayerX;
             int playerY = _viewModel.PlayerY;
 
-            IEnumerable<Waypoint> candidates = _waypointService.GetByWorld(world, _viewModel.WorldNumber);
-
-            // 编号对不上时退化为该世界全部标点（和地图上的标点同一套规则）
-            if (!candidates.Any() && world != MapWorlds.MainWorldName)
-                candidates = _waypointService.GetAll().Where(w => w.WorldName == world);
+            IEnumerable<Waypoint> candidates = _waypointService.GetByOcrWorld(world, _viewModel.WorldNumber);
 
             var rows = candidates
                 .OrderBy(w => WaypointDistance.SquaredTo(w.X, w.Y, playerX, playerY))

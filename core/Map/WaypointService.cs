@@ -66,6 +66,33 @@ namespace NG_bear.core.Map
                 .ToList();
         }
 
+        /// <summary>
+        /// OCR 场景下取标点。地图标题读出的世界 / 编号经常和保存标点时选的不一致：
+        /// 世界名为空时返回全部标点；主世界严格按编号匹配；
+        /// 其他世界严格匹配为空时退化为该世界的全部标点，避免一个标点都不显示。
+        /// </summary>
+        public List<Waypoint> GetByOcrWorld(string worldName, int worldNumber)
+        {
+            if (string.IsNullOrEmpty(worldName))
+            {
+                return _waypoints
+                    .OrderBy(w => w.WorldName)
+                    .ThenBy(w => w.Order)
+                    .ToList();
+            }
+
+            var matched = GetByWorld(worldName, worldNumber);
+            if (matched.Count == 0 && worldName != MapWorlds.MainWorldName)
+            {
+                matched = _waypoints
+                    .Where(w => w.WorldName == worldName)
+                    .OrderBy(w => w.Order)
+                    .ToList();
+            }
+
+            return matched;
+        }
+
         /// <summary>获取指定世界的收纳文件夹</summary>
         public List<WaypointFolder> GetFoldersByWorld(string worldName, int worldNumber)
         {

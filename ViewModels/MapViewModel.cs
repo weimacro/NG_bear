@@ -225,22 +225,7 @@ namespace NG_bear.ViewModels
 
             _worldWaypoints.Clear();
             if (_waypointService != null && !string.IsNullOrEmpty(worldName))
-            {
-                var matched = _waypointService.GetByWorld(worldName, worldNumber);
-
-                // 地图标题 OCR 出的编号（实际频道）常和保存标点时的编号对不上，
-                // 严格匹配为空时退化为「该世界全部标点」，避免整张地图一个标点都不画。
-                // 主世界不退化：它的编号就是频道，混在一起反而看不清。
-                if (matched.Count == 0 && worldName != MapWorlds.MainWorldName)
-                {
-                    matched = _waypointService.GetAll()
-                        .Where(w => w.WorldName == worldName)
-                        .OrderBy(w => w.Order)
-                        .ToList();
-                }
-
-                _worldWaypoints.AddRange(matched);
-            }
+                _worldWaypoints.AddRange(_waypointService.GetByOcrWorld(worldName, worldNumber));
 
             RebuildWaypointsUi();
         }

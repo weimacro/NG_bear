@@ -315,29 +315,8 @@ namespace NG_bear.Views.Windows
             string world = _viewModel?.WorldName ?? "";
             if (string.IsNullOrEmpty(world)) world = _lastWorldName;
 
-            // 世界还没识别出来时直接列出文件里的全部标点
-            if (string.IsNullOrEmpty(world))
-            {
-                return _waypointService.GetAll()
-                    .OrderBy(w => w.WorldName)
-                    .ThenBy(w => w.Order)
-                    .ToList();
-            }
-
-            var matched = _waypointService.GetByWorld(world, _viewModel?.WorldNumber ?? 0);
-
-            // 地图标题 OCR 出的编号和标点保存时选的编号对不上，严格匹配会是空的；
-            // 这时退化为「该世界全部标点」，保证按 V 一定有内容。
-            // 主世界仍按频道严格匹配，避免把所有频道混在一起。
-            if (matched.Count == 0 && world != MapWorlds.MainWorldName)
-            {
-                matched = _waypointService.GetAll()
-                    .Where(w => w.WorldName == world)
-                    .OrderBy(w => w.Order)
-                    .ToList();
-            }
-
-            return matched;
+            // 世界还没识别出来时列出文件里的全部标点
+            return _waypointService.GetByOcrWorld(world, _viewModel?.WorldNumber ?? 0);
         }
 
         private void BuildRows()
