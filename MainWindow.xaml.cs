@@ -4,6 +4,7 @@ using NG_bear.core.MultiInstance;
 using NG_bear.core.Window;
 using NG_bear.Views.Dev;
 using NG_bear.Views.Pages;
+using NG_bear.ViewModels;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -41,9 +42,13 @@ namespace NG_bear
         private readonly GameInstanceManager _instanceManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
+        private readonly AccountManagerViewModel _accountViewModel;
 
         // 标点页按需创建：没点过「地图标点」就不必先建一遍控件
         private WaypointManagerView? _waypointPage;
+
+        // 账号管理页同样按需创建
+        private AccountManagerView? _accountPage;
 
         // 样式目录页同样按需创建，只在按下 Ctrl+Shift+D 时使用
         private StyleCatalogView? _catalogPage;
@@ -61,7 +66,8 @@ namespace NG_bear
             IWindowManager windowManager,
             GameInstanceManager instanceManager,
             WaypointService waypointService,
-            WaypointPathService waypointPathService)
+            WaypointPathService waypointPathService,
+            AccountManagerViewModel accountViewModel)
         {
             InitializeComponent();
             _hudManager = hudManager;
@@ -69,6 +75,7 @@ namespace NG_bear
             _instanceManager = instanceManager;
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
+            _accountViewModel = accountViewModel;
 
             // 多开列表直接绑定实例集合；数量变化时更新标题
             InstanceList.ItemsSource = _instanceManager.AllInstances;
@@ -108,8 +115,8 @@ namespace NG_bear
         /// <summary>导航：回到仪表盘</summary>
         private void OnNavDashboardClick(object sender, RoutedEventArgs e) => ShowDashboard();
 
-        /// <summary>账号管理页还没做，先回仪表盘，免得内容区停在别的页面</summary>
-        private void OnNavAccountsClick(object sender, RoutedEventArgs e) => ShowDashboard();
+        /// <summary>导航：账号管理页</summary>
+        private void OnNavAccountsClick(object sender, RoutedEventArgs e) => ShowAccounts();
 
         /// <summary>导航：地图标点页</summary>
         private void OnNavWaypointsClick(object sender, RoutedEventArgs e) => ShowWaypoints();
@@ -120,14 +127,22 @@ namespace NG_bear
             DashboardPage.Visibility = Visibility.Visible;
         }
 
+        private void ShowAccounts()
+        {
+            // 页面只创建一次：数据管家是单例，账号改动不用每次重建。
+            // 但每次进入都必须重新挂到 PageHost，否则会停留在上一个页面
+            _accountPage ??= new AccountManagerView(_accountViewModel);
+            PageHost.Content = _accountPage;
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+        }
+
         private void ShowWaypoints()
         {
             // 首次进入才创建页面：WaypointService 由 DI 传进来，页面内部再用它查数据
-            if (_waypointPage == null)
-            {
-                _waypointPage = new WaypointManagerView(_waypointService, _waypointPathService);
-                PageHost.Content = _waypointPage;
-            }
+            _waypointPage ??= new WaypointManagerView(_waypointService, _waypointPathService);
+            PageHost.Content = _waypointPage;
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;

@@ -68,7 +68,8 @@ public partial class App : Application
                 "NG_bear",
                 "accounts.json")));
 
-        // 账号切换：同样需要传两个模板图路径（随程序发布，见上面的 templateDir）
+        // 账号切换：输入走前台物理输入（奶块忽略窗口消息），但不再锁定鼠标。
+        // 同样需要传两个模板图路径（随程序发布，见上面的 templateDir）
         builder.Services.AddSingleton<IAccountSwitcher>(sp =>
             new AccountSwitcher(
                 sp.GetRequiredService<IWindowManager>(),
@@ -94,6 +95,9 @@ public partial class App : Application
 
         // HUD 界面的数据管家：需要的两个服务都已注册，直接按类型注册即可
         builder.Services.AddSingleton<HudViewModel>();
+
+        // 主窗口「账号管理」页的数据管家（与 HUD 共用同一个账号仓储）
+        builder.Services.AddSingleton<AccountManagerViewModel>();
 
         // 地图数据管家：视口、轨迹、朝向和坐标映射，供地图 HUD 绑定
         builder.Services.AddSingleton<MapViewModel>();

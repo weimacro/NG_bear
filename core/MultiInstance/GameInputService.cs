@@ -11,7 +11,8 @@ namespace NG_bear.core.MultiInstance
     /// IGameInputService 的实现。
     ///
     /// 前台：复用现有的 IInputSimulator（SendInput），只允许打到当前前台窗口；
-    /// 后台：PostMessage 消息级输入，不抢焦点，但游戏是否响应需要实机验证。
+    /// 后台：PostMessage 消息级输入，不抢焦点，但游戏是否响应需要实机验证
+    /// （奶块实测完全忽略后台消息，账号切换因此仍走前台）。
     /// </summary>
     public sealed class GameInputService : IGameInputService
     {

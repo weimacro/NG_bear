@@ -20,7 +20,6 @@ namespace NG_bear.core.Account
         private const int ClearBackspaces = 20;
 
         private const int SwitchTimeoutMs = 15000;   // 整个切换的总时限
-        private const int MouseLockMs = 5000;        // 鼠标锁保险时长（每次输入前续期）
         private const int ForegroundWaitMs = 1500;   // 等游戏窗口拿到前台
         private const int VerifyTimeoutMs = 2500;    // 单次输入后的校验时限
         private const int VerifyPollMs = 100;        // 校验轮询间隔
@@ -48,9 +47,6 @@ namespace NG_bear.core.Account
         // 窗口尺寸变化后的兜底模板（和状态机保持同一组比例）：
         // 定位现在完全依赖模板匹配，缩放后原尺寸模板对不上时用它们再认一次
         private readonly (double Scale, Mat User, Mat Pass)[] _scaledTemplates;
-
-        // 切号期间临时锁鼠标：用户手一动，光标不会被带走
-        private readonly MouseLockService _mouseLock = new();
 
         // 防重入：HUD 切号和主页「启动并切换」都是即发即忘，
         // 两条切换线程交错会互相覆盖坐标、把 A 的账号打进 B 的框
@@ -101,11 +97,11 @@ namespace NG_bear.core.Account
             string name = DisplayNameOf(account);
             var stopwatch = Stopwatch.StartNew();
             _deadline = Environment.TickCount64 + SwitchTimeoutMs;
-            bool locked = false;
 
             try
             {
-                // 1. 找游戏窗口并切到前台（输入前必须做，否则按键打到别的窗口）
+                // 1. 找游戏窗口并切到前台：奶块只接受真实前台窗口的输入，
+                //    实测 PostMessage / SendMessage 含伪激活都不会生效
                 var hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
                 if (hwnd == IntPtr.Zero)
                     return Fail(name, "未找到游戏进程 (netcraft.exe)");
@@ -134,11 +130,7 @@ namespace NG_bear.core.Account
                         return Fail(name, "未定位到密码输入框");
                 }
 
-                // 3. 输入期间把「用户真实移动的鼠标」拦下来，否则光标被带走，点击和输入就落到别处
-                locked = _mouseLock.TryLock(MouseLockMs);
-                _logService.Detail("账号切换", locked ? "鼠标锁已启用" : "鼠标锁不可用，按普通流程继续");
-
-                // 4. 账号：清空 → 输入 → OCR 回读校验（必须完全相等）
+                // 3. 账号：点击 → 清空 → 输入 → OCR 回读校验（必须完全相等）
                 var userScreenX = clientRect.X + userBox.Value.ClickX;
                 var userScreenY = clientRect.Y + userBox.Value.ClickY;
                 if (!InputAndVerify(hwnd, userScreenX, userScreenY, userBox.Value.RowRect,
@@ -147,7 +139,7 @@ namespace NG_bear.core.Account
                     return Fail(name, "账号输入校验失败（已清空输入框）");
                 }
 
-                // 5. 未设置密码：跳过密码框的所有操作
+                // 4. 未设置密码：跳过密码框的所有操作
                 if (passBox != null)
                 {
                     if (TimedOut)
@@ -172,8 +164,6 @@ namespace NG_bear.core.Account
             }
             finally
             {
-                // 干完活（成功/失败/异常）一律把鼠标还给用户
-                if (locked) _mouseLock.Unlock();
                 Interlocked.Exchange(ref _switching, 0);
             }
         }
@@ -211,7 +201,6 @@ namespace NG_bear.core.Account
         /// false（密码，掩码）校验「清空基线到输入后区域确实发生了变化」。
         ///
         /// 第一次输入没通过就清空重试一次，并把节奏再放慢一档；
-        /// 每次输入前都给鼠标锁续期，避免校验等待把保险时长耗光后用户一动鼠标就打偏。
         /// 两次都没通过，就把输入框清空，绝不留下「半截账号」。
         /// </summary>
         private bool InputAndVerify(IntPtr hwnd, int screenX, int screenY,
@@ -241,19 +230,16 @@ namespace NG_bear.core.Account
             try
             {
                 // 3. 逐字输入（带段间停顿），校验是否真的输进去了
-                RenewMouseLock();
                 _inputSimulator.TypeText(text, TypeKeyDelayMs);
                 Thread.Sleep(150);
 
                 if (WaitUntilVerified(hwnd, rowRect, text, verifyByOcr, baseline))
                     return true;
 
-                // 4. 没通过：清空后放慢节奏再试一次；这里必须先续鼠标锁，
-                //    否则上面等满 2.5s 校验后保险时长已经用完，用户一动鼠标光标就被带走
+                // 4. 没通过：清空后放慢节奏再试一次
                 _logService.Detail("账号切换", "输入校验未通过，放慢节奏重试");
                 _inputSimulator.PressKeyRepeat(VK_BACK, ClearBackspaces);
                 Thread.Sleep(120);
-                RenewMouseLock();
                 _inputSimulator.TypeText(text, RetryKeyDelayMs);
                 Thread.Sleep(200);
 
@@ -269,12 +255,6 @@ namespace NG_bear.core.Account
             {
                 baseline?.Dispose();
             }
-        }
-
-        /// <summary>给鼠标锁续期：TryLock 在已锁定时会重置保险计时，长流程靠它撑住</summary>
-        private void RenewMouseLock()
-        {
-            _mouseLock.TryLock(MouseLockMs);
         }
 
         /// <summary>
@@ -455,7 +435,6 @@ namespace NG_bear.core.Account
 
         public void Dispose()
         {
-            _mouseLock.Dispose();
             _usernameTemplate?.Dispose();
             _passwordTemplate?.Dispose();
 
