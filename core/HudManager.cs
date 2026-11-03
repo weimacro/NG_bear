@@ -1,5 +1,6 @@
 ﻿using NG_bear.core.Logging;
 using NG_bear.core.Direction;
+using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Overlay;
@@ -55,21 +56,20 @@ namespace NG_bear.core
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
 
+        // 窗口跟随（句柄跟踪 / 平移 / 拖动状态）
+        private readonly HudWindowFollower _follower;
+
+        // HUD 显示策略（登录态 / 锚点 / 坐标新鲜度）
+        private readonly HudVisibilityPolicy _visibility;
+
+        // 独立标点 HUD 窗口的创建、贴靠、收放
+        private readonly WaypointHudCoordinator _waypointHud;
+
         // 当前 HUD 正在展示的地图数据：跟着前台实例切换（无实例时用 DI 里的占位 ViewModel）
         private MapViewModel _activeMap;
 
         // 唯一的全屏透明 HUD 窗口：账号 HUD 和日志悬浮层都是它根 Canvas 上的 UserControl
         private UnifiedHudWindow? _hudWindow;
-
-        // 独立的标点 HUD 窗口：锁定在地图面板下方，按 V 唤出（可点击）
-        private WaypointHudWindow? _waypointHudWindow;
-
-        // 当前已被 WinEventHook 跟踪的游戏窗口；句柄变了（游戏重启）要重挂
-        private IntPtr _trackedHwnd = IntPtr.Zero;
-
-        // 统一窗口当前的尺寸（物理像素）：= 上次同步过的游戏客户区尺寸。
-        // 拖动窗口时尺寸不变，只需要平移；缩放时才补一次 Resize，少发 WM_SIZE
-        private System.Drawing.Size _hudWindowSize;
 
         // 统一窗口的鼠标穿透状态（WS_EX_TRANSPARENT）。
         // 账号 HUD 隐藏、日志也不在编辑态时整窗穿透：这样日志面板那块半透明区域
@@ -78,42 +78,15 @@ namespace NG_bear.core
         private bool _clickThrough;
         private bool _clickThroughApplied;
 
-        // 状态机最近一次广播的登录态：只代表「登录界面在不在」，
-        // 真正显不显示还要叠加窗口活跃度（前台切换优先级更高）
-        private bool _isLogin;
-
-        // 状态机最近一次给出的用户名输入框屏幕矩形（账号 HUD 的锚点来源）
-        private System.Drawing.Rectangle _loginInputRect = System.Drawing.Rectangle.Empty;
-
-        // 锚点相对游戏客户区左上角的偏移：窗口内部布局只认这个相对坐标，
-        // 拖动游戏窗口时相对坐标不变，内部一个控件都不用重排
-        private System.Drawing.Point _loginInputOffset;
-        private bool _hasInputOffset;
-
-        // 状态机说「登录界面消失」时再等一小段才收账号 HUD：
-        // 识别偶尔会抖一帧 false，随后马上又 true，立刻隐藏就会闪一下；
-        // 真正点登录的情况走 LoginButtonClicked，仍然是立即隐藏
-        private const int LoginGoneGraceMs = 600;
-        private DispatcherTimer? _loginGoneTimer;
-
         // 位置更新合并开关：拖动游戏窗口时 LOCATIONCHANGE 几乎每个像素触发一次，
         // 这里保证一个消息泵周期内最多重排一次
         private bool _updatePending;
 
-        // 游戏窗口正在被拖动 / 缩放（EVENT_SYSTEM_MOVESIZESTART ~ END 之间）。
-        // 这段时间整块 HUD 透明、也不做任何位置同步，松手才瞬间挪到位再显示
-        private bool _gameWindowDragging;
-
         private DispatcherTimer? _trackWatchdog;
 
         // ===== 地图 HUD 的坐标新鲜度 =====
-        // 识别不到坐标超过 1 秒就把地图 HUD 收起来（连同下方标点窗口），
-        // 恢复识别后由同一个定时器重新显示；避免地图一直挂着上一帧的陈旧画面
-        private const int MapStaleMs = 1000;
         private const int MapStaleCheckMs = 250;
 
-        // 最近一次成功识别到坐标的时间戳（Environment.TickCount64，识别线程写、UI 线程读）
-        private long _lastCoordFoundAt;
         private DispatcherTimer? _mapStaleTimer;
 
         public HudManager(
@@ -142,9 +115,27 @@ namespace NG_bear.core
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
 
+            // 三个职责各自独立：跟随只管位置，策略只管显隐结论，标点 HUD 只管那个独立窗口
+            _follower = new HudWindowFollower(windowManager, logService, GetHudWindowHandle);
+            _visibility = new HudVisibilityPolicy(ShowHud, HideHud, UpdateHudPositions);
+            _waypointHud = new WaypointHudCoordinator(
+                windowManager, waypointService, waypointPathService,
+                () => _follower.TrackedHwnd);
+
+            _follower.Moved += OnHudWindowMoved;
+            _follower.DragStarted += OnGameWindowMoveStarted;
+            _follower.DragEnded += OnGameWindowMoveEnded;
+            _follower.DragCancelled += OnGameWindowDragCancelled;
+
             // 占位地图数据也接上标点服务，HUD 一启动就能画标点
             _mapViewModel.WaypointSource = waypointService;
         }
+
+        /// <summary>当前已被 WinEventHook 跟踪的游戏窗口；句柄变了（游戏重启）要重挂</summary>
+        private IntPtr TrackedHwnd => _follower.TrackedHwnd;
+
+        private IntPtr GetHudWindowHandle()
+            => _hudWindow == null ? IntPtr.Zero : new WindowInteropHelper(_hudWindow).Handle;
 
         /// <summary>日志悬浮层的布局编辑态是否开启</summary>
         public bool IsLogEditMode { get; private set; }
@@ -167,7 +158,7 @@ namespace NG_bear.core
 
             // 调整地图面板时先收起标点 HUD，避免挡在面板下方妨碍拖动
             if (enabled)
-                _waypointHudWindow?.HideImmediate();
+                _waypointHud.HideImmediate();
 
             // 编辑时即使前台是自己的主界面也要保持显示
             UpdateHudPositions();
@@ -182,17 +173,17 @@ namespace NG_bear.core
             _stateMachine.LoginStateChanged += OnLoginStateChanged;
             _stateMachine.LoginButtonClicked += OnLoginButtonClicked;
             _stateMachine.LoginInputBoundsChanged += OnLoginInputBoundsChanged;
-            // 启动状态机循环
-            _stateMachine.Start();
 
             // 拖拽 / 缩放游戏窗口时让 HUD 隐身，松手再瞬间出现
-            _windowManager.GameWindowMoveStarted += OnGameWindowMoveStarted;
-            _windowManager.GameWindowMoveEnded += OnGameWindowMoveEnded;
+            _follower.Start();
+
+            // 启动状态机循环
+            _stateMachine.Start();
 
             // 统一 HUD 窗口常驻：账号 HUD 和日志悬浮层都挂在它的根 Canvas 上，
             // 各自的显隐由 UpdateHudPositions 控制。
             // Start 由主界面按钮在 UI 线程调用，WinEventHook 必须装在 UI 线程才收得到回调
-            _lastCoordFoundAt = Environment.TickCount64;
+            _visibility.MarkCoordinateFound();
             CreateHudWindow();
             UpdateHudPositions();
             StartWatchdog();
@@ -256,7 +247,7 @@ namespace NG_bear.core
 
             // 标点 HUD 跟着换数据源；换源后收起，等用户重新按 V
             if (_hudWindow != null)
-                _waypointHudWindow?.Attach(target, _hudWindow.MapHud);
+                _waypointHud.Attach(target, _hudWindow.MapHud);
 
             // 换窗口后坐标去重状态作废：第一帧必须能推到地图上
             ResetCoordinateDedupe();
@@ -301,20 +292,10 @@ namespace NG_bear.core
             _coordCts = null;
 
             // 先摘钩子再关窗口：否则最后一次位置回调可能落在已经关闭的窗口上
-            _windowManager.StopWindowTracking();
-            _trackedHwnd = IntPtr.Zero;
-
-            _windowManager.GameWindowMoveStarted -= OnGameWindowMoveStarted;
-            _windowManager.GameWindowMoveEnded -= OnGameWindowMoveEnded;
-            _gameWindowDragging = false;
+            _follower.Stop();
 
             CloseHud();
-            CancelLoginGoneHide();
-
-            // 停止后旧锚点和登录态都作废：重新启动时等状态机重新识别、重新给位置
-            _loginInputRect = System.Drawing.Rectangle.Empty;
-            _hasInputOffset = false;
-            _isLogin = false;
+            _visibility.Reset();
 
             // 坐标去重状态也复位：重新启动后第一帧坐标要能推给地图
             _lastCoordX = int.MinValue;
@@ -333,27 +314,8 @@ namespace NG_bear.core
         {
             // 状态机在后台线程触发事件，更新 UI 必须切回 UI 线程
             Application.Current.Dispatcher.Invoke(() =>
-            {
-                // 先记住登录态：UpdateHudPositions 靠它决定账号 HUD 该不该显示
-                _isLogin = isLogin;
-
-                if (isLogin)
-                {
-                    CancelLoginGoneHide();
-                    ShowHud();
-                }
-                else
-                {
-                    // 离开登录界面：锚点也一并作废，下次登录界面出现时等状态机重新给出位置。
-                    // 隐藏先等一小段：识别偶尔抖一帧 false，随后马上又 true，立刻隐藏就会闪一下
-                    _loginInputRect = System.Drawing.Rectangle.Empty;
-                    _hasInputOffset = false;
-                    ScheduleLoginGoneHide();
-                }
-
                 // 状态每轮转一次就对一遍句柄和位置：游戏重启后旧句柄收不到任何事件
-                UpdateHudPositions();
-            });
+                _visibility.ApplyLoginState(isLogin));
         }
 
         /// <summary>
@@ -365,42 +327,10 @@ namespace NG_bear.core
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null) return;
 
-            dispatcher.BeginInvoke(new Action(() =>
-            {
-                CancelLoginGoneHide();
-                HideHud("点击登录按钮");
-            }), DispatcherPriority.Normal);
+            dispatcher.BeginInvoke(
+                new Action(() => _visibility.OnLoginButtonClicked()),
+                DispatcherPriority.Normal);
         }
-
-        /// <summary>
-        /// 登录界面消失时的延迟隐藏：600ms 内如果状态又变回 true（识别抖动），取消隐藏，
-        /// 避免 HUD 收掉又显示闪一下；持续 false 才真的收掉
-        /// </summary>
-        private void ScheduleLoginGoneHide()
-        {
-            if (_hudWindow == null) return;
-
-            var transition = _hudWindow.AccountHud.Transition;
-            if (!transition.IsVisible || transition.IsHiding) return;
-
-            if (_loginGoneTimer == null)
-            {
-                _loginGoneTimer = new DispatcherTimer(DispatcherPriority.Normal)
-                {
-                    Interval = TimeSpan.FromMilliseconds(LoginGoneGraceMs)
-                };
-                _loginGoneTimer.Tick += (s, e) =>
-                {
-                    _loginGoneTimer!.Stop();
-                    if (!_isLogin) HideHud("登录界面消失");
-                };
-            }
-
-            _loginGoneTimer.Stop();
-            _loginGoneTimer.Start();
-        }
-
-        private void CancelLoginGoneHide() => _loginGoneTimer?.Stop();
 
         /// <summary>
         /// 状态机回传用户名输入框的屏幕矩形（后台线程触发）。
@@ -414,7 +344,7 @@ namespace NG_bear.core
 
             dispatcher.BeginInvoke(new Action(() =>
             {
-                _loginInputRect = bounds;
+                _visibility.UpdateInputBounds(bounds);
 
                 // 记下锚点相对客户区的偏移：之后拖动游戏窗口只用这个偏移，
                 // 不用等状态机重新模板匹配（它只在登录界面出现 / 变化时才给新坐标）
@@ -423,28 +353,20 @@ namespace NG_bear.core
                     ? _windowManager.GetClientScreenRect(gameHwnd)
                     : System.Drawing.Rectangle.Empty;
 
-                if (client.Width > 0 && client.Height > 0)
+                if (_visibility.TryCaptureAnchorOffset(bounds, client))
                 {
-                    _loginInputOffset = new System.Drawing.Point(
-                        bounds.X - client.X, bounds.Y - client.Y);
-                    _hasInputOffset = true;
-
                     // 窗口铺满客户区，内部布局只需要「输入框相对客户区」的坐标
                     _hudWindow?.AccountHud.SetAnchor(new System.Drawing.Rectangle(
-                        _loginInputOffset.X, _loginInputOffset.Y,
+                        _visibility.InputOffset.X, _visibility.InputOffset.Y,
                         bounds.Width, bounds.Height));
-                }
-                else
-                {
-                    _hasInputOffset = false;
                 }
 
                 // 顺手把窗口撑到客户区并摆到位，保证第一次显示之前内部按钮就已经落对位置
-                FollowGameWindow();
+                _follower.Follow();
 
                 // 锚点是「显示 HUD」的必要条件：如果登录态已经打开但之前还没有锚点，
                 // 这里补一次显隐判定，不用等下一次看门狗轮询
-                if (_isLogin) ScheduleUpdate();
+                if (_visibility.IsLogin) ScheduleUpdate();
             }), DispatcherPriority.Render);
         }
 
@@ -453,8 +375,8 @@ namespace NG_bear.core
         private void ShowHud()
         {
             // 游戏窗口没了就不用显示（多开时以被跟踪的那个实例为准）
-            IntPtr gameHwnd = _trackedHwnd != IntPtr.Zero
-                ? _trackedHwnd
+            IntPtr gameHwnd = TrackedHwnd != IntPtr.Zero
+                ? TrackedHwnd
                 : _windowManager.FindWindow(GameProcessName);
             if (gameHwnd == IntPtr.Zero) return;
 
@@ -463,7 +385,7 @@ namespace NG_bear.core
             if (_hudWindow == null) return;
 
             // 定位和显隐统一交给 UpdateHudPositions：
-            // 它会先判断窗口活不活跃（窗口切换优先级最高），活跃时才按 _isLogin 显示。
+            // 它会先判断窗口活不活跃（窗口切换优先级最高），活跃时才按登录态显示。
             // 这样「切回游戏」不用再等状态机重新识别，前台事件一到就能立刻出现
             UpdateHudPositions();
         }
@@ -487,8 +409,8 @@ namespace NG_bear.core
             _hudWindow.LogHud.EditModeExitRequested += () => SetLogEditMode(false);
             _hudWindow.MapHud.EditModeExitRequested += () => SetLogEditMode(false);
 
-            // 新窗口尺寸未知，先清掉缓存，让下一次 FollowGameWindow 一定补一次 Resize
-            _hudWindowSize = System.Drawing.Size.Empty;
+            // 新窗口尺寸未知，先清掉缓存，让下一次跟随一定补一次 Resize
+            _follower.ResetSizeCache();
 
             // WPF 窗口要先有 HWND 才能设置原生窗口样式
             _hudWindow.Show();
@@ -503,44 +425,15 @@ namespace NG_bear.core
             _windowManager.RegisterForegroundExempt(hwnd);
 
             // 独立的标点 HUD 窗口：和统一 HUD 一起创建，初始隐藏
-            CreateWaypointHudWindow();
+            _waypointHud.Create(_activeMap, _hudWindow.MapHud);
 
             // 位置 / 尺寸立刻对齐客户区
-            FollowGameWindow();
-            _waypointHudWindow?.UpdatePlacement();
+            _follower.Follow();
+            _waypointHud.UpdatePlacement();
 
             // 两个 HUD 初始都是隐藏的，由 UpdateHudPositions 决定何时出现
             _hudWindow.AccountHud.Transition.ResetToHidden();
             _hudWindow.LogHud.Transition.ResetToHidden();
-        }
-
-        /// <summary>
-        /// 创建独立的标点 HUD 窗口：它是真正的顶层窗口，不挂在统一 HUD 的 Canvas 上，
-        /// 所以列表 / 按钮不受整窗鼠标穿透影响，可以直接点击。
-        /// </summary>
-        private void CreateWaypointHudWindow()
-        {
-            if (_waypointHudWindow != null || _hudWindow == null) return;
-
-            _waypointHudWindow = new WaypointHudWindow(
-                _windowManager, _waypointService, _waypointPathService)
-            {
-                ShowActivated = false,
-                // V 只在游戏前台（或前台是本程序 HUD）时响应，避免在主界面输入时误触发
-                CanHandleHotkey = () => _trackedHwnd != IntPtr.Zero
-                    && (_windowManager.IsForeground(_trackedHwnd)
-                        || _windowManager.IsForegroundExempt())
-            };
-
-            _waypointHudWindow.Attach(_activeMap, _hudWindow.MapHud);
-            _waypointHudWindow.InitializeHidden();
-
-            var hwnd = new WindowInteropHelper(_waypointHudWindow).Handle;
-            if (hwnd != IntPtr.Zero)
-            {
-                _windowManager.SetHudStyles(hwnd);
-                _windowManager.RegisterForegroundExempt(hwnd);
-            }
         }
 
         private void HideHud(string reason)
@@ -569,15 +462,7 @@ namespace NG_bear.core
         private void CloseHud()
         {
             // 标点 HUD 引用着地图控件，必须先关，否则 MapHud 销毁后它还在监听
-            if (_waypointHudWindow != null)
-            {
-                var waypointHwnd = new WindowInteropHelper(_waypointHudWindow).Handle;
-                if (waypointHwnd != IntPtr.Zero)
-                    _windowManager.UnregisterForegroundExempt(waypointHwnd);
-
-                _waypointHudWindow.Close();
-                _waypointHudWindow = null;
-            }
+            _waypointHud.Close();
 
             if (_hudWindow == null) return;
 
@@ -592,7 +477,7 @@ namespace NG_bear.core
             _hudWindow = null;
 
             // 窗口没了，尺寸缓存也作废：下次创建时必须重新撑满客户区
-            _hudWindowSize = System.Drawing.Size.Empty;
+            _follower.ResetSizeCache();
             _clickThroughApplied = false;
         }
 
@@ -611,8 +496,8 @@ namespace NG_bear.core
                            ?? _windowManager.FindWindow(GameProcessName);
 
             // 句柄变了（游戏刚启动 / 游戏重启）就重新挂钩子，否则收不到任何位置事件
-            if (gameHwnd != _trackedHwnd)
-                TrackWindow(gameHwnd);
+            if (gameHwnd != TrackedHwnd)
+                _follower.Track(gameHwnd);
 
             if (_hudWindow == null) return;
 
@@ -631,15 +516,15 @@ namespace NG_bear.core
                 SetWindowClickThrough(true);
 
                 // 游戏不在前台时，独立标点 HUD 也一起收起
-                _waypointHudWindow?.HideImmediate();
+                _waypointHud.HideImmediate();
 
                 // 拖动 / 缩放期间本来就是透明的，不要在这里把它拉回来
-                if (!_gameWindowDragging)
+                if (!_follower.IsDragging)
                     _hudWindow.Opacity = 0;
                 return;
             }
 
-            if (!_gameWindowDragging)
+            if (!_follower.IsDragging)
                 _hudWindow.Opacity = 1;
 
             var client = _windowManager.GetClientScreenRect(gameHwnd);
@@ -651,12 +536,11 @@ namespace NG_bear.core
             }
 
             // 位置部分和拖拽跟随共用同一份代码，保证两条路径不会打架
-            FollowGameWindow(client);
+            _follower.Follow(client);
 
             // ===== 组件层：窗口已可见，各 HUD 只管自己的业务 =====
             // 账号 HUD：以用户名输入框为唯一锚点，还没拿到锚点时先不显示
-            bool hasAnchor = _loginInputRect.Width > 0 && _loginInputRect.Height > 0;
-            bool accountHudActive = _isLogin && hasAnchor && gameForeground;
+            bool accountHudActive = _visibility.ShouldShowAccountHud(gameForeground);
 
             // 鼠标穿透：账号 HUD 可见 / 日志编辑中时关掉穿透，其余时候整窗穿透。
             // 日志面板是半透明的（alpha>0），不穿透的话系统会认为点在窗口上，游戏就点不动了。
@@ -673,10 +557,7 @@ namespace NG_bear.core
 
             // 标点 HUD 贴在地图面板下方；地图没显示时它也一起收起
             // （录制 / 追踪运行中不打断，由 HideIfIdle 判断）
-            if (_hudWindow.MapHud.Visibility == Visibility.Visible)
-                _waypointHudWindow?.UpdatePlacement();
-            else
-                _waypointHudWindow?.HideIfIdle();
+            _waypointHud.SyncVisibility(_hudWindow.MapHud.Visibility == Visibility.Visible);
 
             var accountTransition = _hudWindow.AccountHud.Transition;
             if (accountHudActive && (!accountTransition.IsVisible || accountTransition.IsHiding))
@@ -705,55 +586,26 @@ namespace NG_bear.core
         }
 
         /// <summary>
-        /// 位置跟随：读客户区 → 平移 / 撑满统一窗口 → 把输入框相对坐标交给账号 HUD。
-        /// 全程纯 Win32，不碰任何 WPF 属性、不做 FindWindow 枚举，开销只有几次系统调用。
+        /// 统一窗口已经挪到位（HudWindowFollower 的位置回调）：
+        /// 地图面板跟着平移了，独立的标点 HUD 也要同步贴到面板下方；
+        /// 再把输入框相对客户区的坐标交给账号 HUD（SetAnchor 在坐标没变时立刻返回，等于零开销）。
         ///
         /// 这是 WinEventHook 的位置事件回调（OUTOFCONTEXT，投递到安装线程的消息队列，
         /// 所以本来就在 UI 线程上），必须在这一步同步做完、不排 Dispatcher：
         /// 拖动游戏窗口时每个像素都会进来一次，如果先排队再统一重排，
         /// 就得等 WPF 把 Normal 优先级的活（状态机刷日志等）干完，HUD 永远落后游戏一两帧。
-        /// 显隐判定由前台切换事件负责（走 ScheduleUpdate），位置变化不影响显隐。
-        /// 游戏窗口句柄用 _trackedHwnd（钩子就是绑在它上面的），省掉每次枚举进程窗口。
         /// </summary>
-        private void FollowGameWindow()
+        private void OnHudWindowMoved(System.Drawing.Rectangle client)
         {
-            if (_trackedHwnd == IntPtr.Zero) return;
-            FollowGameWindow(_windowManager.GetClientScreenRect(_trackedHwnd));
-        }
-
-        private void FollowGameWindow(System.Drawing.Rectangle client)
-        {
-            if (client.Width <= 0 || client.Height <= 0) return;
             if (_hudWindow == null) return;
 
-            // 拖拽 / 缩放期间不做任何位置同步：HUD 本来就是透明的，
-            // 每帧 SetWindowPos 只会白白消耗 CPU，还会和游戏的重绘抢时序
-            if (_gameWindowDragging) return;
+            _waypointHud.UpdatePlacement();
 
-            // 统一窗口铺满客户区：窗口尺寸 = 客户区，窗口位置 = 客户区左上角。
-            // 拖动时客户区尺寸不变，就只平移；缩放时才补一次 Resize
-            var hwnd = new WindowInteropHelper(_hudWindow).Handle;
-            if (hwnd != IntPtr.Zero)
-            {
-                if (_hudWindowSize.Width != client.Width || _hudWindowSize.Height != client.Height)
-                {
-                    _hudWindowSize = new System.Drawing.Size(client.Width, client.Height);
-                    _windowManager.ResizeWindow(hwnd, client.Width, client.Height);
-                }
-
-                _windowManager.MoveWindow(hwnd, client.X, client.Y);
-            }
-
-            // 地图面板已经跟着统一窗口平移，独立的标点 HUD 也要同步贴到面板下方
-            _waypointHudWindow?.UpdatePlacement();
-
-            // 输入框相对客户区的偏移是固定的：窗口内部控件不需要跟着拖动重排。
-            // 这里的 SetAnchor 在坐标没变时会立刻返回，等于零开销
-            if (!_hasInputOffset || _loginInputRect.Width <= 0 || _loginInputRect.Height <= 0) return;
+            if (!_visibility.HasInputOffset || !_visibility.HasAnchor) return;
 
             _hudWindow.AccountHud.SetAnchor(new System.Drawing.Rectangle(
-                _loginInputOffset.X, _loginInputOffset.Y,
-                _loginInputRect.Width, _loginInputRect.Height));
+                _visibility.InputOffset.X, _visibility.InputOffset.Y,
+                _visibility.InputRect.Width, _visibility.InputRect.Height));
         }
 
         /// <summary>
@@ -765,10 +617,8 @@ namespace NG_bear.core
         /// </summary>
         private void OnGameWindowMoveStarted()
         {
-            _gameWindowDragging = true;
-
             // 拖动游戏窗口期间地图面板也在动，标点 HUD 先收起，松手后重新按 V 唤出
-            _waypointHudWindow?.HideImmediate();
+            _waypointHud.HideImmediate();
 
             if (_hudWindow != null)
                 _hudWindow.Opacity = 0;
@@ -776,20 +626,24 @@ namespace NG_bear.core
 
         /// <summary>
         /// 游戏窗口拖动 / 缩放结束（EVENT_SYSTEM_MOVESIZEEND，UI 线程回调）：
-        /// 先把窗口瞬间挪到最终位置，再恢复透明度 —— 用户看到的就是「松手即贴好」。
+        /// 窗口已经由 HudWindowFollower 瞬间挪到最终位置，这里刷新显隐并恢复透明度，
+        /// 用户看到的就是「松手即贴好」。
         /// </summary>
         private void OnGameWindowMoveEnded()
         {
-            _gameWindowDragging = false;
-
             if (_hudWindow == null) return;
 
-            // 先用 _trackedHwnd 直接读客户区挪到位，比 FindWindow 枚举一遍快
-            FollowGameWindow();
             // 缩放会改变客户区尺寸，显隐（以及鼠标穿透）也跟着刷新一次
             UpdateHudPositions();
 
             _hudWindow.Opacity = 1;
+        }
+
+        /// <summary>跟踪句柄变化时拖拽状态作废：HUD 不能一直停在透明状态</summary>
+        private void OnGameWindowDragCancelled()
+        {
+            if (_hudWindow != null)
+                _hudWindow.Opacity = 1;
         }
 
         /// <summary>
@@ -799,7 +653,7 @@ namespace NG_bear.core
         ///
         /// 优先级用 Send（最高）：以前用 Render，拖动时如果状态机在刷日志（Normal）、
         /// 绑定（DataBind）有活，重排就会被一直往后推，表现就是「悬浮窗跟不上游戏窗口」。
-        /// 位置跟随已经在 FollowGameWindow（位置事件回调）里同步做完了，
+        /// 位置跟随已经在 HudWindowFollower 的位置事件回调里同步做完了，
         /// 这里只处理显隐这类重活，用最高优先级也不会拖慢 UI。
         /// </summary>
         private void ScheduleUpdate()
@@ -832,12 +686,10 @@ namespace NG_bear.core
             // 识别不到坐标超过 1 秒：收起地图，不再把上一帧的画面一直挂着。
             // 只在游戏前台时判：用户把焦点放到 HUD（标点窗口 / 布局编辑）时识别本来就会暂停，
             // 这时候不能把地图收掉，否则一交互地图和标点列表就一起消失
-            bool gameForeground = _trackedHwnd != IntPtr.Zero
-                && _windowManager.IsForeground(_trackedHwnd);
-            bool coordinateFresh = !gameForeground
-                || Environment.TickCount64 - Interlocked.Read(ref _lastCoordFoundAt) <= MapStaleMs;
+            bool gameForeground = TrackedHwnd != IntPtr.Zero
+                && _windowManager.IsForeground(TrackedHwnd);
 
-            var target = ((_activeMap.HasData && coordinateFresh) || IsLogEditMode)
+            var target = _visibility.ShouldShowMap(_activeMap.HasData, gameForeground, IsLogEditMode)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             if (_hudWindow.MapHud.Visibility != target)
@@ -866,8 +718,8 @@ namespace NG_bear.core
         {
             if (_hudWindow == null) return HudEdge.Center;
 
-            var gameHwnd = _trackedHwnd != IntPtr.Zero
-                ? _trackedHwnd
+            var gameHwnd = TrackedHwnd != IntPtr.Zero
+                ? TrackedHwnd
                 : _windowManager.FindWindow(GameProcessName);
             if (gameHwnd == IntPtr.Zero) return HudEdge.Center;
 
@@ -888,8 +740,8 @@ namespace NG_bear.core
         /// </summary>
         private bool IsGameWindowActive()
         {
-            var gameHwnd = _trackedHwnd != IntPtr.Zero
-                ? _trackedHwnd
+            var gameHwnd = TrackedHwnd != IntPtr.Zero
+                ? TrackedHwnd
                 : _windowManager.FindWindow(GameProcessName);
             if (gameHwnd == IntPtr.Zero) return false;
             if (_windowManager.IsWindowMinimized(gameHwnd)) return false;
@@ -897,34 +749,6 @@ namespace NG_bear.core
             return _windowManager.IsForeground(gameHwnd)
                 || _windowManager.IsForegroundExempt()
                 || IsLogEditMode;
-        }
-
-        /// <summary>
-        /// 把监听挂到指定游戏窗口上（传 IntPtr.Zero 表示先摘钩子等它重新出现）。
-        /// </summary>
-        private void TrackWindow(IntPtr gameHwnd)
-        {
-            _trackedHwnd = gameHwnd;
-
-            // 句柄变了（游戏重启 / 换了窗口）：上一次的拖拽状态作废。
-            // 否则万一 MOVESIZEEND 没收到（拖拽中游戏被关掉），HUD 会一直停在透明状态
-            if (_gameWindowDragging)
-            {
-                _gameWindowDragging = false;
-                if (_hudWindow != null) _hudWindow.Opacity = 1;
-            }
-
-            // 只在句柄变化时记一条细节日志（只落文件）：验证「到底绑到了哪个窗口」时用
-            _logService.Detail("HUD", $"绑定游戏窗口：句柄={gameHwnd}");
-
-            if (gameHwnd == IntPtr.Zero)
-            {
-                _windowManager.StopWindowTracking();
-                return;
-            }
-
-            // 位置变化 → 只做纯 Win32 平移；前台切换 → 排一次完整判定（显隐由它收口）
-            _windowManager.StartWindowTracking(gameHwnd, FollowGameWindow, ScheduleUpdate);
         }
 
         /// <summary>
@@ -952,8 +776,8 @@ namespace NG_bear.core
                 bool hudInvisible = _hudWindow == null || _hudWindow.Opacity <= 0;
 
                 if (hudInvisible
-                    || _trackedHwnd == IntPtr.Zero
-                    || (!_windowManager.IsForeground(_trackedHwnd) && !_windowManager.IsForegroundExempt()))
+                    || TrackedHwnd == IntPtr.Zero
+                    || (!_windowManager.IsForeground(TrackedHwnd) && !_windowManager.IsForegroundExempt()))
                     UpdateHudPositions();
             };
             _trackWatchdog.Start();
@@ -984,11 +808,7 @@ namespace NG_bear.core
                 if (_hudWindow == null) return;
 
                 SyncMapVisibility();
-
-                if (_hudWindow.MapHud.Visibility == Visibility.Visible)
-                    _waypointHudWindow?.UpdatePlacement();
-                else
-                    _waypointHudWindow?.HideIfIdle();
+                _waypointHud.SyncVisibility(_hudWindow.MapHud.Visibility == Visibility.Visible);
             };
             _mapStaleTimer.Start();
         }
@@ -1016,7 +836,7 @@ namespace NG_bear.core
                         if (instance != null && coord.IsFound)
                         {
                             // 记录识别成功的时间：地图显隐按它判断坐标是否新鲜
-                            Interlocked.Exchange(ref _lastCoordFoundAt, Environment.TickCount64);
+                            _visibility.MarkCoordinateFound();
 
                             _logService.Detail("坐标",
                                 $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coord.X} Y:{coord.Y} Z:{coord.Z} | {coord.WorldName}-{coord.WorldNumber}");
@@ -1104,6 +924,7 @@ namespace NG_bear.core
         public void Dispose()
         {
             Stop();
+            _visibility.Dispose();
         }
     }
 }
