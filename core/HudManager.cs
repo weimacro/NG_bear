@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using NG_bear.core.Logging;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using NG_bear.core.Logging;
 using NG_bear.core.Direction;
 using NG_bear.core.Hud;
 using NG_bear.core.Map;
@@ -65,7 +65,7 @@ namespace NG_bear.core
         // 窗口跟随（句柄跟踪 / 平移 / 拖动状态）
         private readonly HudWindowFollower _follower;
 
-        // HUD 显示策略（登录态 / 锚点 / 坐标新鲜度）
+        // HUD 显示策略（锚点 / 坐标新鲜度 / 聊天窗状态）
         private readonly HudVisibilityPolicy _visibility;
 
         // 独立标点 HUD 窗口的创建、贴靠、收放
@@ -311,7 +311,7 @@ namespace NG_bear.core
             StartWatchdog();
             StartMapStaleTimer();
 
-            // 坐标识别：后台循环。目前只写细节日志，第二步/第三步接上地图数据与 HUD
+            // 坐标识别：后台循环，结果写入日志并供地图 HUD 使用
             var coordCts = new CancellationTokenSource();
             _coordCts = coordCts;
             _ = Task.Run(() => CoordLoopAsync(coordCts));

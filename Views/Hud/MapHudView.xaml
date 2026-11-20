@@ -1,4 +1,4 @@
-﻿﻿<UserControl x:Class="NG_bear.Views.Hud.MapHudView"
+﻿<UserControl x:Class="NG_bear.Views.Hud.MapHudView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="clr-namespace:NG_bear.Views.Controls"

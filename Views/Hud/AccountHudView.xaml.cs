@@ -1,4 +1,4 @@
-﻿﻿using NG_bear.core;
+﻿using NG_bear.core;
 using NG_bear.ViewModels;
 using NG_bear.core.Window;
 

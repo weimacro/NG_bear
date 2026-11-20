@@ -190,7 +190,7 @@
                                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                             <TextBlock Text="NG_bear 助手，启动！"
                                                        Style="{StaticResource AppSectionTitleText}" />
-                                            <TextBlock Text="启动后自动监听登录界面，并在游戏内挂载日志、地图与方向 HUD。"
+                                            <TextBlock Text="启动后自动监听登录界面，并在游戏内挂载日志与地图 HUD。"
                                                        Style="{StaticResource AppCaptionText}"
                                                        Margin="0,3,0,0"
                                                        TextWrapping="Wrap" />

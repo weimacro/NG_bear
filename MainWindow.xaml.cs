@@ -22,7 +22,6 @@ namespace NG_bear
     public partial class MainWindow : FluentWindow
     {
         // 主控台（多开预览）开关热键：F9。
-        // 方向模块的测试阶段切换已改用 F10，避免一次按键触发两件事。
         private const int VkF9 = 0x78;
         private const int PreviewFps = 5;
 
@@ -63,7 +62,7 @@ namespace NG_bear
         // 运行中检测插件目录是否出现
         private DispatcherTimer? _pluginWatchTimer;
 
-        // F9 轮询：与方向模块一样用 GetAsyncKeyState，不注册全局热键、不改变游戏输入
+        // F9 轮询：用 GetAsyncKeyState 轮询，不注册全局热键、不改变游戏输入
         private DispatcherTimer? _consoleHotkeyTimer;
         private bool _consoleKeyDown;
         private bool _consoleVisible;
