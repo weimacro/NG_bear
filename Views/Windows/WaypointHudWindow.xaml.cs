@@ -524,9 +524,6 @@ namespace NG_bear.Views.Windows
 
             TrackButton.Content = _trackingWaypointId != null ? "停止追踪" : "追踪";
             TrackButton.IsEnabled = _trackingWaypointId != null || hasSelection;
-
-            // 导航是预留功能，没有反馈
-            NavigateButton.IsEnabled = hasSelection;
         }
 
         // ===== 录制路径 =====
@@ -601,11 +598,6 @@ namespace NG_bear.Views.Windows
             _trackingWaypointId = row.WaypointId;
             _mapHud?.SetTrackingWaypoint(row.WaypointId);
             BuildRows();
-        }
-
-        private void OnNavigateClick(object sender, RoutedEventArgs e)
-        {
-            // 预留按钮：暂时不做任何事
         }
 
         // ===== 窗口显隐 / 定位 =====

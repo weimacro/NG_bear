@@ -123,11 +123,6 @@
                         Style="{StaticResource HudOverlayButton}"
                         Margin="4,0,0,0"
                         Click="OnTrackClick" />
-                <Button x:Name="NavigateButton"
-                        Content="导航"
-                        Style="{StaticResource HudOverlayButton}"
-                        Margin="4,0,0,0"
-                        Click="OnNavigateClick" />
             </StackPanel>
         </Grid>
     </Border>

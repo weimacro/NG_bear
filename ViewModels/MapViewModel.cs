@@ -54,10 +54,6 @@ namespace NG_bear.ViewModels
         // 它的值是「坐标差分得到的移动方向」，不代表镜头朝向。
         [ObservableProperty] private double facingAngle;
 
-        // MovementAngle：角色实际移动方向，只由坐标差分得到。
-        // 它与视觉相对旋转（Direction 模块）是两套独立数据，不能互相赋值。
-        [ObservableProperty] private double movementAngle;
-
         [ObservableProperty] private string worldName = "";
         [ObservableProperty] private int worldNumber;
 
@@ -278,11 +274,7 @@ namespace NG_bear.ViewModels
             double target = Math.Atan2(dx, dy) * (180.0 / Math.PI);
             if (target < 0) target += 360;
 
-            // 移动方向单独保存：它只描述角色怎么走，不代表镜头朝哪看。
-            double smoothed = SmoothAngle(MovementAngle, target, DirectionSmoothing);
-            MovementAngle = smoothed;
-
-            // 兼容：地图箭头读取移动方向；相对视角旋转由方向模块独立提供。
+            double smoothed = SmoothAngle(FacingAngle, target, DirectionSmoothing);
             FacingAngle = smoothed;
         }
 

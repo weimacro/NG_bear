@@ -30,7 +30,6 @@ namespace NG_bear.core.MultiInstance
 
         private readonly Dictionary<IntPtr, GameInstance> _instances = new();
         private readonly IWindowManager _windowManager;
-        private readonly IGameInputService _inputService;
         private readonly IScreenCapture _capture;
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
@@ -46,14 +45,12 @@ namespace NG_bear.core.MultiInstance
 
         public GameInstanceManager(
             IWindowManager windowManager,
-            IGameInputService inputService,
             IScreenCapture capture,
             ILogService logService,
             OverlayLayoutStore overlayLayoutStore,
             GameStateMachine stateMachine)
         {
             _windowManager = windowManager;
-            _inputService = inputService;
             _capture = capture;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
@@ -146,7 +143,7 @@ namespace NG_bear.core.MultiInstance
                     hwnd, _windowManager, _capture, _logService, _overlayLayoutStore, _stateMachine);
 
                 var instance = new GameInstance(
-                    hwnd, _inputService, flow, _capture, _windowManager, _logService);
+                    hwnd, flow, _capture, _windowManager, _logService);
 
                 // 新发现的窗口也要继承当前总开关：登录页不采样
                 instance.SetTrackingEnabled(_trackingEnabled);

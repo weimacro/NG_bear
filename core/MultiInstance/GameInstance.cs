@@ -42,14 +42,12 @@ namespace NG_bear.core.MultiInstance
 
         public GameInstance(
             IntPtr hwnd,
-            IGameInputService input,
             OpticalFlowTracker flowTracker,
             IScreenCapture capture,
             IWindowManager windowManager,
             ILogService logService)
         {
             Hwnd = hwnd;
-            Input = input;
             FlowTracker = flowTracker;
             _capture = capture;
             _windowManager = windowManager;
@@ -57,8 +55,6 @@ namespace NG_bear.core.MultiInstance
         }
 
         public IntPtr Hwnd { get; }
-
-        public IGameInputService Input { get; }
 
         /// <summary>本窗口独立的地图数据（坐标、轨迹、移动方向）</summary>
         public MapViewModel MapData { get; } = new();

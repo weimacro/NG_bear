@@ -148,9 +148,6 @@ public partial class App : Application
         // 唯一状态与能力中心：没有状态事件，也没有主 / 副识别器注册
         builder.Services.AddSingleton<GameStateMachine>();
 
-        // 独立实时识别：不属于状态机，后续由需要实时显隐的 HUD 按需注册模板
-        builder.Services.AddSingleton<RealtimeTemplateService>();
-
         // 登录界面识别：独立于状态机与 HUD，50ms 刷新，同时匹配全部登录界面模板。
         // 状态机只决定它能不能运行（非登录状态直接停跑），显隐判定由它自己完成。
         builder.Services.AddSingleton(sp =>
