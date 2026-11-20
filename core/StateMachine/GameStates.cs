@@ -15,8 +15,6 @@ namespace NG_bear.core.StateMachine
     public enum GameCapability
     {
         Coordinates = 0,
-        Direction,
-        OpticalFlow,
     }
 
     /// <summary>

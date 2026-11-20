@@ -1,4 +1,3 @@
-using NG_bear.core.Direction;
 using NG_bear.core.Input;
 using NG_bear.core.Logging;
 using NG_bear.core.Window;
@@ -88,7 +87,7 @@ namespace NG_bear.core.MultiInstance
             if (holdMs > 0) Thread.Sleep(holdMs);
             PostMessage(hwnd, WM_KEYUP, new IntPtr(vk), new IntPtr(keyUpLParam));
 
-            DirectionLog.Detail(_logService, "input_bg_key",
+            StructuredLog.Detail(_logService, "input_bg_key",
                 ("hwnd", hwnd), ("vk", vk), ("scan", scan),
                 ("hold_ms", holdMs), ("fg", foreground));
         }
@@ -115,7 +114,7 @@ namespace NG_bear.core.MultiInstance
                 Thread.Sleep(delay);
             }
 
-            DirectionLog.Detail(_logService, "input_bg_text",
+            StructuredLog.Detail(_logService, "input_bg_text",
                 ("hwnd", hwnd), ("chars", text.Length), ("delay_ms", delay),
                 ("key_events", asKeyEvents), ("fg", _windowManager.IsForeground(hwnd)));
         }
@@ -182,7 +181,7 @@ namespace NG_bear.core.MultiInstance
             Thread.Sleep(40);
             PostMessage(hwnd, WM_LBUTTONUP, IntPtr.Zero, new IntPtr(lParam));
 
-            DirectionLog.Detail(_logService, "input_bg_click",
+            StructuredLog.Detail(_logService, "input_bg_click",
                 ("hwnd", hwnd), ("x", clientX), ("y", clientY),
                 ("fg", _windowManager.IsForeground(hwnd)));
         }
@@ -195,7 +194,7 @@ namespace NG_bear.core.MultiInstance
         {
             if (hwnd != IntPtr.Zero && !_windowManager.IsForeground(hwnd))
             {
-                DirectionLog.Detail(_logService, "input_fg_rejected",
+                StructuredLog.Detail(_logService, "input_fg_rejected",
                     ("hwnd", hwnd), ("kind", kind), ("reason", "not_foreground"));
                 return false;
             }

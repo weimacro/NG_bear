@@ -28,9 +28,7 @@ namespace NG_bear.Tests
                     GameState.Login,
                     longLine: new[] { loginAnchor },
                     shortLine: new[] { loginDetail },
-                    GameCapability.Coordinates,
-                    GameCapability.Direction,
-                    GameCapability.OpticalFlow));
+                    GameCapability.Coordinates));
 
             machine.Start();
 
@@ -63,9 +61,7 @@ namespace NG_bear.Tests
                     GameState.InWorld,
                     longLine: new[] { worldAnchor },
                     shortLine: new[] { worldDetail },
-                    GameCapability.Coordinates,
-                    GameCapability.Direction,
-                    GameCapability.OpticalFlow));
+                    GameCapability.Coordinates));
 
             machine.Start();
 
@@ -101,9 +97,7 @@ namespace NG_bear.Tests
                     GameState.InWorld,
                     longLine: new[] { worldAnchor },
                     shortLine: new[] { worldDetail },
-                    GameCapability.Coordinates,
-                    GameCapability.Direction,
-                    GameCapability.OpticalFlow));
+                    GameCapability.Coordinates));
 
             machine.Start();
             WaitFor(() => matcher.Calls(worldDetail) >= 1);
@@ -138,9 +132,7 @@ namespace NG_bear.Tests
                     GameState.InWorld,
                     longLine: new[] { worldAnchor },
                     shortLine: new[] { worldDetail },
-                    GameCapability.Coordinates,
-                    GameCapability.Direction,
-                    GameCapability.OpticalFlow));
+                    GameCapability.Coordinates));
 
             machine.Start();
             WaitFor(() => machine.CurrentDetail == "world_detail");

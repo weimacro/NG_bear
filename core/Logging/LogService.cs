@@ -108,13 +108,12 @@ namespace NG_bear.core.Logging
         }
 
         // ===== 日志分文件 =====
-        // 状态机 / HUD 的识别日志和方向日志量大且只在开发排查时看；
+        // 状态机 / HUD 的识别日志量大且只在开发排查时看；
         // 主日志只留任务执行（导航 / 账号切换 / 多开这类），日常使用看这个。
         // 文件名：yyyy-MM-dd_{分类}.log
         private static string ResolveCategory(string module) => module switch
         {
             "状态机" or "HUD" or "聊天检测" or "控制台" or "坐标" or "坐标耗时" => "state_hud",
-            "方向" or "光流" => "direction",
             _ => "main",
         };
 

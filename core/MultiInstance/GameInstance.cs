@@ -19,7 +19,6 @@ namespace NG_bear.core.MultiInstance
     ///
     /// 数据隔离边界：
     ///   - MapData：本窗口自己的坐标 / 轨迹 / 移动方向，不与其它窗口共享；
-    ///   - FlowTracker：本窗口自己的相对旋转跟踪器；
     ///   - PreviewImage：仅主控台打开时按低帧率抓取的缩略图，关闭即释放。
     ///
     /// 线程约定：本类属性会驱动 WPF 绑定，创建与 SetPreviewActive / Dispose
@@ -38,17 +37,14 @@ namespace NG_bear.core.MultiInstance
         private CancellationTokenSource? _previewCts;
         private Task? _previewTask;
         private long _lastPreviewErrorMs;
-        private bool _trackingEnabled = true;
 
         public GameInstance(
             IntPtr hwnd,
-            OpticalFlowTracker flowTracker,
             IScreenCapture capture,
             IWindowManager windowManager,
             ILogService logService)
         {
             Hwnd = hwnd;
-            FlowTracker = flowTracker;
             _capture = capture;
             _windowManager = windowManager;
             _logService = logService;
@@ -59,13 +55,10 @@ namespace NG_bear.core.MultiInstance
         /// <summary>本窗口独立的地图数据（坐标、轨迹、移动方向）</summary>
         public MapViewModel MapData { get; } = new();
 
-        /// <summary>本窗口独立的相对旋转跟踪器</summary>
-        public OpticalFlowTracker FlowTracker { get; }
-
         /// <summary>用于主控台卡片标题，避免直接显示十进制句柄</summary>
         public string DisplayName => $"0x{Hwnd.ToInt64():X}";
 
-        /// <summary>是否是当前前台实例。变化会联动光流的启停</summary>
+        /// <summary>是否是当前前台实例</summary>
         [ObservableProperty] private bool isForeground;
 
         /// <summary>后台预览帧（已 Freeze，可跨线程安全绑定）</summary>
@@ -73,26 +66,6 @@ namespace NG_bear.core.MultiInstance
 
         /// <summary>预览循环是否在跑</summary>
         [ObservableProperty] private bool isPreviewActive;
-
-        partial void OnIsForegroundChanged(bool value)
-        {
-            // 前台开始采样，后台立即停止并重置：切窗口前后的画面不能接成一次转动。
-            // 任务开关只决定是否请求采样，实际执行前还会由光流循环查询状态能力。
-            FlowTracker.SetForeground(value && _trackingEnabled);
-        }
-
-        /// <summary>
-        /// 任务采样开关：关闭会立刻停止并重置光流；
-        /// 开启后仍由光流执行循环根据当前状态能力决定是否真正截图计算。
-        /// </summary>
-        public void SetTrackingEnabled(bool enabled)
-        {
-            if (_trackingEnabled == enabled)
-                return;
-
-            _trackingEnabled = enabled;
-            FlowTracker.SetForeground(IsForeground && enabled);
-        }
 
         /// <summary>
         /// 开关后台预览。active=true 时按 fps 抓取本窗口画面；false 时取消循环并释放最后一帧。
@@ -216,7 +189,6 @@ namespace NG_bear.core.MultiInstance
         public void Dispose()
         {
             SetPreviewActive(false);
-            FlowTracker.Dispose();
         }
     }
 }

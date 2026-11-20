@@ -32,29 +32,19 @@ namespace NG_bear.core.MultiInstance
         private readonly IWindowManager _windowManager;
         private readonly IScreenCapture _capture;
         private readonly ILogService _logService;
-        private readonly OverlayLayoutStore _overlayLayoutStore;
-        private readonly GameStateMachine _stateMachine;
 
         private DispatcherTimer? _scanTimer;
         private bool _previewActive;
         private int _previewFps = 5;
 
-        // 光流默认关闭：平时不截图、不跑光流，只有需要方向数据的任务才主动打开。
-        // 当前状态是否允许采样，由光流执行循环在每次计算前查询
-        private bool _trackingEnabled;
-
         public GameInstanceManager(
             IWindowManager windowManager,
             IScreenCapture capture,
-            ILogService logService,
-            OverlayLayoutStore overlayLayoutStore,
-            GameStateMachine stateMachine)
+            ILogService logService)
         {
             _windowManager = windowManager;
             _capture = capture;
             _logService = logService;
-            _overlayLayoutStore = overlayLayoutStore;
-            _stateMachine = stateMachine;
         }
 
         /// <summary>供主控台列表绑定；顺序按发现顺序</summary>
@@ -90,22 +80,6 @@ namespace NG_bear.core.MultiInstance
             _scanTimer.Start();
         }
 
-        /// <summary>
-        /// 光流采样总开关，默认关闭。
-        /// 由需要方向数据的任务成对调用（开始 true / 停止 false）；
-        /// 关闭时所有实例立即停止并重置，重新打开后从新的锚点开始计算。
-        /// </summary>
-        public void SetTrackingEnabled(bool enabled)
-        {
-            if (_trackingEnabled == enabled)
-                return;
-
-            _trackingEnabled = enabled;
-
-            foreach (GameInstance instance in _instances.Values)
-                instance.SetTrackingEnabled(enabled);
-        }
-
         /// <summary>停止扫描、关闭所有预览并释放实例（UI 线程调用）</summary>
         public void Stop()
         {
@@ -139,14 +113,8 @@ namespace NG_bear.core.MultiInstance
             {
                 if (_instances.ContainsKey(hwnd)) continue;
 
-                var flow = new OpticalFlowTracker(
-                    hwnd, _windowManager, _capture, _logService, _overlayLayoutStore, _stateMachine);
-
                 var instance = new GameInstance(
-                    hwnd, flow, _capture, _windowManager, _logService);
-
-                // 新发现的窗口也要继承当前总开关：登录页不采样
-                instance.SetTrackingEnabled(_trackingEnabled);
+                    hwnd, _capture, _windowManager, _logService);
 
                 _instances[hwnd] = instance;
                 AllInstances.Add(instance);
@@ -194,7 +162,7 @@ namespace NG_bear.core.MultiInstance
                 SetActiveInstance(foreground.Hwnd);
         }
 
-        /// <summary>切换前台实例：旧实例降级（自动停光流），新实例升为前台（自动起光流）</summary>
+        /// <summary>切换前台实例：旧实例降级，新实例升为前台</summary>
         public void SetActiveInstance(IntPtr hwnd)
         {
             if (!_instances.TryGetValue(hwnd, out GameInstance? instance)) return;
@@ -203,7 +171,6 @@ namespace NG_bear.core.MultiInstance
             if (ActiveInstance != null)
             {
                 ActiveInstance.IsForeground = false;
-                ActiveInstance.FlowTracker.Reset();
             }
 
             ActiveInstance = instance;

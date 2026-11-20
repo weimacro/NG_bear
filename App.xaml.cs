@@ -9,7 +9,6 @@ using NG_bear.core.Logging;//注册日志服务
 using NG_bear.core.Overlay;//注册悬浮面板布局存储
 using NG_bear.core.StateMachine;//注册游戏状态与能力中心
 using NG_bear.core.Map;//注册坐标识别器
-using NG_bear.core.Direction;//注册方向 HUD 识别与监控
 using NG_bear.core.MultiInstance;//注册多开实例与统一输入服务
 using NG_bear.core.Plugins;//可选插件宿主（主程序自身不注入游戏进程）
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
@@ -141,9 +140,7 @@ public partial class App : Application
             GameState.InWorld,
             longLine: new[] { chatOpen, chatClosed },
             shortLine: new[] { chatOpen, chatClosed, mapOpen, bagOpen, chestOpen, furnaceOpen },
-            GameCapability.Coordinates,
-            GameCapability.Direction,
-            GameCapability.OpticalFlow));
+            GameCapability.Coordinates));
 
         // 唯一状态与能力中心：没有状态事件，也没有主 / 副识别器注册
         builder.Services.AddSingleton<GameStateMachine>();
@@ -208,13 +205,6 @@ public partial class App : Application
                 "NG_bear",
                 "waypoint_paths.json")));
 
-        // 方向 HUD：独立 ROI + 现有 OCR 实例，只做标签观测与结构化日志。
-        // 第二轮不改变地图箭头的数据源，绝对方向由后续的校准/视觉模块负责。
-        builder.Services.AddSingleton<DirectionHudRecognizer>();
-        builder.Services.AddSingleton<DirectionHudMonitor>();
-
-        // 视觉相对转角：不再作为全局单例。每个游戏窗口由 GameInstance 各持一个
-        // OpticalFlowTracker（内部复用 VisualRotationMonitor），只有前台实例在采样。
         // 多开实例总管：枚举窗口、维护实例字典、决定前台实例、联动预览
         builder.Services.AddSingleton<IGameInputService, GameInputService>();
 

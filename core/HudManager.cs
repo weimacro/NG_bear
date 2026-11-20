@@ -1,5 +1,4 @@
 ﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using NG_bear.core.Logging;
-using NG_bear.core.Direction;
 using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
@@ -51,7 +50,6 @@ namespace NG_bear.core
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
         private readonly CoordinateRecognizer _coordRecognizer;
-        private readonly DirectionHudMonitor _directionHudMonitor;
         private readonly GameInstanceManager _instanceManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
@@ -80,7 +78,7 @@ namespace NG_bear.core
         private bool _logHudEnabled = true;
         private bool _mapHudEnabled = true;
 
-        // 主状态调度：只用于判断坐标 / 方向 / 光流等功能能否执行
+        // 主状态调度：只用于判断坐标等能力能否执行
         private readonly GameStateMachine _gameStateMachine;
 
         // 当前 HUD 正在展示的地图数据：跟着前台实例切换（无实例时用 DI 里的占位 ViewModel）
@@ -113,15 +111,6 @@ namespace NG_bear.core
 
         private DispatcherTimer? _trackWatchdog;
 
-        // ===== 光流（相对视角旋转）=====
-        // 默认关闭：平时不截图、不跑 Lucas-Kanade。
-        // 只有需要方向数据的任务在开始时调用 SetOpticalFlowEnabled(true)，
-        // 任务停止 / 结束时再调用 false，把采样和 CPU 一起还回去
-        private bool _opticalFlowEnabled;
-
-        // 进入布局编辑时如果光流正在采样，先临时关掉，退出编辑再恢复
-        private bool _opticalFlowSuspendedForEdit;
-
         // ===== 地图 HUD 的坐标新鲜度 =====
         private const int MapStaleCheckMs = 250;
 
@@ -134,7 +123,6 @@ namespace NG_bear.core
             ILogService logService,
             OverlayLayoutStore overlayLayoutStore,
             CoordinateRecognizer coordRecognizer,
-            DirectionHudMonitor directionHudMonitor,
             GameInstanceManager instanceManager,
             WaypointService waypointService,
             WaypointPathService waypointPathService,
@@ -149,7 +137,6 @@ namespace NG_bear.core
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
             _coordRecognizer = coordRecognizer;
-            _directionHudMonitor = directionHudMonitor;
             _instanceManager = instanceManager;
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
@@ -198,9 +185,6 @@ namespace NG_bear.core
 
             IsLogEditMode = enabled;
 
-            // 编辑期间冻结实时信息与后台任务：坐标 OCR、方向识别、光流采样全部暂停
-            PauseLiveUpdates(enabled);
-
             _hudWindow.LogHud.SetEditMode(enabled);
             _hudWindow.MapHud.SetEditMode(enabled);
 
@@ -219,30 +203,6 @@ namespace NG_bear.core
 
             _logService.Info("HUD", enabled ? "布局编辑：开启（拖动/缩放，右键完成）" : "布局编辑：关闭");
             LogEditModeChanged?.Invoke(enabled);
-        }
-
-        /// <summary>
-        /// 编辑期间冻结实时链路：坐标 OCR、方向识别、光流采样。
-        /// 坐标循环本身会在 IsLogEditMode 时跳过；这里负责方向 HUD 与光流，
-        /// 退出编辑后按进入前的状态恢复，不改变用户的光流开关。
-        /// </summary>
-        private void PauseLiveUpdates(bool paused)
-        {
-            _directionHudMonitor.SetManualPaused(paused);
-
-            if (paused)
-            {
-                _opticalFlowSuspendedForEdit = _opticalFlowEnabled;
-                if (_opticalFlowSuspendedForEdit)
-                    _instanceManager.SetTrackingEnabled(false);
-            }
-            else
-            {
-                if (_opticalFlowSuspendedForEdit)
-                    _instanceManager.SetTrackingEnabled(true);
-
-                _opticalFlowSuspendedForEdit = false;
-            }
         }
 
         /// <summary>是否调整过 HUD 布局（主界面据此显示「重置位置」按钮）</summary>
@@ -316,19 +276,9 @@ namespace NG_bear.core
             _coordCts = coordCts;
             _ = Task.Run(() => CoordLoopAsync(coordCts));
 
-            // 方向 HUD 识别：独立 200ms 循环；每次执行前自行查询 Direction 能力。
-            // 方向分界事件同时写入视觉日志（vis_hud_anchor）：用于验证「像素位移」与
-            // 真实 90° 标签变化是否成比例。只记日志，不做标定、不影响箭头。
-            _directionHudMonitor.LabelTransitionDetected -= OnDirectionLabelTransition;
-            _directionHudMonitor.LabelTransitionDetected += OnDirectionLabelTransition;
-            _directionHudMonitor.Start();
-
-            // 视觉相对转角：每个游戏窗口一个实例，只有前台实例在采样。
-            // 主控台/HUD 只读 ActiveInstance 的数据，不共享任何光流状态。
-            // 光流默认关闭：这里明确关一次，之后只有需要方向数据的任务才会打开
+            // 多开实例：只有前台实例在扫描，主控台/HUD 只读 ActiveInstance 的数据
             _instanceManager.PropertyChanged -= OnInstanceManagerPropertyChanged;
             _instanceManager.PropertyChanged += OnInstanceManagerPropertyChanged;
-            _instanceManager.SetTrackingEnabled(false);
             _instanceManager.Start();
 
             // 主界面增删改标点 / 外部改 JSON 时，HUD 上的标点跟着刷新
@@ -380,35 +330,6 @@ namespace NG_bear.core
                 : $"HUD 地图数据切换为 0x{active.Hwnd.ToInt64():X}");
         }
 
-        /// <summary>
-        /// 方向 HUD 的分界事件（在 HUD 循环线程上触发）：转给「前台实例」的光流模块记录锚点。
-        /// 标签观测本身只属于前台窗口，后台窗口不参与标定。
-        /// </summary>
-        private void OnDirectionLabelTransition(HudTransitionEvent transition)
-            => _instanceManager.ActiveInstance?.FlowTracker.NoteHudTransition(transition);
-
-        /// <summary>光流当前是否处于开启状态（供任务查询）</summary>
-        public bool IsOpticalFlowEnabled => _opticalFlowEnabled;
-
-        /// <summary>
-        /// 光流总开关。默认关闭，由需要方向数据的任务成对调用：
-        /// 任务开始 set true，任务停止 / 结束 set false。
-        /// 开启前查询能力；运行期间状态变为不允许时，由光流循环自行暂停采样。
-        /// </summary>
-        public bool SetOpticalFlowEnabled(bool enabled)
-        {
-            if (enabled && !_gameStateMachine.CanExecute(GameCapability.OpticalFlow))
-            {
-                _logService.Detail("光流", "当前状态禁止光流，忽略开启请求");
-                return false;
-            }
-
-            _opticalFlowEnabled = enabled;
-            _instanceManager.SetTrackingEnabled(enabled);
-            _logService.Info("光流", enabled ? "开启（任务需要方向数据）" : "关闭（任务已停止）");
-            return true;
-        }
-
         public void Stop()
         {
             _gameStateMachine.Stop();
@@ -419,19 +340,11 @@ namespace NG_bear.core
             _chatWindowMonitor.Changed -= OnChatWindowChanged;
             _chatWindowMonitor.Stop();
 
-            // 光流状态复位，不能让上次的任务残留
-            _opticalFlowEnabled = false;
-            _opticalFlowSuspendedForEdit = false;
-
             StopWatchdog();
             _mapStaleTimer?.Stop();
             _mapStaleTimer = null;
 
-            // 方向 HUD 循环先停：它与坐标识别共用同一个 OCR 引擎
-            _directionHudMonitor.LabelTransitionDetected -= OnDirectionLabelTransition;
-            _directionHudMonitor.Stop();
-
-            // 视觉循环也停：它每 100ms 截一次整帧，不停会持续占用 CPU
+            // 多开实例：先退订前台切换，再停止扫描与预览
             _instanceManager.PropertyChanged -= OnInstanceManagerPropertyChanged;
             _instanceManager.Stop();
 
