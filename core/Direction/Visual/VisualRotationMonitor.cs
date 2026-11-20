@@ -1,6 +1,7 @@
 using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.Overlay;
+using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
 using OpenCvSharp;
 using System;
@@ -37,6 +38,7 @@ namespace NG_bear.core.Direction.Visual
         private readonly IScreenCapture _screenCapture;
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
+        private readonly GameStateMachine _stateMachine;
         private readonly VisualMotionEstimator _estimator = new();
         private readonly VisualRotationTracker _tracker = new();
         private readonly VisualPerfWindow _perf = new();
@@ -110,6 +112,7 @@ namespace NG_bear.core.Direction.Visual
             IScreenCapture screenCapture,
             ILogService logService,
             OverlayLayoutStore overlayLayoutStore,
+            GameStateMachine stateMachine,
             IntPtr gameWindow = default,
             string instanceTag = "")
         {
@@ -117,6 +120,7 @@ namespace NG_bear.core.Direction.Visual
             _screenCapture = screenCapture;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
+            _stateMachine = stateMachine;
             _fixedHwnd = gameWindow;
             _instanceTag = instanceTag;
         }
@@ -255,8 +259,9 @@ namespace NG_bear.core.Direction.Visual
             bool available = hwnd != IntPtr.Zero
                              && !_windowManager.IsWindowMinimized(hwnd)
                              && _windowManager.IsForeground(hwnd);
+            bool capabilityAllowed = _stateMachine.CanExecute(GameCapability.OpticalFlow);
 
-            if (!available)
+            if (!available || !capabilityAllowed)
             {
                 if (!_paused)
                 {
@@ -276,7 +281,8 @@ namespace NG_bear.core.Direction.Visual
                     SetRotationSnapshot(DirectionClock.NowMs, ViewRotationTrackingState.Paused,
                         null, 180.0, ViewRotationTrend.Unknown);
 
-                    DirectionLog.Detail(_logService, "vis_pause", ("reason", "not_foreground"));
+                    DirectionLog.Detail(_logService, "vis_pause",
+                        ("reason", capabilityAllowed ? "not_foreground" : "state_denied"));
                 }
                 return;
             }

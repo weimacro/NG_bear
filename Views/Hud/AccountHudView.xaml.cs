@@ -1,4 +1,4 @@
-﻿using NG_bear.core;
+﻿﻿using NG_bear.core;
 using NG_bear.ViewModels;
 using NG_bear.core.Window;
 
@@ -25,8 +25,15 @@ namespace NG_bear.Views.Hud
     /// </summary>
     public partial class AccountHudView : UserControl
     {
-        // ===== 布局尺寸（DIP；系统 96 DPI 下与物理像素 1:1）=====
-        private const double PanelGap = 6;            // 输入框底部 → 面板顶部的间距
+        // ===== 布局比例（相对游戏客户区，换分辨率时视觉一致）=====
+        private const double AnchorOffsetXRatio = 0.018;   // 按钮相对匹配图像右上角向左收的比例
+        private const double AnchorOffsetYRatio = 0.009;  // 按钮相对匹配图像顶部向下偏的比例
+        private const double PanelWidthRatio = 0.15;      // 面板宽度 = 客户区宽度的 16%
+        private const double PanelMinWidth = 180;         // 面板最小宽度，避免小窗口压得过窄
+
+        // ===== 固定尺寸（DIP）=====
+        private const double ButtonSize = 26;         // 按钮固定尺寸
+        private const double PanelGap = 5;            // 面板顶部贴合按钮底部
         private const double PanelPadding = 8;        // 与 HudAccountPanelBorder 的 Padding 一致
         private const double PanelBorderThickness = 1;// 与 HudAccountPanelBorder 的 BorderThickness 一致
         private const double ItemSlotHeight = 46;     // 条目 44 + 上下 margin 各 1
@@ -40,15 +47,14 @@ namespace NG_bear.Views.Hud
         private readonly HudViewModel _viewModel;
         private readonly IWindowManager _windowManager;
 
-        // ===== 锚点：用户名输入框在「游戏客户区坐标系」下的矩形（物理像素）=====
+        // ===== 锚点：匹配图像在「游戏客户区坐标系」下的矩形（物理像素）=====
         private System.Drawing.Rectangle _inputRect = System.Drawing.Rectangle.Empty;
-        private double _inputLeft;      // 输入框左边界在画布里的 DIP 坐标
-        private double _inputTop;       // 输入框上边界在画布里的 DIP 坐标
         private double _buttonCenterX;  // 橙色按钮中心（整块 HUD 淡入淡出的缩放原点）
         private double _buttonCenterY;
+        private double _panelLeft;
+        private double _panelTop;
         private double _panelWidth;
         private double _panelHeight;
-        private double _buttonSize = 26;
 
         // 展开态：面板可见；折叠态：只显示输入框右端的按钮
         private bool _expanded;
@@ -101,7 +107,12 @@ namespace NG_bear.Views.Hud
             Focusable = true;
 
             // 画布尺寸变化（客户区缩放）后，整块 HUD 动画的缩放原点要按新画布重新归一化
-            SizeChanged += (s, e) => UpdateCanvasTransformOrigin();
+            // 客户区尺寸变了要重排：偏移和面板宽度都是按比例算的
+            SizeChanged += (s, e) =>
+            {
+                ApplyLayout();
+                UpdateCanvasTransformOrigin();
+            };
 
             // 面板展开 / 收起用「拉窗帘」：裁剪矩形始终顶部对齐，只改高度。
             // 初始高度为 0 = 完全收起，展开时由 AnimatePanel 从 0 拉到全高
@@ -187,7 +198,8 @@ namespace NG_bear.Views.Hud
         }
 
         /// <summary>
-        /// 按输入框的相对位置摆放按钮 / 面板 / 弹窗。
+        /// 按匹配图像的位置摆放按钮 / 面板 / 弹窗。
+        /// 按钮锚在匹配图像右上角（向左收 12px、向下 8px）；面板固定比例宽度，在按钮正下方居中展开。
         /// 折叠与展开共用同一套内部坐标，按钮在展开 / 收起时不会跳动。
         /// </summary>
         private void ApplyLayout()
@@ -197,41 +209,56 @@ namespace NG_bear.Views.Hud
             // 锚点是物理像素，Canvas 坐标是 DIP：缩放显示器上必须换算
             var dpi = VisualTreeHelper.GetDpi(this);
 
-            _inputLeft = _inputRect.Left / dpi.DpiScaleX;
-            _inputTop = _inputRect.Top / dpi.DpiScaleY;
-            double inputWidth = _inputRect.Width / dpi.DpiScaleX;
-            double inputHeight = _inputRect.Height / dpi.DpiScaleY;
+            double anchorLeft = _inputRect.Left / dpi.DpiScaleX;
+            double anchorTop = _inputRect.Top / dpi.DpiScaleY;
+            double anchorWidth = _inputRect.Width / dpi.DpiScaleX;
+            double anchorHeight = _inputRect.Height / dpi.DpiScaleY;
 
-            // 按钮略小于输入框高度，贴右端但留出输入框自身的右内边距（太贴边会压住圆角边框）
-            _buttonSize = Math.Clamp(Math.Round(inputHeight * 0.68), 18, 30);
-            double rightInset = Math.Max(4, Math.Round(inputHeight * 0.25));
+            // 画布即游戏客户区，所有偏移与面板尺寸都按它的比例算
+            double canvasWidth = OverlayCanvas.ActualWidth;
+            double canvasHeight = OverlayCanvas.ActualHeight > 0
+                ? OverlayCanvas.ActualHeight
+                : anchorTop + anchorHeight;
 
-            double buttonLeft = _inputLeft + inputWidth - rightInset - _buttonSize;
-            double buttonTop = _inputTop + (inputHeight - _buttonSize) / 2;
+            // 按钮锚在匹配图像右上角，按客户区比例向左收、向下偏
+            double buttonLeft = anchorLeft + anchorWidth - canvasWidth * AnchorOffsetXRatio;
+            double buttonTop = anchorTop + canvasHeight * AnchorOffsetYRatio;
 
-            AccountToggleButton.Width = _buttonSize;
-            AccountToggleButton.Height = _buttonSize;
+            AccountToggleButton.Width = ButtonSize;
+            AccountToggleButton.Height = ButtonSize;
             Canvas.SetLeft(AccountToggleButton, buttonLeft);
             Canvas.SetTop(AccountToggleButton, buttonTop);
 
             // 整块 HUD 淡入 / 淡出的缩放原点跟着橙色按钮走：
             // 画布铺满客户区，用画布中心会让按钮在动画里朝屏幕中间飞
-            _buttonCenterX = buttonLeft + _buttonSize / 2;
-            _buttonCenterY = buttonTop + _buttonSize / 2;
+            _buttonCenterX = buttonLeft + ButtonSize / 2;
+            _buttonCenterY = buttonTop + ButtonSize / 2;
             UpdateCanvasTransformOrigin();
 
-            // 面板宽度 = 输入框宽度
-            _panelWidth = inputWidth;
+            // 面板宽度按客户区比例取，过于窄的窗口用最小宽度兜底
+            _panelWidth = canvasWidth > 0
+                ? Math.Max(PanelMinWidth, canvasWidth * PanelWidthRatio)
+                : PanelMinWidth;
             _panelHeight = ComputePanelHeight();
 
-            Canvas.SetLeft(AccountPanel, _inputLeft);
-            Canvas.SetTop(AccountPanel, _inputTop + inputHeight + PanelGap);
+            // 面板在按钮正下方：右边缘与按钮右边缘对齐，面板向左展开，顶部紧贴按钮下沿
+            double buttonRight = buttonLeft + ButtonSize;
+            _panelLeft = canvasWidth > 0
+                ? Math.Clamp(
+                    buttonRight - _panelWidth,
+                    0,
+                    Math.Max(0, canvasWidth - _panelWidth))
+                : buttonRight - _panelWidth;
+            _panelTop = buttonTop + ButtonSize + PanelGap;
+
+            Canvas.SetLeft(AccountPanel, _panelLeft);
+            Canvas.SetTop(AccountPanel, _panelTop);
             AccountPanel.Width = _panelWidth;
             AccountPanel.Height = _panelHeight;
 
             // 编辑弹窗只盖住面板区域；确认遮罩是铺满整个客户区的（XAML 里不参与定位）
             double overlayHeight = Math.Max(_panelHeight, DialogMinHeight);
-            PositionOverlay(EditDialog, inputHeight, overlayHeight);
+            PositionOverlay(EditDialog, overlayHeight);
 
             // 面板尺寸变了：裁剪矩形（拉窗帘的窗口）跟着同步，避免揭开时露出一条空白
             SyncPanelClip();
@@ -253,13 +280,13 @@ namespace NG_bear.Views.Hud
         }
 
         /// <summary>把编辑弹窗摆到面板区域（弹窗只盖住面板，不遮挡整块游戏画面）</summary>
-        private void PositionOverlay(FrameworkElement overlay, double inputHeight, double height)
+        private void PositionOverlay(FrameworkElement overlay, double height)
         {
             overlay.Width = _panelWidth;
             overlay.Height = height;
             overlay.HorizontalAlignment = HorizontalAlignment.Left;
             overlay.VerticalAlignment = VerticalAlignment.Top;
-            overlay.Margin = new Thickness(_inputLeft, _inputTop + inputHeight + PanelGap, 0, 0);
+            overlay.Margin = new Thickness(_panelLeft, _panelTop, 0, 0);
         }
 
         /// <summary>面板高度按账号数量算（最少两行，超过五行滚动）</summary>

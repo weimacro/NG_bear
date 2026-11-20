@@ -1,0 +1,312 @@
+<Window x:Class="NG_bear.Views.Windows.HudConsoleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="HUD 控制台"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        Opacity="0"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- 独立顶层窗口，需要自己合并 HUD 主题 -->
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- 顶部导航按钮：未选中透明，选中用青色底 + 主文字色 -->
+            <Style x:Key="HudConsoleNavButton" TargetType="Button" BasedOn="{StaticResource HudButtonBase}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{StaticResource HudTextSecondaryBrush}" />
+                <Setter Property="Padding" Value="16,5" />
+                <Setter Property="MinWidth" Value="76" />
+                <Setter Property="Margin" Value="0,0,6,0" />
+                <Setter Property="FontSize" Value="{StaticResource HudFontSizeTitle}" />
+                <Style.Triggers>
+                    <Trigger Property="Tag" Value="active">
+                        <Setter Property="Background" Value="{StaticResource HudOverlayItemSelected}" />
+                        <Setter Property="Foreground" Value="{StaticResource HudTextPrimaryBrush}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <!-- 右上角关闭按钮 -->
+            <Style x:Key="HudConsoleCloseButton" TargetType="Button" BasedOn="{StaticResource HudButtonBase}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{StaticResource HudTextSecondaryBrush}" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Width" Value="28" />
+                <Setter Property="Height" Value="28" />
+                <Setter Property="FontSize" Value="{StaticResource HudFontSizeTitle}" />
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{StaticResource HudOverlayButtonBackground}" />
+                        <Setter Property="Foreground" Value="{StaticResource HudTextPrimaryBrush}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <!-- 控制台的开关：左侧文字 + 右侧滑动开关，全部复用 HUD 的颜色变量 -->
+            <Style x:Key="HudConsoleSwitch" TargetType="CheckBox">
+                <Setter Property="Foreground" Value="{StaticResource HudTextPrimaryBrush}" />
+                <Setter Property="FontSize" Value="{StaticResource HudFontSizeBody}" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Margin" Value="0,4" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <Grid Background="Transparent">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <ContentPresenter Grid.Column="0"
+                                                  Margin="0,0,8,0"
+                                                  VerticalAlignment="Center" />
+
+                                <Border x:Name="Track"
+                                        Grid.Column="1"
+                                        Width="34"
+                                        Height="18"
+                                        CornerRadius="9"
+                                        Background="{StaticResource HudOverlayButtonBackground}"
+                                        BorderBrush="{StaticResource HudOverlayButtonBorderBrush}"
+                                        BorderThickness="{StaticResource HudBorderThicknessDefault}">
+                                    <Border x:Name="Thumb"
+                                            Width="12"
+                                            Height="12"
+                                            CornerRadius="6"
+                                            HorizontalAlignment="Left"
+                                            Margin="2,0,0,0"
+                                            Background="{StaticResource HudTextSecondaryBrush}" />
+                                </Border>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Track" Property="Background" Value="{StaticResource HudOverlayItemSelected}" />
+                                    <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource HudOverlayAccentBorderBrush}" />
+                                    <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                                    <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0" />
+                                    <Setter TargetName="Thumb" Property="Background" Value="{StaticResource HudAccentBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Track" Property="Opacity" Value="0.9" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="HudConsoleSectionTitle" TargetType="TextBlock" BasedOn="{StaticResource HudOverlayTitleText}">
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
+
+            <!-- 雷达尺寸档位按钮：选中用青色底，和顶部导航保持一致 -->
+            <Style x:Key="HudConsoleChoiceButton" TargetType="Button" BasedOn="{StaticResource HudOverlayButton}">
+                <Setter Property="MinWidth" Value="44" />
+                <Setter Property="Margin" Value="0,4,6,0" />
+                <Setter Property="Padding" Value="10,4" />
+                <Style.Triggers>
+                    <Trigger Property="Tag" Value="active">
+                        <Setter Property="Background" Value="{StaticResource HudOverlayItemSelected}" />
+                        <Setter Property="BorderBrush" Value="{StaticResource HudOverlayAccentBorderBrush}" />
+                        <Setter Property="Foreground" Value="{StaticResource HudTextPrimaryBrush}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="HudConsoleDivider" TargetType="Border">
+                <Setter Property="Height" Value="1" />
+                <Setter Property="Background" Value="{StaticResource HudOverlayPanelBorderBrush}" />
+                <Setter Property="Margin" Value="0,10,0,10" />
+            </Style>
+
+            <!-- 预留页（脚本 / 设置）的说明文字 -->
+            <Style x:Key="HudConsolePlaceholderTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="{StaticResource HudFontSizeTitle}" />
+                <Setter Property="Foreground" Value="{StaticResource HudTextPrimaryBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+            </Style>
+
+            <Style x:Key="HudConsolePlaceholderText" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="{StaticResource HudFontSizeBody}" />
+                <Setter Property="Foreground" Value="{StaticResource HudTextMutedBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="0,6,0,0" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <!-- 全屏遮罩：铺满游戏客户区并压暗 30%。
+         控制台窗口本身就是一整块可命中区域，点击面板外的暗色背景
+         只会落在本窗口，不会回到游戏。 -->
+    <Grid Background="#4D000000">
+        <!-- 控制台主体：占游戏客户区的 70%，由代码按窗口尺寸计算 -->
+        <Border x:Name="PanelRoot"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Style="{StaticResource HudAccentPanelBorder}"
+                Padding="16,14">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 顶部导航栏：左边功能 / 脚本 / 设置，右上角关闭 -->
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center">
+                        <Button x:Name="NavFeaturesButton"
+                                Content="功能"
+                                Tag="active"
+                                Style="{StaticResource HudConsoleNavButton}"
+                                Click="OnNavFeaturesClick" />
+                        <Button x:Name="NavScriptsButton"
+                                Content="脚本"
+                                Style="{StaticResource HudConsoleNavButton}"
+                                Click="OnNavScriptsClick" />
+                        <Button x:Name="NavSettingsButton"
+                                Content="设置"
+                                Style="{StaticResource HudConsoleNavButton}"
+                                Click="OnNavSettingsClick" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Content="✕"
+                            ToolTip="关闭（Esc / F6）"
+                            Style="{StaticResource HudConsoleCloseButton}"
+                            VerticalAlignment="Center"
+                            Click="OnCloseClick" />
+                </Grid>
+
+                <Border Grid.Row="1" Style="{StaticResource HudConsoleDivider}" Margin="0,10,0,10" />
+
+                <!-- 页面容器 -->
+                <Grid Grid.Row="2">
+                    <!-- ===== 功能页：现有的 HUD 操作 ===== -->
+                    <Grid x:Name="PageFeatures">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.15*" />
+                            <ColumnDefinition Width="0.85*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 左列：HUD 显隐 + 布局 -->
+                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                            <TextBlock Text="HUD 显隐" Style="{StaticResource HudConsoleSectionTitle}" />
+                            <CheckBox x:Name="AccountHudToggle"
+                                      Content="账号 HUD"
+                                      Style="{StaticResource HudConsoleSwitch}"
+                                      Click="OnAccountHudClick" />
+                            <CheckBox x:Name="LogHudToggle"
+                                      Content="日志悬浮层"
+                                      Style="{StaticResource HudConsoleSwitch}"
+                                      Click="OnLogHudClick" />
+                            <CheckBox x:Name="MapHudToggle"
+                                      Content="地图 HUD"
+                                      Style="{StaticResource HudConsoleSwitch}"
+                                      Click="OnMapHudClick" />
+
+                            <Border Style="{StaticResource HudConsoleDivider}" />
+
+                            <TextBlock Text="布局" Style="{StaticResource HudConsoleSectionTitle}" />
+                            <Button x:Name="LayoutEditButton"
+                                    Content="调整布局"
+                                    Style="{StaticResource HudOverlayButton}"
+                                    HorizontalAlignment="Left"
+                                    Padding="14,5"
+                                    Margin="0,4,0,0"
+                                    Click="OnLayoutEditClick" />
+                            <TextBlock x:Name="LayoutHint"
+                                       Text="可调整日志、雷达与日志入口图标的位置 / 大小"
+                                       Style="{StaticResource HudOverlayCaptionText}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,6,0,0" />
+
+                            <TextBlock Text="雷达尺寸"
+                                       Style="{StaticResource HudOverlayTitleText}"
+                                       Margin="0,10,0,0" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="RadarSmallButton"
+                                        Content="小"
+                                        Style="{StaticResource HudConsoleChoiceButton}"
+                                        Click="OnRadarSizeClick" />
+                                <Button x:Name="RadarMediumButton"
+                                        Content="中"
+                                        Style="{StaticResource HudConsoleChoiceButton}"
+                                        Click="OnRadarSizeClick" />
+                                <Button x:Name="RadarLargeButton"
+                                        Content="大"
+                                        Style="{StaticResource HudConsoleChoiceButton}"
+                                        Click="OnRadarSizeClick" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- 右列：任务（占位，后续版本接入） -->
+                        <Border Grid.Column="1"
+                                Background="{StaticResource HudOverlayButtonBackground}"
+                                BorderBrush="{StaticResource HudOverlayButtonBorderBrush}"
+                                BorderThickness="{StaticResource HudBorderThicknessDefault}"
+                                CornerRadius="{StaticResource HudCornerRadiusControl}"
+                                Padding="14,12">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Text="任务" Style="{StaticResource HudConsoleSectionTitle}" />
+
+                                <StackPanel Grid.Row="1"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="暂无任务"
+                                               Style="{StaticResource HudOverlayBodyText}"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Text="任务功能将在后续版本接入"
+                                               Style="{StaticResource HudOverlayCaptionText}"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- ===== 脚本页：为后续自编辑脚本预留 ===== -->
+                    <Grid x:Name="PageScripts" Visibility="Collapsed">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="脚本" Style="{StaticResource HudConsolePlaceholderTitle}" />
+                            <TextBlock Text="预留区域：后续开放自编辑脚本" Style="{StaticResource HudConsolePlaceholderText}" />
+                            <TextBlock Text="可用组件待定" Style="{StaticResource HudConsolePlaceholderText}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- ===== 设置页：设置项尚未确定 ===== -->
+                    <Grid x:Name="PageSettings" Visibility="Collapsed">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="设置" Style="{StaticResource HudConsolePlaceholderTitle}" />
+                            <TextBlock Text="预留区域：设置项尚未确定" Style="{StaticResource HudConsolePlaceholderText}" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

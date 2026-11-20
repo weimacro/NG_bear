@@ -3,174 +3,432 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="NG_bear 助手"
-                 Width="1000" Height="650"
-                 MinWidth="900" MinHeight="600"
+                 Width="1080" Height="720"
+                 MinWidth="960" MinHeight="620"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="Transparent">
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}">
 
     <Grid>
         <Grid.RowDefinitions>
-            <!-- 自定义标题栏必须单独占一行 -->
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <ui:TitleBar Grid.Row="0" Title="NG_bear 助手" />
+        <!-- ===== 自定义标题栏：品牌徽标 + 名称 + 版本号，右侧保留窗口按钮 ===== -->
+        <ui:TitleBar Grid.Row="0" Title="NG_bear 助手">
+            <ui:TitleBar.Header>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="22" Height="22"
+                            CornerRadius="6"
+                            Background="{StaticResource AppAccentGradientBrush}">
+                        <TextBlock Text="NG"
+                                   FontSize="9"
+                                   FontWeight="Bold"
+                                   Foreground="White"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="NG_bear 助手"
+                               Margin="10,0,0,0"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <Border Style="{StaticResource AppChipBorder}"
+                            Margin="8,0,0,0"
+                            Padding="7,1"
+                            Background="{StaticResource AppSelectedBrush}">
+                        <TextBlock x:Name="VersionTextBlock"
+                                   Text="v1.0"
+                                   FontSize="{StaticResource AppFontSizeSmall}"
+                                   Foreground="{StaticResource AppTextSecondaryBrush}"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                </StackPanel>
+            </ui:TitleBar.Header>
+
+            <ui:TitleBar.TrailingContent>
+                <Border Style="{StaticResource AppChipBorder}"
+                        Margin="0,0,12,0"
+                        Padding="10,2"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="F9"
+                                   FontSize="{StaticResource AppFontSizeSmall}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AppAccentBrush}" />
+                        <TextBlock Text="多开主控台"
+                                   Margin="6,0,0,0"
+                                   FontSize="{StaticResource AppFontSizeSmall}"
+                                   Foreground="{StaticResource AppTextMutedBrush}" />
+                    </StackPanel>
+                </Border>
+            </ui:TitleBar.TrailingContent>
+        </ui:TitleBar>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <!-- 侧边栏：宽度自适应 NavigationView 的实际占用，收缩时内容区跟着变宽 -->
+                <!-- 侧边导航：宽度由 NavigationView 决定，收起时自动变成图标栏 -->
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- OpenPaneLength 是展开状态的栏宽（默认 320），收窄到 180 -->
             <ui:NavigationView x:Name="RootNavigation"
                                Grid.Column="0"
                                PaneDisplayMode="Left"
-                               OpenPaneLength="180"
+                               OpenPaneLength="196"
+                               CompactPaneLength="48"
+                               IsPaneOpen="True"
+                               IsPaneToggleVisible="True"
                                IsBackButtonVisible="Collapsed"
-                               Background="{StaticResource AppBackgroundBrush}"
+                               IsTopSeparatorVisible="False"
+                               IsFooterSeparatorVisible="False"
+                               Background="Transparent"
                                Foreground="{StaticResource AppTextPrimaryBrush}">
                 <ui:NavigationView.MenuItems>
-                    <ui:NavigationViewItem Content="仪表盘" Tag="dashboard" Click="OnNavDashboardClick">
+                    <ui:NavigationViewItem x:Name="NavDashboard"
+                                           Content="启动"
+                                           Tag="dashboard"
+                                           IsActive="True"
+                                           Click="OnNavDashboardClick">
                         <ui:NavigationViewItem.Icon>
-                            <ui:SymbolIcon Symbol="Home24" />
+                            <ui:SymbolIcon Symbol="Play24" />
                         </ui:NavigationViewItem.Icon>
                     </ui:NavigationViewItem>
-                    <ui:NavigationViewItem Content="账号管理" Tag="accounts" Click="OnNavAccountsClick">
+
+                    <ui:NavigationViewItem x:Name="NavAccounts"
+                                           Content="账号管理"
+                                           Tag="accounts"
+                                           Click="OnNavAccountsClick">
                         <ui:NavigationViewItem.Icon>
                             <ui:SymbolIcon Symbol="People24" />
                         </ui:NavigationViewItem.Icon>
                     </ui:NavigationViewItem>
-                    <ui:NavigationViewItem Content="地图标点" Tag="waypoints" Click="OnNavWaypointsClick">
+
+                    <ui:NavigationViewItem x:Name="NavWaypoints"
+                                           Content="地图标点"
+                                           Tag="waypoints"
+                                           Click="OnNavWaypointsClick">
                         <ui:NavigationViewItem.Icon>
                             <ui:SymbolIcon Symbol="Map24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
+
+                    <!-- 插件页：仅当用户安装了可选插件（plugins 目录存在）时才显示 -->
+                    <ui:NavigationViewItem x:Name="NavPlugins"
+                                           Content="插件"
+                                           Tag="plugins"
+                                           Visibility="Collapsed"
+                                           Click="OnNavPluginsClick">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="DeveloperBoard24" />
                         </ui:NavigationViewItem.Icon>
                     </ui:NavigationViewItem>
                 </ui:NavigationView.MenuItems>
             </ui:NavigationView>
 
-            <!-- 右侧内容区：实色表面，与左侧导航栏拉开一档色差；
-                 TextElement.Foreground 级联给未显式设色的子文字 -->
-            <Border Grid.Column="1"
-                    Background="{StaticResource AppSurfaceBackgroundBrush}"
-                    TextElement.Foreground="{StaticResource AppTextPrimaryBrush}">
-                <Grid>
-                    <!-- 页面宿主：切到「地图标点」时把 WaypointManagerView 放进来，仪表盘同时隐藏 -->
-                    <ContentControl x:Name="PageHost" Visibility="Collapsed" />
+            <!-- ===== 内容区：页面宿主与首页二选一 ===== -->
+            <Grid Grid.Column="1">
+                <ContentControl x:Name="PageHost" Visibility="Collapsed" />
 
-                    <Grid x:Name="DashboardPage" Margin="30">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
+                <Grid x:Name="DashboardPage">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="{StaticResource AppPagePadding}">
 
-                        <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400">
+                            <!-- ===== 首页横幅：BGI 式的大图 + 左下品牌文字 ===== -->
+                            <Border x:Name="BannerBorder"
+                                    Height="190"
+                                    CornerRadius="10"
+                                    ClipToBounds="True"
+                                    Background="{StaticResource AppBannerFallbackBrush}">
+                                <Grid>
+                                    <!-- 压暗层：保证横幅上的文字在任意图片上都可读 -->
+                                    <Border Background="{StaticResource AppBannerScrimBrush}" />
 
-                            <ui:SymbolIcon Symbol="Play24" FontSize="48" HorizontalAlignment="Center" Margin="0,0,0,20" />
-                            <TextBlock Text="NG_bear 运行控制"
-                                       Style="{StaticResource AppPageTitleText}"
+                                    <StackPanel VerticalAlignment="Bottom"
+                                                Margin="28,0,28,24">
+                                        <TextBlock Text="NG_bear"
+                                                   FontSize="30"
+                                                   FontWeight="Bold"
+                                                   Foreground="White" />
+                                        <TextBlock Text="奶块助手 · 自动登录、地图标点与多开控制"
+                                                   FontSize="13"
+                                                   Foreground="#D9FFFFFF"
+                                                   Margin="0,5,0,0" />
+                                    </StackPanel>
+
+                                    <!-- 右上角快捷键提示 -->
+                                    <Border Style="{StaticResource AppChipBorder}"
+                                            Background="#66000000"
+                                            BorderBrush="#33FFFFFF"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            Margin="16"
+                                            Padding="10,4">
+                                        <TextBlock Text="F9 · 实时多开预览"
+                                                   FontSize="{StaticResource AppFontSizeSmall}"
+                                                   Foreground="#D9FFFFFF" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <!-- ===== 启动卡片：BGI 式「启动！」卡片，右侧常驻启停按钮 ===== -->
+                            <ui:CardExpander Margin="0,14,0,0"
+                                             IsExpanded="True"
+                                             ContentPadding="0"
+                                             Icon="{ui:SymbolIcon Play24}">
+                                <ui:CardExpander.Header>
+                                    <Grid Margin="0,2,0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock Text="NG_bear 助手，启动！"
+                                                       Style="{StaticResource AppSectionTitleText}" />
+                                            <TextBlock Text="启动后自动监听登录界面，并在游戏内挂载日志、地图与方向 HUD。"
+                                                       Style="{StaticResource AppCaptionText}"
+                                                       Margin="0,3,0,0"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+
+                                        <!-- 启停按钮：图标和文字由代码后置同步切换 -->
+                                        <ui:Button x:Name="ToggleRunButton"
+                                                   Grid.Column="1"
+                                                   Height="40"
+                                                   MinWidth="176"
+                                                   Margin="16,0,32,0"
+                                                   Appearance="Primary"
+                                                   CornerRadius="6"
+                                                   Click="OnToggleRunClick">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon x:Name="RunButtonIcon"
+                                                               Symbol="Play24"
+                                                               FontSize="16"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,8,0" />
+                                                <TextBlock x:Name="RunButtonText"
+                                                           Text="启动游戏并挂载辅助"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </ui:Button>
+                                    </Grid>
+                                </ui:CardExpander.Header>
+
+                                <StackPanel>
+                                    <Border Style="{StaticResource AppDividerBorder}" />
+
+                                    <!-- 游戏路径 -->
+                                    <Grid Margin="20,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock Text="游戏启动路径"
+                                                       Style="{StaticResource AppBodyText}"
+                                                       FontWeight="SemiBold" />
+                                            <TextBlock Text="选择 netcraft.exe 的完整路径，仅保存在本机配置目录。"
+                                                       Style="{StaticResource AppCaptionText}"
+                                                       Margin="0,3,0,0" />
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1"
+                                                    Orientation="Horizontal"
+                                                    VerticalAlignment="Center">
+                                            <ui:TextBox x:Name="GamePathTextBox"
+                                                        Width="300"
+                                                        PlaceholderText="请选择游戏路径..."
+                                                        IsReadOnly="True" />
+                                            <ui:Button Content="浏览"
+                                                       Margin="8,0,0,0"
+                                                       Click="OnBrowseClick" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource AppDividerBorder}" />
+
+                                    <!-- 当前状态 -->
+                                    <Grid Margin="20,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock Text="当前状态"
+                                                       Style="{StaticResource AppBodyText}"
+                                                       FontWeight="SemiBold" />
+                                            <TextBlock Text="登录界面监听与 HUD 挂载状态"
+                                                       Style="{StaticResource AppCaptionText}"
+                                                       Margin="0,3,0,0" />
+                                        </StackPanel>
+
+                                        <Border Grid.Column="1"
+                                                Style="{StaticResource AppChipBorder}"
+                                                Padding="12,5"
+                                                VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse x:Name="StatusDot"
+                                                         Width="8" Height="8"
+                                                         Margin="0,0,8,0"
+                                                         VerticalAlignment="Center"
+                                                         Fill="{StaticResource AppTextMutedBrush}" />
+                                                <TextBlock x:Name="StatusTextBlock"
+                                                           Text="未启动"
+                                                           Style="{StaticResource AppStatusValueText}"
+                                                           FontSize="{StaticResource AppFontSizeBody}"
+                                                           Foreground="{StaticResource AppTextMutedBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource AppDividerBorder}" />
+
+                                    <!-- HUD 布局 -->
+                                    <Grid Margin="20,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock Text="HUD 布局"
+                                                       Style="{StaticResource AppBodyText}"
+                                                       FontWeight="SemiBold" />
+                                            <TextBlock Text="在游戏画面上直接拖动、缩放日志与地图面板。"
+                                                       Style="{StaticResource AppCaptionText}"
+                                                       Margin="0,3,0,0" />
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1"
+                                                    Orientation="Horizontal"
+                                                    VerticalAlignment="Center">
+                                            <!-- 只有调整过布局才出现；只重置日志 / 地图面板的位置 -->
+                                            <ui:Button x:Name="ResetHudLayoutButton"
+                                                       Content="重置位置"
+                                                       Appearance="Secondary"
+                                                       Height="34"
+                                                       Margin="0,0,8,0"
+                                                       Visibility="Collapsed"
+                                                       Click="OnResetHudLayoutClick" />
+                                            <ui:Button x:Name="EditLogLayoutButton"
+                                                       Content="调整 HUD 布局"
+                                                       Appearance="Secondary"
+                                                       Height="34"
+                                                       Click="OnEditLogLayoutClick" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </ui:CardExpander>
+
+                            <!-- ===== 多开控制台 ===== -->
+                            <Border Style="{StaticResource AppCardBorder}"
+                                    Margin="0,14,0,0"
+                                    Padding="0">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="18,14,18,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <ui:SymbolIcon Grid.Column="0"
+                                                       Symbol="DeveloperBoard24"
+                                                       FontSize="18"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{StaticResource AppAccentBrush}"
+                                                       Margin="0,0,10,0" />
+
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="多开控制台"
+                                                       Style="{StaticResource AppSectionTitleText}" />
+                                            <TextBlock x:Name="InstanceHeaderText"
+                                                       Text="多开窗口：0 · 按 F9 唤出主控台"
+                                                       Style="{StaticResource AppStatusText}"
+                                                       Margin="0,3,0,0" />
+                                        </StackPanel>
+
+                                        <Border Grid.Column="2"
+                                                Style="{StaticResource AppChipBorder}"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="5 FPS 实时预览"
+                                                       FontSize="{StaticResource AppFontSizeSmall}"
+                                                       Foreground="{StaticResource AppTextMutedBrush}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Grid.Row="1" Style="{StaticResource AppDividerBorder}" />
+
+                                    <Grid Grid.Row="2" MinHeight="150" Margin="16,12,16,16">
+                                        <TextBlock x:Name="EmptyInstanceHint"
+                                                   Text="暂无多开窗口 · 启动游戏后按 F9 唤出实时预览"
+                                                   Style="{StaticResource AppStatusText}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Disabled"
+                                                      MaxHeight="270">
+                                            <ItemsControl x:Name="InstanceList">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Width="240" Height="135"
+                                                                Margin="0,0,10,10"
+                                                                Background="#FF151515"
+                                                                BorderBrush="{StaticResource AppPreviewBorderBrush}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="{StaticResource AppCornerRadiusLarge}"
+                                                                ClipToBounds="True">
+                                                            <Grid>
+                                                                <Image Source="{Binding PreviewImage}"
+                                                                       Stretch="UniformToFill" />
+                                                                <StackPanel VerticalAlignment="Bottom"
+                                                                            Background="{StaticResource AppScrimBrush}">
+                                                                    <TextBlock Text="{Binding DisplayName}"
+                                                                               Foreground="{StaticResource AppTextPrimaryBrush}"
+                                                                               FontSize="{StaticResource AppFontSizeSmall}"
+                                                                               Margin="8,4,8,0" />
+                                                                    <TextBlock Text="{Binding IsForeground, StringFormat='前台: {0}'}"
+                                                                               Foreground="{StaticResource AppTextSecondaryBrush}"
+                                                                               FontSize="{StaticResource AppFontSizeSmall}"
+                                                                               Margin="8,1,8,5" />
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="账号与标点数据均保存在 %AppData%\NG_bear，升级或更换安装目录不会丢失。"
+                                       Style="{StaticResource AppStatusText}"
                                        HorizontalAlignment="Center"
-                                       Margin="0,0,0,20" />
-
-                            <!-- 游戏路径配置 -->
-                            <TextBlock Text="游戏启动路径 (netcraft.exe)"
-                                       Style="{StaticResource AppFieldLabelText}" />
-                            <Grid Margin="0,0,0,20">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ui:TextBox x:Name="GamePathTextBox" Grid.Column="0" PlaceholderText="请选择游戏路径..." IsReadOnly="True" />
-                                <ui:Button Grid.Column="1" Content="浏览" Margin="8,0,0,0" Click="OnBrowseClick" />
-                            </Grid>
-
-                            <!-- 状态显示 -->
-                            <TextBlock Text="当前状态："
-                                       Style="{StaticResource AppBodyText}"
-                                       HorizontalAlignment="Center" />
-                            <TextBlock x:Name="StatusTextBlock"
-                                       Text="未启动"
-                                       Style="{StaticResource AppStatusValueText}"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,0,0,30" />
-
-                            <!-- 启动按钮：WPF-UI 控件保留 Appearance 机制，不套用普通 Button 样式 -->
-                            <ui:Button x:Name="ToggleRunButton"
-                                       Content="启动游戏并挂载辅助"
-                                       Width="220" Height="50"
-                                       FontSize="{StaticResource AppFontSizeSectionTitle}"
-                                       FontWeight="Bold"
-                                       Click="OnToggleRunClick"
-                                       Appearance="Primary" />
-
-                            <!-- HUD 布局编辑：开启后可直接在游戏画面上拖动 / 缩放日志和地图面板 -->
-                            <ui:Button x:Name="EditLogLayoutButton"
-                                       Content="调整 HUD 布局"
-                                       Width="220" Height="34"
-                                       Margin="0,14,0,0"
-                                       Click="OnEditLogLayoutClick"
-                                       Appearance="Secondary" />
+                                       Margin="0,16,0,2" />
                         </StackPanel>
-
-                        <!-- 多开监控矩阵：F9 显示 / 隐藏主控台；只有显示时才按 5fps 抓取预览 -->
-                        <Border Grid.Row="1"
-                                Style="{StaticResource AppCardBorder}"
-                                Margin="0,18,0,0">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-
-                                <TextBlock Grid.Row="0"
-                                           x:Name="InstanceHeaderText"
-                                           Text="多开窗口：0（F9 显示 / 隐藏主控台）"
-                                           Style="{StaticResource AppStatusText}"
-                                           Margin="0,0,0,8" />
-
-                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl x:Name="InstanceList">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Width="240" Height="135"
-                                                        Margin="0,0,10,10"
-                                                        BorderBrush="{StaticResource AppPreviewBorderBrush}"
-                                                        BorderThickness="2"
-                                                        CornerRadius="{StaticResource AppCornerRadiusLarge}"
-                                                        ClipToBounds="True">
-                                                    <Grid>
-                                                        <Image Source="{Binding PreviewImage}" Stretch="UniformToFill" />
-                                                        <StackPanel VerticalAlignment="Bottom"
-                                                                    Background="{StaticResource AppScrimBrush}">
-                                                            <TextBlock Text="{Binding DisplayName}"
-                                                                       Foreground="{StaticResource AppTextPrimaryBrush}"
-                                                                       FontSize="{StaticResource AppFontSizeSmall}"
-                                                                       Margin="6,2" />
-                                                            <TextBlock Text="{Binding IsForeground, StringFormat='前台: {0}'}"
-                                                                       Foreground="{StaticResource AppTextSecondaryBrush}"
-                                                                       FontSize="{StaticResource AppFontSizeSmall}"
-                                                                       Margin="6,0,6,3" />
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Grid>
-                        </Border>
-                    </Grid>
+                    </ScrollViewer>
                 </Grid>
-            </Border>
+            </Grid>
         </Grid>
     </Grid>
 </ui:FluentWindow>

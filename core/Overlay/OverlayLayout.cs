@@ -25,8 +25,10 @@ namespace NG_bear.core.Overlay
         {
             double left = Math.Clamp(Left, 0, 0.95);
             double top = Math.Clamp(Top, 0, 0.95);
-            double width = Math.Clamp(Width, 0.05, 1 - left);
-            double height = Math.Clamp(Height, 0.03, 1 - top);
+            // 下限放到 0.01：日志入口图标这类小控件需要远小于普通面板的尺寸。
+            // 旧配置里的值都大于这个下限，读取时不会被改写。
+            double width = Math.Clamp(Width, 0.01, 1 - left);
+            double height = Math.Clamp(Height, 0.01, 1 - top);
             return new OverlayLayout(left, top, width, height);
         }
     }

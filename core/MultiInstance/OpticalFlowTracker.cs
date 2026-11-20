@@ -3,6 +3,7 @@ using NG_bear.core.Direction;
 using NG_bear.core.Direction.Visual;
 using NG_bear.core.Logging;
 using NG_bear.core.Overlay;
+using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
 using System;
 
@@ -26,12 +27,13 @@ namespace NG_bear.core.MultiInstance
             IWindowManager windowManager,
             IScreenCapture screenCapture,
             ILogService logService,
-            OverlayLayoutStore overlayLayoutStore)
+            OverlayLayoutStore overlayLayoutStore,
+            GameStateMachine stateMachine)
         {
             Hwnd = hwnd;
             _monitor = new VisualRotationMonitor(
                 windowManager, screenCapture, logService, overlayLayoutStore,
-                hwnd, $"hwnd:{hwnd}");
+                stateMachine, hwnd, $"hwnd:{hwnd}");
         }
 
         public IntPtr Hwnd { get; }

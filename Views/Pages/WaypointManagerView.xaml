@@ -9,11 +9,20 @@
     <Grid Margin="{StaticResource AppPagePadding}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- 页头：与首页保持同一套标题层级 -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="地图标点" Style="{StaticResource AppPageTitleText}" />
+            <TextBlock Text="按世界整理传送点与资源点，HUD 会随游戏视角实时对齐。"
+                       Style="{StaticResource AppCaptionText}"
+                       Margin="0,6,0,0" />
+        </StackPanel>
+
         <!-- 顶部工具栏：世界筛选 + 新增标点 / 文件夹 -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="{StaticResource AppToolbarMargin}">
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="{StaticResource AppToolbarMargin}">
             <ComboBox x:Name="WorldNameCombo"
                       Width="120" Margin="0,0,10,0"
                       SelectionChanged="OnWorldChanged" />
@@ -38,7 +47,7 @@
         </StackPanel>
 
         <!-- 主体：左列表，右静态地图 -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="280" />
                 <!-- 固定 10px 列间距，比给左侧套 Margin 更直观，两侧高度也自然对齐 -->

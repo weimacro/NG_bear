@@ -1,6 +1,7 @@
-﻿<Window x:Class="NG_bear.Views.Windows.UnifiedHudWindow"
+﻿﻿<Window x:Class="NG_bear.Views.Windows.UnifiedHudWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="clr-namespace:NG_bear.Views.Controls"
         Title="HUD"
         Width="1280" Height="720"
         WindowStyle="None"
@@ -13,14 +14,38 @@
         WindowStartupLocation="Manual"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
-    <!-- 唯一的全屏透明 HUD 窗口。
-         账号 HUD、日志悬浮层都是根 Canvas 上的 UserControl 子元素，
-         由 HudManager 在代码里 Add 进来（后添加的在上层）。
+    <!-- 唯一的全屏透明 HUD 窗口，也是账号 HUD / 日志悬浮层 / 地图 HUD 的容器。
+         这三个 HUD 都是根 Canvas 上的 UserControl 子元素，由 UnifiedHudWindow 在代码里 Add 进来
+         （后添加的在上层）。主 HUD 一隐藏（Opacity = 0），下面挂着的所有 HUD 一起消失。
 
          窗口尺寸 = 游戏客户区、窗口位置 = 客户区左上角，
          全部由 HudManager 用 Win32（ResizeWindow + MoveWindow）驱动；
          WPF 的 Left/Top 不参与跟随，拖动游戏窗口时内部控件一个都不用重排。
 
-         Canvas 不设背景：没有绘制内容的区域 alpha=0，鼠标直接穿透到游戏。 -->
-    <Canvas x:Name="HudCanvas" Background="{x:Null}" ClipToBounds="True"/>
+         鼠标穿透由 WindowManager.SetClickThrough（WS_EX_TRANSPARENT）整窗开关：
+         列表模式下整窗穿透，只有布局编辑 / 账号编辑弹窗时才临时关掉。
+         标点 HUD 是独立窗口（它需要可点击，不能被主窗口的穿透带走）。 -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Canvas x:Name="HudCanvas" Background="{x:Null}" ClipToBounds="True">
+        <!-- 布局编辑提示：只在编辑模式显示，始终压在各个 HUD 控件上层。
+             即使所有 HUD 开关都关掉，右键这块提示也能退出编辑模式。 -->
+        <Border x:Name="EditModeHint"
+                Panel.ZIndex="600"
+                Canvas.Top="12"
+                Visibility="Collapsed"
+                Style="{StaticResource HudAccentPanelBorder}"
+                Padding="14,8"
+                MouseRightButtonDown="OnEditHintRightClick">
+            <TextBlock Text="当前处于编辑模式，右键相关控件可退出编辑模式"
+                       FontSize="{StaticResource HudFontSizeBody}"
+                       Foreground="{StaticResource HudAccentBrush}" />
+        </Border>
+    </Canvas>
 </Window>

@@ -143,15 +143,6 @@ namespace NG_bear.Views.Controls
         /// <summary>拖动 / 缩放结束：把最终比例抛给调用方保存</summary>
         public event Action<OverlayLayout>? LayoutCommitted;
 
-        /// <summary>进入编辑模式瞬间的布局快照，用于「取消本次调整」</summary>
-        public OverlayLayout EditStartLayout { get; private set; } = OverlayLayout.Default;
-
-        /// <summary>恢复本次编辑开始时的布局（不会自动写回 OverlayLayoutStore，由调用方保存）</summary>
-        public void RevertToEditStart()
-        {
-            SetLayout(EditStartLayout);
-        }
-
         private Thumb? _moveThumb;
         private Thumb? _resizeThumb;
         private FrameworkElement? _canvas;
@@ -237,13 +228,6 @@ namespace NG_bear.Views.Controls
             if (d is not OverlayPanel panel) return;
 
             bool edit = (bool)e.NewValue;
-            if (edit)
-            {
-                // 进入编辑前先记一份布局，取消调整时恢复到这里
-                panel.EditStartLayout = new OverlayLayout(
-                    panel.LeftRatio, panel.TopRatio, panel.WidthRatio, panel.HeightRatio);
-            }
-
             panel.UpdateHitTest();
             Panel.SetZIndex(panel, edit ? 100 : 0);
             panel.UpdateTemplateParts();

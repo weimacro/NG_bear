@@ -1,4 +1,4 @@
-﻿using System;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
@@ -107,8 +107,19 @@ namespace NG_bear.core.Logging
             LogAdded?.Invoke();
         }
 
+        // ===== 日志分文件 =====
+        // 状态机 / HUD 的识别日志和方向日志量大且只在开发排查时看；
+        // 主日志只留任务执行（导航 / 账号切换 / 多开这类），日常使用看这个。
+        // 文件名：yyyy-MM-dd_{分类}.log
+        private static string ResolveCategory(string module) => module switch
+        {
+            "状态机" or "HUD" or "聊天检测" or "控制台" or "坐标" or "坐标耗时" => "state_hud",
+            "方向" or "光流" => "direction",
+            _ => "main",
+        };
+
         /// <summary>
-        /// 追加写入当天的本地日志文件（按天分文件，方便按日期清理）
+        /// 追加写入当天的分类日志文件（按天 × 分类分文件，方便按日期清理）
         /// </summary>
         private void WriteToFile(LogEntry entry)
         {
@@ -130,7 +141,8 @@ namespace NG_bear.core.Logging
                         CleanupOldLogs();
                     }
 
-                    var path = Path.Combine(_logDirectory, $"{entry.Timestamp:yyyy-MM-dd}.log");
+                    var path = Path.Combine(_logDirectory,
+                        $"{entry.Timestamp:yyyy-MM-dd}_{ResolveCategory(entry.Module)}.log");
                     File.AppendAllText(path,
                         $"[{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff}] [{entry.Module}] {entry.Message}{Environment.NewLine}");
                 }
@@ -182,9 +194,11 @@ namespace NG_bear.core.Logging
                 foreach (var file in Directory.GetFiles(_logDirectory, "*.log"))
                 {
                     var name = Path.GetFileNameWithoutExtension(file);
-                    if (!DateTime.TryParseExact(name, "yyyy-MM-dd",
-                            System.Globalization.CultureInfo.InvariantCulture,
-                            System.Globalization.DateTimeStyles.None, out var date))
+                    // 新格式 yyyy-MM-dd_分类；兼容旧格式 yyyy-MM-dd（前 10 位就是日期）
+                    if (name.Length < 10
+                        || !DateTime.TryParseExact(name.Substring(0, 10), "yyyy-MM-dd",
+                                System.Globalization.CultureInfo.InvariantCulture,
+                                System.Globalization.DateTimeStyles.None, out var date))
                         continue;   // 不是按日期命名的文件不动
 
                     if (date < keepFrom)

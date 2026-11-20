@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NG_bear.core.Map;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
@@ -26,15 +26,17 @@ namespace NG_bear.Views.Windows
     ///
     /// 它不再挂在地图 HUD 的 Canvas 上，而是一个真正的顶层透明窗口：
     ///   - 位置锁定在地图面板正下方，随地图面板移动 / 缩放、游戏窗口移动；
-    ///   - 按 V 唤出并固定，固定时把鼠标焦点移到 HUD 上（激活窗口 + 必要时移动光标）；
+    ///   - 按 Alt+V 唤出并固定，固定时把鼠标焦点移到 HUD 上（激活窗口 + 必要时移动光标）；
     ///   - 进入非主世界时仍会弹出附近标点预览（10 秒后自动收起）；
     ///   - 列表是独立窗口里的普通 ListBox，可以直接点击选中；
     ///   - 数据直接来自 WaypointService（读取 waypoints.json，文件变化自动刷新）。
     /// </summary>
     public partial class WaypointHudWindow : Window
     {
-        // V 键：轮询式全局热键（游戏窗口拥有前台焦点，收不到普通按键事件）
+        // Alt+V 组合键：轮询式全局热键（游戏窗口拥有前台焦点，收不到普通按键事件）。
+        // 用组合键而不是单字母：单字母和输入法 / 游戏按键完全无法可靠区分
         private const int Vk_V = 0x56;
+        private const int Vk_Menu = 0x12;   // Alt
         private const int HotkeyPollMs = 100;
 
         private const uint SwpNoSize = 0x0001;
@@ -133,7 +135,7 @@ namespace NG_bear.Views.Windows
             _pathService = pathService;
             _waypointService.Changed += OnWaypointDataChanged;
 
-            // 热键轮询不依赖窗口是否可见：窗口创建后就开始监听 V
+            // 热键轮询不依赖窗口是否可见：窗口创建后就开始监听 Alt+V
             StartHotkeyWatcher();
         }
 
@@ -143,6 +145,11 @@ namespace NG_bear.Views.Windows
         /// </summary>
         public void InitializeHidden()
         {
+            // 面板里没有任何输入框，不需要输入法。
+            // 面板被激活后如果还挂着中文输入法，按键可能被 IME 先拦下去，
+            // 关掉它，Alt+V 收起面板时不会被输入法干扰
+            InputMethod.SetIsInputMethodEnabled(this, false);
+
             if (!IsVisible) Show();
 
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -207,6 +214,25 @@ namespace NG_bear.Views.Windows
                 SwpNoSize | SwpNoZOrder | SwpNoActivate);
         }
 
+        /// <summary>标点面板当前是否处于固定显示状态（切窗口时用来存快照）</summary>
+        public bool IsOpen => _visible && _pinned;
+
+        /// <summary>
+        /// 从其他窗口返回游戏时，按切换前的快照重新固定显示。
+        /// 前提是地图面板已经恢复可见，否则没有可贴靠的位置。
+        /// </summary>
+        public void RestoreOpen()
+        {
+            if (!CanShow()) return;
+
+            HideImmediate();
+            _pinned = true;
+            _base = GetWorldWaypoints();
+            BuildRows();
+            // 恢复时不抢前台、不移动光标：用户刚切回游戏，焦点必须留在游戏上
+            OpenWindow(activate: false);
+        }
+
         /// <summary>立即收起（游戏不在前台 / 地图隐藏 / 切换实例时用）</summary>
         public void HideImmediate()
         {
@@ -237,7 +263,10 @@ namespace NG_bear.Views.Windows
         {
             if (_vKeyTimer != null) return;
 
-            _vKeyTimer = new DispatcherTimer(DispatcherPriority.Background)
+            // Normal 而不是 Background：面板自己成为前台后，输入法 / 动画 / 重绘
+            // 会持续占用消息队列，Background 优先级的轮询会被一直往后排，
+            // 按 Alt+V 就出现「要等一会儿才响应」甚至完全不动的情况
+            _vKeyTimer = new DispatcherTimer(DispatcherPriority.Normal)
             {
                 Interval = TimeSpan.FromMilliseconds(HotkeyPollMs)
             };
@@ -256,13 +285,17 @@ namespace NG_bear.Views.Windows
         private void PollVKey()
         {
             bool down = (GetAsyncKeyState(Vk_V) & 0x8000) != 0;
-            bool pressed = down && !_vKeyDown;
+            bool altDown = (GetAsyncKeyState(Vk_Menu) & 0x8000) != 0;
+
+            // 必须是「Alt 按着 + V 刚按下」：单按 V 只是游戏里的普通按键或输入法输入，
+            // 完全不参与热键判定，这样就不用去猜当前是不是在打字
+            bool pressed = down && altDown && !_vKeyDown;
             _vKeyDown = down;
 
             if (!pressed) return;
             if (CanHandleHotkey?.Invoke() == false) return;
 
-            // 在程序内的输入框里打 v（比如写标点名）不应该触发
+            // 本程序自己的输入框里打字时，Alt+V 也不应该误触
             if (IsTextInputFocused()) return;
 
             TogglePinned();
@@ -270,15 +303,15 @@ namespace NG_bear.Views.Windows
 
         private static bool IsTextInputFocused()
         {
-            if (Application.Current == null) return false;
+            // Keyboard.FocusedElement 是「应用级」焦点：窗口切走以后它仍然停在
+            // 主界面 / 账号弹窗里的输入框上。如果只判断「有某个 WPF 窗口处于激活」，
+            // 标点面板一打开就会误当成正在打字，V 连按被直接丢掉
+            // （用户得先用鼠标点一下面板，焦点换到列表上，V 才恢复）。
+            // 所以这里必须确认：焦点元素自己所在的窗口，就是当前激活的那个窗口
+            if (Keyboard.FocusedElement is not TextBoxBase focused) return false;
 
-            foreach (Window window in Application.Current.Windows)
-            {
-                if (window.IsActive && Keyboard.FocusedElement is TextBoxBase)
-                    return true;
-            }
-
-            return false;
+            Window? owner = Window.GetWindow(focused);
+            return owner != null && owner.IsActive;
         }
 
         /// <summary>V：没显示 → 固定并显示当前世界全部；已固定 → 收起（录制/追踪运行中不收起）</summary>
@@ -295,8 +328,14 @@ namespace NG_bear.Views.Windows
                 return;
             }
 
-            // 功能正在跑的时候 V 不收起窗口，先停止录制 / 追踪再按 V
-            if (_recordingWaypointId != null || _trackingWaypointId != null) return;
+            // 录制 / 追踪在跑的时候 Alt+V 不收起窗口，但要和首次唤出保持同一种交互：
+            // 把前台和鼠标重新交给 HUD。否则从游戏里按热键只会「没反应」，
+            // 还得先按游戏自己的 F1 释放指针才能操作面板
+            if (_recordingWaypointId != null || _trackingWaypointId != null)
+            {
+                ActivateForInteraction();
+                return;
+            }
 
             HideAnimated();
         }
@@ -427,16 +466,13 @@ namespace NG_bear.Views.Windows
                 _hasRecordPoint = false;
             }
 
-            // 进入新世界后的「最近标点」预览由地图 HUD 负责，
-            // 本窗口只在按 V 固定后跟着世界刷新列表
+            // 进入新世界后的标点列表由本窗口在固定后自行刷新，
+            // 雷达 HUD 不再弹出「最近标点」预览
             if (_pinned && _visible)
             {
                 _base = GetWorldWaypoints();
                 BuildRows();
                 UpdatePlacement();
-
-                // 本窗口就贴在预览的位置上，地图 HUD 刚弹出的预览会让位
-                _mapHud?.HideWaypointPreview();
             }
         }
 
@@ -574,13 +610,10 @@ namespace NG_bear.Views.Windows
 
         // ===== 窗口显隐 / 定位 =====
 
-        private void OpenWindow()
+        private void OpenWindow(bool activate = true)
         {
             _animVersion++;
             _visible = true;
-
-            // 地图 HUD 下方的「最近标点」预览和本窗口位置重合，先收掉
-            _mapHud?.HideWaypointPreview();
 
             UpdateTitle();
             UpdatePlacement();
@@ -591,12 +624,12 @@ namespace NG_bear.Views.Windows
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd != IntPtr.Zero)
             {
-                // V 唤出的是可交互状态：关掉穿透、允许激活，列表和按钮才能直接点
+                // Alt+V 唤出的是可交互状态：关掉穿透、允许激活，列表和按钮才能直接点
                 _windowManager.SetClickThrough(hwnd, false);
                 _windowManager.SetNoActivate(hwnd, false);
             }
 
-            ActivateForInteraction();
+            if (activate) ActivateForInteraction();
 
             BeginAnimation(OpacityProperty,
                 new DoubleAnimation(Opacity, 1, TimeSpan.FromMilliseconds(160)));
@@ -633,7 +666,7 @@ namespace NG_bear.Views.Windows
         private void UpdateTitle()
         {
             string world = _viewModel?.WorldName ?? "";
-            string suffix = _pinned ? "（V 收起）" : "（V 固定）";
+            string suffix = _pinned ? "（Alt+V 收起）" : "（Alt+V 固定）";
             WaypointHudTitle.Text = string.IsNullOrEmpty(world)
                 ? $"标点{suffix}"
                 : $"{world} · 标点{suffix}";

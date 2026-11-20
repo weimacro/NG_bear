@@ -20,6 +20,12 @@ namespace NG_bear.Views.Hud
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _layoutStore;
 
+        // 布局编辑时暂停日志自动滚动，让画面保持静止，方便对准位置
+        private bool _autoScroll = true;
+
+        /// <summary>默认布局（重置位置时回到这里）</summary>
+        public static OverlayLayout DefaultLayout => OverlayLayout.Default;
+
         /// <summary>用户在编辑模式里右键，请求退出编辑（由 HudManager 收口处理）</summary>
         public event Action? EditModeExitRequested;
 
@@ -59,10 +65,26 @@ namespace NG_bear.Views.Hud
         {
             LogPanel.IsEditEnabled = enabled;
             EditHint.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+
+            // 编辑时冻结自动滚动，避免拖动时内容一直往下跑
+            _autoScroll = !enabled;
+        }
+
+        /// <summary>是否调整过布局（决定主界面「重置位置」按钮是否出现）</summary>
+        public bool HasCustomLayout
+            => _layoutStore.Get(LayoutKey, DefaultLayout) != DefaultLayout;
+
+        /// <summary>恢复默认位置并写回布局文件（不带走其它设置）</summary>
+        public void ResetLayout()
+        {
+            LogPanel.SetLayout(DefaultLayout);
+            _layoutStore.Save(LayoutKey, DefaultLayout);
         }
 
         private void OnLogAdded()
         {
+            if (!_autoScroll) return;
+
             // LogService 保证在 UI 线程回调，这里可以直接操作控件
             LogScrollViewer.ScrollToEnd();
         }
@@ -76,7 +98,7 @@ namespace NG_bear.Views.Hud
             ShowEditMenu();
         }
 
-        /// <summary>编辑模式右键菜单：完成保存 / 取消恢复进入编辑前的布局</summary>
+        /// <summary>编辑模式右键菜单：退出编辑</summary>
         private void ShowEditMenu()
         {
             var menu = new ContextMenu
@@ -92,22 +114,7 @@ namespace NG_bear.Views.Hud
                 EditModeExitRequested?.Invoke();
             };
 
-            var cancel = new MenuItem { Header = "取消本次调整" };
-            cancel.Click += (_, _) =>
-            {
-                menu.IsOpen = false;
-
-                // 恢复进入编辑时的快照，并同步写回布局文件，
-                // 否则下一次启动仍会读到拖动过程中已经保存的新布局
-                var snapshot = LogPanel.EditStartLayout;
-                LogPanel.RevertToEditStart();
-                _layoutStore.Save(LayoutKey, snapshot);
-
-                EditModeExitRequested?.Invoke();
-            };
-
             menu.Items.Add(complete);
-            menu.Items.Add(cancel);
             menu.IsOpen = true;
         }
     }

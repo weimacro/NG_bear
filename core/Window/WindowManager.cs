@@ -96,7 +96,7 @@ namespace NG_bear.core.Window
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x00000080;   // 从 Alt+Tab 隐藏
         private const int WS_EX_NOACTIVATE = 0x08000000;   // 永不激活（点了也不抢焦点）
-        private const int WS_EX_TRANSPARENT = 0x00000020;  // 鼠标穿透（点击落到下面的窗口上）
+        private const int WS_EX_TRANSPARENT = 0x00000020;  // 整窗鼠标穿透（点击落到下面的窗口）
 
         // WinEventHook 参数
         private const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;  // 窗口位置/大小变化
@@ -346,6 +346,22 @@ namespace NG_bear.core.Window
             SetWindowLongW(hwnd, GWL_EXSTYLE, exStyle);
         }
 
+        public void SetClickThrough(IntPtr hwnd, bool enabled)
+        {
+            if (hwnd == IntPtr.Zero) return;
+
+            // WS_EX_TRANSPARENT 是整窗生效的：鼠标命中测试直接跳过这个窗口，
+            // 点击落到下面的游戏窗口。这是唯一能跨进程生效的穿透方式
+            // （WM_NCHITTEST 返回 HTTRANSPARENT 只对同线程窗口有效）。
+            // WS_EX_LAYERED 不动：AllowsTransparency 自带的分层样式清掉会变成黑块。
+            int exStyle = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            if (enabled)
+                exStyle |= WS_EX_TRANSPARENT;
+            else
+                exStyle &= ~WS_EX_TRANSPARENT;
+            SetWindowLongW(hwnd, GWL_EXSTYLE, exStyle);
+        }
+
         public void ResizeWindow(IntPtr hwnd, int width, int height)
         {
             // 只改尺寸，不动位置、不改 Z 序、不激活（避免抢走游戏焦点）
@@ -466,20 +482,6 @@ namespace NG_bear.core.Window
         public bool IsWindowMinimized(IntPtr hwnd)
         {
             return hwnd != IntPtr.Zero && IsIconic(hwnd);
-        }
-
-        public void SetClickThrough(IntPtr hwnd, bool enabled)
-        {
-            if (hwnd == IntPtr.Zero) return;
-
-            // 加了 WS_EX_TRANSPARENT 后，命中测试会跳过这个窗口，
-            // 鼠标消息直接交给它下面的窗口（游戏还能正常点）
-            int exStyle = GetWindowLongW(hwnd, GWL_EXSTYLE);
-            if (enabled)
-                exStyle |= WS_EX_TRANSPARENT;
-            else
-                exStyle &= ~WS_EX_TRANSPARENT;
-            SetWindowLongW(hwnd, GWL_EXSTYLE, exStyle);
         }
     }
 }

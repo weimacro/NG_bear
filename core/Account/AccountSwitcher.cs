@@ -1,6 +1,6 @@
 ﻿using NG_bear.core.Capture;
-using NG_bear.core.Input;
 using NG_bear.core.Logging;
+using NG_bear.core.MultiInstance;
 using NG_bear.core.Recognition;
 using NG_bear.core.Window;
 using OpenCvSharp;
@@ -15,12 +15,11 @@ namespace NG_bear.core.Account
     {
         // 清空输入框：游戏是自绘输入框，不认 Ctrl+A，双击也不保证全选，
         // 但点击位置落在文字右侧时光标在末尾，退格能一路删干净。
-        // 账号最长 12 位，20 次足够；一次批量发送，几乎不花时间。
+        // 账号最长 12 位，20 次足够；逐次 PostMessage，总耗时约 0.4 秒。
         private const uint VK_BACK = 0x08;
         private const int ClearBackspaces = 20;
 
         private const int SwitchTimeoutMs = 15000;   // 整个切换的总时限
-        private const int ForegroundWaitMs = 1500;   // 等游戏窗口拿到前台
         private const int VerifyTimeoutMs = 2500;    // 单次输入后的校验时限
         private const int VerifyPollMs = 100;        // 校验轮询间隔
         private const int RowHeight = 60;            // 校验时截取的输入框行高
@@ -38,7 +37,7 @@ namespace NG_bear.core.Account
         private readonly IScreenCapture _capture;
         private readonly ITemplateMatcher _matcher;
         private readonly IOcrEngine _ocrEngine;
-        private readonly IInputSimulator _inputSimulator;
+        private readonly IGameInputService _gameInput;
         private readonly ILogService _logService;
 
         private readonly Mat _usernameTemplate;
@@ -58,7 +57,7 @@ namespace NG_bear.core.Account
             IScreenCapture capture,
             ITemplateMatcher matcher,
             IOcrEngine ocrEngine,
-            IInputSimulator inputSimulator,
+            IGameInputService gameInput,
             ILogService logService,
             string usernameTemplatePath,
             string passwordTemplatePath)
@@ -67,7 +66,7 @@ namespace NG_bear.core.Account
             _capture = capture;
             _matcher = matcher;
             _ocrEngine = ocrEngine;
-            _inputSimulator = inputSimulator;
+            _gameInput = gameInput;
             _logService = logService;
 
             // 模板图只在构造时加载一次，之后每次切换都复用这两个 Mat。
@@ -100,18 +99,21 @@ namespace NG_bear.core.Account
 
             try
             {
-                // 1. 找游戏窗口并切到前台：奶块只接受真实前台窗口的输入，
-                //    实测 PostMessage / SendMessage 含伪激活都不会生效
+                // 1. 只找窗口，不激活：切号改走消息级输入，不抢焦点、不移动真实鼠标。
+                //    最小化时 PrintWindow 拿不到画面，直接拒绝并提示还原。
                 var hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
                 if (hwnd == IntPtr.Zero)
                     return Fail(name, "未找到游戏进程 (netcraft.exe)");
 
-                if (!EnsureForeground(hwnd))
-                    return Fail(name, "无法把游戏窗口切到前台");
+                if (_windowManager.IsWindowMinimized(hwnd))
+                    return Fail(name, "游戏窗口已最小化，请先还原窗口再切换");
 
                 var clientRect = _windowManager.GetClientScreenRect(hwnd);
                 if (clientRect.Width <= 0 || clientRect.Height <= 0)
                     return Fail(name, "客户区尺寸无效");
+
+                _logService.Detail("账号切换",
+                    $"后台输入模式：窗口{(_windowManager.IsForeground(hwnd) ? "在前台" : "在后台")}");
 
                 // 2. 只截一次图：账号框和密码框都在同一帧里定位
                 using var bigImage = _capture.Capture(hwnd);
@@ -131,9 +133,7 @@ namespace NG_bear.core.Account
                 }
 
                 // 3. 账号：点击 → 清空 → 输入 → OCR 回读校验（必须完全相等）
-                var userScreenX = clientRect.X + userBox.Value.ClickX;
-                var userScreenY = clientRect.Y + userBox.Value.ClickY;
-                if (!InputAndVerify(hwnd, userScreenX, userScreenY, userBox.Value.RowRect,
+                if (!InputAndVerify(hwnd, userBox.Value.ClickX, userBox.Value.ClickY, userBox.Value.RowRect,
                         account.AccountName, verifyByOcr: true))
                 {
                     return Fail(name, "账号输入校验失败（已清空输入框）");
@@ -145,9 +145,7 @@ namespace NG_bear.core.Account
                     if (TimedOut)
                         return Fail(name, "切换超时");
 
-                    var passScreenX = clientRect.X + passBox.Value.ClickX;
-                    var passScreenY = clientRect.Y + passBox.Value.ClickY;
-                    if (!InputAndVerify(hwnd, passScreenX, passScreenY, passBox.Value.RowRect,
+                    if (!InputAndVerify(hwnd, passBox.Value.ClickX, passBox.Value.ClickY, passBox.Value.RowRect,
                             account.Password, verifyByOcr: false))
                     {
                         return Fail(name, "密码输入校验失败（已清空输入框）");
@@ -171,31 +169,6 @@ namespace NG_bear.core.Account
         private bool TimedOut => Environment.TickCount64 > _deadline;
 
         /// <summary>
-        /// 把游戏窗口切到前台，并等它真正拿到键盘焦点。
-        /// 已经在前台就不用等，省掉几百毫秒。
-        /// </summary>
-        private bool EnsureForeground(IntPtr hwnd)
-        {
-            if (_windowManager.IsForeground(hwnd))
-                return true;
-
-            _windowManager.Activate(hwnd);
-
-            var deadline = Environment.TickCount64 + ForegroundWaitMs;
-            while (Environment.TickCount64 < deadline)
-            {
-                if (_windowManager.IsForeground(hwnd))
-                {
-                    Thread.Sleep(80);   // 前台切换完成后再等一下键盘焦点
-                    return true;
-                }
-                Thread.Sleep(50);
-            }
-
-            return _windowManager.IsForeground(hwnd);
-        }
-
-        /// <summary>
         /// 点中输入框 → 批量退格清空 → 逐字输入 → 轮询校验。
         /// verifyByOcr=true（账号，明文可回读）校验「输入内容完全等于目标」；
         /// false（密码，掩码）校验「清空基线到输入后区域确实发生了变化」。
@@ -203,19 +176,18 @@ namespace NG_bear.core.Account
         /// 第一次输入没通过就清空重试一次，并把节奏再放慢一档；
         /// 两次都没通过，就把输入框清空，绝不留下「半截账号」。
         /// </summary>
-        private bool InputAndVerify(IntPtr hwnd, int screenX, int screenY,
+        private bool InputAndVerify(IntPtr hwnd, int clientX, int clientY,
             Rect rowRect, string text, bool verifyByOcr)
         {
             if (TimedOut)
                 return false;
 
-            // 1. 点进输入框（点击点 = 客户区横向中心 + 模板比例纵向位置，落在文字区内）
-            _inputSimulator.MoveMouseTo(screenX, screenY);
-            _inputSimulator.LeftClick();
+            // 1. 点进输入框：后台单击客户区坐标，不移动系统光标
+            _gameInput.SendBackgroundClick(hwnd, clientX, clientY);
             Thread.Sleep(120);
 
             // 2. 清空旧内容
-            _inputSimulator.PressKeyRepeat(VK_BACK, ClearBackspaces);
+            _gameInput.SendBackgroundKeyRepeat(hwnd, VK_BACK, ClearBackspaces);
             Thread.Sleep(120);
 
             Mat? baseline = null;
@@ -229,25 +201,25 @@ namespace NG_bear.core.Account
 
             try
             {
-                // 3. 逐字输入（带段间停顿），校验是否真的输进去了
-                _inputSimulator.TypeText(text, TypeKeyDelayMs);
+                // 3. 逐字符输入（按键消息），校验是否真的输进去了
+                _gameInput.SendBackgroundText(hwnd, text, TypeKeyDelayMs, asKeyEvents: true);
                 Thread.Sleep(150);
 
                 if (WaitUntilVerified(hwnd, rowRect, text, verifyByOcr, baseline))
                     return true;
 
-                // 4. 没通过：清空后放慢节奏再试一次
-                _logService.Detail("账号切换", "输入校验未通过，放慢节奏重试");
-                _inputSimulator.PressKeyRepeat(VK_BACK, ClearBackspaces);
+                // 4. 没通过：清空后换 WM_CHAR 策略再试一次
+                _logService.Detail("账号切换", "按键输入校验未通过，改用 WM_CHAR 重试");
+                _gameInput.SendBackgroundKeyRepeat(hwnd, VK_BACK, ClearBackspaces);
                 Thread.Sleep(120);
-                _inputSimulator.TypeText(text, RetryKeyDelayMs);
+                _gameInput.SendBackgroundText(hwnd, text, RetryKeyDelayMs, asKeyEvents: false);
                 Thread.Sleep(200);
 
                 if (WaitUntilVerified(hwnd, rowRect, text, verifyByOcr, baseline))
                     return true;
 
                 // 5. 两次都失败：清空，避免界面上留着一个「半截账号」
-                _inputSimulator.PressKeyRepeat(VK_BACK, ClearBackspaces);
+                _gameInput.SendBackgroundKeyRepeat(hwnd, VK_BACK, ClearBackspaces);
                 Thread.Sleep(120);
                 return false;
             }

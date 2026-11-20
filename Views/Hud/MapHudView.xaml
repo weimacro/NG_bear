@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="NG_bear.Views.Hud.MapHudView"
+﻿﻿<UserControl x:Class="NG_bear.Views.Hud.MapHudView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="clr-namespace:NG_bear.Views.Controls"
@@ -15,64 +15,48 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <!-- 地图 HUD：根 Canvas 铺满游戏客户区，地图面板是可拖动 / 可缩放的 OverlayPanel。
-         默认位置在右上角坐标文字下方；平时不参与命中测试，点击穿透到游戏。
-         进入布局编辑后可以拖动、拖右下角缩放，比例保存到 OverlayLayoutStore。 -->
+    <!-- 圆形雷达 HUD：根 Canvas 铺满游戏客户区，雷达面板是可拖动 / 可缩放的 OverlayPanel。
+         设计约束：
+           · 完全透明背景，不画地形、不画网格、不加大面积底板；
+           · 面板被 OverlayPanel 锁定为正方形，Viewbox 等比缩放，圆形不会变成椭圆；
+           · 平时不参与命中测试，点击穿透到游戏。 -->
     <Canvas x:Name="OverlayCanvas" Background="{x:Null}" ClipToBounds="True">
 
         <ctrl:OverlayPanel x:Name="MapPanel"
                            LayoutKey="MapPanel"
                            KeepAspectRatio="True"
-                           MinWidth="180" MinHeight="180">
-            <Border Style="{StaticResource HudMapPanelBorder}">
-                <!-- 地图内容固定按 400x400 绘制，由 Viewbox 跟随面板大小等比缩放；
-                     不用 Stretch=Fill，避免 X/Y 缩放不一致导致地图比例失真 -->
+                           IsResizable="True"
+                           MinWidth="110" MinHeight="110">
+            <!-- 背景透明：不遮挡游戏画面 -->
+            <Border Background="Transparent">
+                <!-- 雷达内容固定按 400x400 绘制，由 Viewbox 等比缩放。
+                     不用 Stretch=Fill，避免横纵缩放不一致把圆拉成椭圆 -->
                 <Viewbox Stretch="Uniform">
-                    <Canvas x:Name="MapCanvas" Width="400" Height="400" ClipToBounds="True">
+                    <Grid Width="400" Height="400" Background="Transparent">
 
-                        <!-- 1. 世界底图：覆盖整张地图，按当前视口裁剪；有底图时隐藏下面的网格 -->
-                        <Image x:Name="MapBackground"
-                               Stretch="Fill"
-                               Visibility="Collapsed"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <!-- 1. 雷达边界：细线圆环，不填充任何背景 -->
+                        <Ellipse Width="372" Height="372"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Fill="Transparent"
+                                 Stroke="{StaticResource HudRadarRingBrush}"
+                                 StrokeThickness="1.5"
+                                 IsHitTestVisible="False" />
 
-                        <!-- 1.1 网格背景 (用 DrawingBrush 平铺) -->
-                        <Rectangle x:Name="MapGridLayer" Width="400" Height="400">
-                            <Rectangle.Fill>
-                                <DrawingBrush TileMode="Tile" Viewport="0,0,20,20" ViewportUnits="Absolute">
-                                    <DrawingBrush.Drawing>
-                                        <GeometryDrawing>
-                                            <GeometryDrawing.Geometry>
-                                                <GeometryGroup>
-                                                    <LineGeometry StartPoint="0,0" EndPoint="0,20"/>
-                                                    <LineGeometry StartPoint="0,0" EndPoint="20,0"/>
-                                                </GeometryGroup>
-                                            </GeometryDrawing.Geometry>
-                                            <GeometryDrawing.Pen>
-                                                <Pen Brush="{StaticResource HudGridBrush}" Thickness="1"/>
-                                            </GeometryDrawing.Pen>
-                                        </GeometryDrawing>
-                                    </DrawingBrush.Drawing>
-                                </DrawingBrush>
-                            </Rectangle.Fill>
-                        </Rectangle>
+                        <!-- 2. 方向刻度（固定北向：顶部为北） -->
+                        <Canvas Width="400" Height="400" IsHitTestVisible="False">
+                            <Line X1="200" Y1="14" X2="200" Y2="26" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
+                            <Line X1="200" Y1="386" X2="200" Y2="374" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
+                            <Line X1="14" Y1="200" X2="26" Y2="200" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
+                            <Line X1="386" Y1="200" X2="374" Y2="200" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
+                            <TextBlock Text="N"
+                                       Canvas.Left="193" Canvas.Top="26"
+                                       FontSize="10"
+                                       Foreground="{StaticResource HudRadarCompassBrush}" />
+                        </Canvas>
 
-                        <!-- 2. 历史轨迹 (多段) -->
-                        <ItemsControl ItemsSource="{Binding UiPathSegments}"
-                                      Width="400" Height="400"
-                                      IsHitTestVisible="False">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Polyline Points="{Binding}" Stroke="{StaticResource HudPathBrush}" StrokeThickness="2" StrokeLineJoin="Round"/>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <!-- 3. 标点：图标（图片或 Emoji）+ 名称 -->
-                        <ItemsControl ItemsSource="{Binding WaypointsUi}"
+                        <!-- 3. 标点：只画图标 / 圆点，不堆文字；名称放在 ToolTip 里。
+                             超出雷达范围的标点由 code-behind 压在边缘并降低不透明度。 -->
+                        <ItemsControl x:Name="RadarItems"
                                       Width="400" Height="400"
                                       IsHitTestVisible="False">
                             <ItemsControl.ItemsPanel>
@@ -86,21 +70,30 @@
                             </ItemsControl.ItemContainerStyle>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid Margin="-12,-12,0,0" IsHitTestVisible="False" ToolTip="{Binding Name}">
-                                        <Grid Width="24" Height="24"
-                                              HorizontalAlignment="Center" VerticalAlignment="Top">
-                                            <Ellipse x:Name="WpDot" Fill="{StaticResource HudWaypointDotBrush}" Stroke="{StaticResource HudTextPrimaryBrush}" StrokeThickness="1" />
-                                            <Image x:Name="WpImage" Source="{Binding IconImage}"
-                                                   Width="20" Height="20" Stretch="Uniform"
-                                                   RenderOptions.BitmapScalingMode="HighQuality" />
-                                            <TextBlock x:Name="WpText" Text="{Binding IconText}"
-                                                       FontSize="12"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Grid>
-                                        <TextBlock Text="{Binding Name}"
-                                                   Foreground="{StaticResource HudTextPrimaryBrush}" FontSize="9"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Top"
-                                                   Margin="0,26,0,0" />
+                                    <Grid Width="22" Height="22" Margin="-11,-11,0,0"
+                                          IsHitTestVisible="False"
+                                          ToolTip="{Binding Name}">
+                                        <Ellipse x:Name="WpDot"
+                                                 Width="18" Height="18"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 Fill="{StaticResource HudWaypointDotBrush}"
+                                                 Stroke="{StaticResource HudTextPrimaryBrush}"
+                                                 StrokeThickness="1" />
+                                        <Image x:Name="WpImage"
+                                               Source="{Binding IconImage}"
+                                               Width="18" Height="18" Stretch="Uniform"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <TextBlock x:Name="WpText"
+                                                   Text="{Binding IconText}"
+                                                   FontSize="12"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <!-- 追踪中的标点：外圈高亮，图片 / 文字标点都能看出来 -->
+                                        <Ellipse x:Name="TrackingRing"
+                                                 Width="22" Height="22"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 Stroke="{StaticResource HudTrackingBrush}"
+                                                 StrokeThickness="2"
+                                                 Visibility="Collapsed" />
                                     </Grid>
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding HasIconImage}" Value="True">
@@ -110,120 +103,49 @@
                                         <DataTrigger Binding="{Binding HasIconImage}" Value="False">
                                             <Setter TargetName="WpImage" Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
+                                        <!-- 追踪中的标点：加一圈粉色高亮，不额外显示文字 -->
+                                        <DataTrigger Binding="{Binding IsTracking}" Value="True">
+                                            <Setter TargetName="TrackingRing" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="WpDot" Property="Stroke" Value="{StaticResource HudTrackingBrush}" />
+                                            <Setter TargetName="WpDot" Property="StrokeThickness" Value="2.5" />
+                                        </DataTrigger>
+                                        <!-- 超出雷达范围、被压在边缘的标点：降低存在感 -->
+                                        <DataTrigger Binding="{Binding IsClamped}" Value="True">
+                                            <Setter Property="Opacity" Value="0.7" />
+                                            <Setter TargetName="WpDot" Property="Fill" Value="{StaticResource HudRadarClampedBrush}" />
+                                        </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <!-- 4. 玩家当前位置 (导航箭头) -->
-                        <Canvas Canvas.Left="{Binding PlayerUiX}" Canvas.Top="{Binding PlayerUiY}">
-                            <!-- 20x20 画布锁定中心，-10 偏移让中心对准坐标 -->
-                            <Canvas Width="20" Height="20" Canvas.Left="-10" Canvas.Top="-10">
-                                <Polygon Points="10,2 2,18 10,14 18,18"
-                                         Fill="{StaticResource HudPlayerArrowBrush}"
-                                         Stroke="{StaticResource HudTextPrimaryBrush}" StrokeThickness="1.5"
-                                         RenderTransformOrigin="0.5,0.5">
-                                    <Polygon.RenderTransform>
-                                        <RotateTransform x:Name="FacingArrowTransform" Angle="0"/>
-                                    </Polygon.RenderTransform>
-                                    <Polygon.Effect>
-                                        <DropShadowEffect Color="{StaticResource HudPlayerArrowColor}" BlurRadius="8" Opacity="0.6"/>
-                                    </Polygon.Effect>
-                                </Polygon>
-                            </Canvas>
+                        <!-- 4. 玩家：始终位于雷达中心，方向由 FacingArrowTransform 旋转。
+                             父级是 Grid，Canvas.Left/Top 不生效，必须用对齐方式居中 -->
+                        <Canvas Width="24" Height="24"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                IsHitTestVisible="False">
+                            <Polygon Points="12,2 3,21 12,17 21,21"
+                                     Fill="{StaticResource HudPlayerArrowBrush}"
+                                     Stroke="{StaticResource HudTextPrimaryBrush}" StrokeThickness="1.5"
+                                     RenderTransformOrigin="0.5,0.5">
+                                <Polygon.RenderTransform>
+                                    <RotateTransform x:Name="FacingArrowTransform" Angle="0"/>
+                                </Polygon.RenderTransform>
+                                <Polygon.Effect>
+                                    <DropShadowEffect Color="{StaticResource HudPlayerArrowColor}" BlurRadius="8" Opacity="0.6"/>
+                                </Polygon.Effect>
+                            </Polygon>
                         </Canvas>
 
-                        <!-- 5. 追踪中的标点：超出视野时贴在画布边缘 -->
-                        <Grid x:Name="TrackingMarker" Width="70" Visibility="Collapsed" IsHitTestVisible="False">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid Width="24" Height="24" HorizontalAlignment="Center">
-                                <Ellipse Fill="{StaticResource HudTrackingBrush}" Stroke="{StaticResource HudTextPrimaryBrush}" StrokeThickness="1" />
-                                <Image x:Name="TrackingIconImage"
-                                       Width="20" Height="20" Stretch="Uniform"
-                                       RenderOptions.BitmapScalingMode="HighQuality" />
-                                <TextBlock x:Name="TrackingIconText"
-                                           FontSize="12"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Grid>
-                            <TextBlock x:Name="TrackingName"
-                                       Grid.Row="1"
-                                       Foreground="{StaticResource HudTrackingTextBrush}" FontSize="10"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,2,0,0"
-                                       TextTrimming="CharacterEllipsis" />
-                        </Grid>
-                    </Canvas>
+                        <!-- 5. 中心点：玩家位置参考（很小的点，不构成装饰） -->
+                        <Ellipse Width="4" Height="4"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Fill="{StaticResource HudTextPrimaryBrush}"
+                                 IsHitTestVisible="False" />
+                    </Grid>
                 </Viewbox>
             </Border>
         </ctrl:OverlayPanel>
-
-        <!-- 最近标点预览：地图面板正下方的独立浮层（不参与命中测试）。
-             进入非主世界时自动弹出，显示最近的 4 个标点与距离，10 秒后按「拉窗帘」动画收起 -->
-        <Border x:Name="WaypointPreview"
-                Visibility="Collapsed"
-                IsHitTestVisible="False"
-                Style="{StaticResource HudOverlayPanelBorder}"
-                BorderBrush="{StaticResource HudOverlayAccentBorderBrush}"
-                Padding="8,6"
-                RenderTransformOrigin="0.5,0">
-            <Border.RenderTransform>
-                <ScaleTransform x:Name="WaypointPreviewScale" ScaleY="0" />
-            </Border.RenderTransform>
-            <StackPanel>
-                <TextBlock x:Name="WaypointPreviewTitle"
-                           Text="附近标点"
-                           Style="{StaticResource HudOverlayTitleText}"
-                           Margin="0,0,0,4" />
-
-                <ItemsControl x:Name="WaypointPreviewList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,1">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <Grid Grid.Column="0" Width="16" Height="16"
-                                      Margin="0,0,6,0" VerticalAlignment="Center">
-                                    <Image x:Name="PreviewIconImage"
-                                           Source="{Binding IconImage}"
-                                           Stretch="Uniform"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock x:Name="PreviewIconText"
-                                               Text="{Binding IconText}"
-                                               FontSize="13"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Grid>
-
-                                <TextBlock Grid.Column="1"
-                                           Text="{Binding Name}"
-                                           Style="{StaticResource HudOverlayBodyText}"
-                                           VerticalAlignment="Center" />
-
-                                <TextBlock Grid.Column="2"
-                                           Text="{Binding Distance}"
-                                           Style="{StaticResource HudOverlayCaptionText}"
-                                           VerticalAlignment="Center"
-                                           Margin="6,0,0,0" />
-                            </Grid>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding HasIconImage}" Value="True">
-                                    <Setter TargetName="PreviewIconText" Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding HasIconImage}" Value="False">
-                                    <Setter TargetName="PreviewIconImage" Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </Border>
 
     </Canvas>
 </UserControl>

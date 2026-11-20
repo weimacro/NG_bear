@@ -1,0 +1,68 @@
+using OpenCvSharp;
+using System.Drawing;
+
+namespace NG_bear.core.StateMachine
+{
+    /// <summary>长线能够确定的游戏状态。没有命中任何状态模板时为 Unknown。</summary>
+    public enum GameState
+    {
+        Unknown = 0,
+        Login,
+        InWorld,
+    }
+
+    /// <summary>由当前状态决定是否允许执行的功能。</summary>
+    public enum GameCapability
+    {
+        Coordinates = 0,
+        Direction,
+        OpticalFlow,
+    }
+
+    /// <summary>
+    /// 一个待识别模板。Id 同时作为当前状态内部细节的标识；
+    /// ROI 使用相对客户区的比例坐标，null 表示全帧。
+    /// </summary>
+    public sealed class StateTemplate
+    {
+        public StateTemplate(string id, Mat image, RectangleF? roi = null, double threshold = 0.8)
+        {
+            Id = id;
+            Image = image;
+            Roi = roi;
+            Threshold = threshold;
+        }
+
+        public string Id { get; }
+        public Mat Image { get; }
+        public RectangleF? Roi { get; }
+        public double Threshold { get; }
+    }
+
+    /// <summary>
+    /// 单一状态定义：长线模板用于确定状态，短线模板只在该状态确定后运行。
+    /// 状态归属和能力都属于配置，不再拆成主 / 副识别器两套类型。
+    /// </summary>
+    public sealed class StateDefinition
+    {
+        private readonly HashSet<GameCapability> _capabilities;
+
+        public StateDefinition(
+            GameState state,
+            IEnumerable<StateTemplate> longLine,
+            IEnumerable<StateTemplate> shortLine,
+            params GameCapability[] capabilities)
+        {
+            State = state;
+            LongLine = longLine.ToArray();
+            ShortLine = shortLine.ToArray();
+            _capabilities = capabilities.ToHashSet();
+        }
+
+        public GameState State { get; }
+        public IReadOnlyList<StateTemplate> LongLine { get; }
+        public IReadOnlyList<StateTemplate> ShortLine { get; }
+
+        public bool Allows(GameCapability capability) => _capabilities.Contains(capability);
+    }
+}

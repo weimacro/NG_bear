@@ -60,6 +60,14 @@
     <!-- 悬浮面板右下角缩放柄底色 -->
     <SolidColorBrush x:Key="HudResizeHandleBackground" Color="#33000000" />
 
+    <!-- ===== 圆形雷达（透明背景，只保留位置与方向信息） ===== -->
+    <!-- 雷达边界：细线，不能形成大面积边框 -->
+    <SolidColorBrush x:Key="HudRadarRingBrush" Color="#66FFFFFF" />
+    <SolidColorBrush x:Key="HudRadarTickBrush" Color="#44FFFFFF" />
+    <SolidColorBrush x:Key="HudRadarCompassBrush" Color="#99FFFFFF" />
+    <!-- 超出显示范围的标点被压在雷达边缘时使用更淡的颜色 -->
+    <SolidColorBrush x:Key="HudRadarClampedBrush" Color="#AAFF8C00" />
+
     <!-- ===== 账号 HUD（绿色系，与其它 HUD 刻意区分开） ===== -->
     <SolidColorBrush x:Key="HudAccountPanelBackground" Color="#FFE6F4EA" />
     <SolidColorBrush x:Key="HudAccountPanelBorderBrush" Color="#FF34A853" />

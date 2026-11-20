@@ -38,6 +38,7 @@ namespace NG_bear.core.MultiInstance
         private CancellationTokenSource? _previewCts;
         private Task? _previewTask;
         private long _lastPreviewErrorMs;
+        private bool _trackingEnabled = true;
 
         public GameInstance(
             IntPtr hwnd,
@@ -79,8 +80,22 @@ namespace NG_bear.core.MultiInstance
 
         partial void OnIsForegroundChanged(bool value)
         {
-            // 前台开始采样，后台立即停止并重置：切窗口前后的画面不能接成一次转动
-            FlowTracker.SetForeground(value);
+            // 前台开始采样，后台立即停止并重置：切窗口前后的画面不能接成一次转动。
+            // 任务开关只决定是否请求采样，实际执行前还会由光流循环查询状态能力。
+            FlowTracker.SetForeground(value && _trackingEnabled);
+        }
+
+        /// <summary>
+        /// 任务采样开关：关闭会立刻停止并重置光流；
+        /// 开启后仍由光流执行循环根据当前状态能力决定是否真正截图计算。
+        /// </summary>
+        public void SetTrackingEnabled(bool enabled)
+        {
+            if (_trackingEnabled == enabled)
+                return;
+
+            _trackingEnabled = enabled;
+            FlowTracker.SetForeground(IsForeground && enabled);
         }
 
         /// <summary>

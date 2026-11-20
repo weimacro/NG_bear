@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.Overlay;
+using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
 using System;
 using System.Collections.Generic;
@@ -33,23 +34,30 @@ namespace NG_bear.core.MultiInstance
         private readonly IScreenCapture _capture;
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
+        private readonly GameStateMachine _stateMachine;
 
         private DispatcherTimer? _scanTimer;
         private bool _previewActive;
         private int _previewFps = 5;
+
+        // 光流默认关闭：平时不截图、不跑光流，只有需要方向数据的任务才主动打开。
+        // 当前状态是否允许采样，由光流执行循环在每次计算前查询
+        private bool _trackingEnabled;
 
         public GameInstanceManager(
             IWindowManager windowManager,
             IGameInputService inputService,
             IScreenCapture capture,
             ILogService logService,
-            OverlayLayoutStore overlayLayoutStore)
+            OverlayLayoutStore overlayLayoutStore,
+            GameStateMachine stateMachine)
         {
             _windowManager = windowManager;
             _inputService = inputService;
             _capture = capture;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
+            _stateMachine = stateMachine;
         }
 
         /// <summary>供主控台列表绑定；顺序按发现顺序</summary>
@@ -83,6 +91,22 @@ namespace NG_bear.core.MultiInstance
                 SyncForegroundState();
             };
             _scanTimer.Start();
+        }
+
+        /// <summary>
+        /// 光流采样总开关，默认关闭。
+        /// 由需要方向数据的任务成对调用（开始 true / 停止 false）；
+        /// 关闭时所有实例立即停止并重置，重新打开后从新的锚点开始计算。
+        /// </summary>
+        public void SetTrackingEnabled(bool enabled)
+        {
+            if (_trackingEnabled == enabled)
+                return;
+
+            _trackingEnabled = enabled;
+
+            foreach (GameInstance instance in _instances.Values)
+                instance.SetTrackingEnabled(enabled);
         }
 
         /// <summary>停止扫描、关闭所有预览并释放实例（UI 线程调用）</summary>
@@ -119,10 +143,13 @@ namespace NG_bear.core.MultiInstance
                 if (_instances.ContainsKey(hwnd)) continue;
 
                 var flow = new OpticalFlowTracker(
-                    hwnd, _windowManager, _capture, _logService, _overlayLayoutStore);
+                    hwnd, _windowManager, _capture, _logService, _overlayLayoutStore, _stateMachine);
 
                 var instance = new GameInstance(
                     hwnd, _inputService, flow, _capture, _windowManager, _logService);
+
+                // 新发现的窗口也要继承当前总开关：登录页不采样
+                instance.SetTrackingEnabled(_trackingEnabled);
 
                 _instances[hwnd] = instance;
                 AllInstances.Add(instance);

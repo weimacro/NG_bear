@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NG_bear.core.Logging;
+using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
 
 namespace NG_bear.core.Direction
@@ -33,6 +34,7 @@ namespace NG_bear.core.Direction
         private readonly DirectionHudRecognizer _recognizer;
         private readonly IWindowManager _windowManager;
         private readonly ILogService _logService;
+        private readonly GameStateMachine _stateMachine;
 
         private CancellationTokenSource? _cts;
         private Task? _loopTask;
@@ -44,6 +46,7 @@ namespace NG_bear.core.Direction
         private long _observationSeq;
 
         private bool _paused;
+        private bool _manualPaused;
         private int _consecutiveFailures;
         private long _lastFailureLogMs = long.MinValue / 2;
 
@@ -53,11 +56,13 @@ namespace NG_bear.core.Direction
         public DirectionHudMonitor(
             DirectionHudRecognizer recognizer,
             IWindowManager windowManager,
-            ILogService logService)
+            ILogService logService,
+            GameStateMachine stateMachine)
         {
             _recognizer = recognizer;
             _windowManager = windowManager;
             _logService = logService;
+            _stateMachine = stateMachine;
         }
 
         /// <summary>已确认的稳定标签</summary>
@@ -76,6 +81,7 @@ namespace NG_bear.core.Direction
             _stabilizer = new HudLabelStabilizer();
             _rawTracker = new HudRawLabelTracker();
             _paused = false;
+            _manualPaused = false;
             _consecutiveFailures = 0;
 
             _cts = new CancellationTokenSource();
@@ -164,8 +170,41 @@ namespace NG_bear.core.Direction
             }
         }
 
+        /// <summary>
+        /// 布局编辑等需要冻结方向识别时调用：暂停 OCR 但保留后台循环，
+        /// 恢复后重新建立原始标签链，避免把暂停前后的两帧当成连续观测。
+        /// </summary>
+        public void SetManualPaused(bool paused)
+        {
+            _manualPaused = paused;
+
+            if (paused)
+            {
+                _rawTracker.Reset();
+                DirectionLog.Detail(_logService, "hud_manual_pause");
+            }
+            else
+            {
+                DirectionLog.Detail(_logService, "hud_manual_resume");
+            }
+        }
+
         private void Poll()
         {
+            if (_manualPaused) return;
+
+            // 功能执行前查询能力；状态机不直接启停本循环
+            if (!_stateMachine.CanExecute(GameCapability.Direction))
+            {
+                if (!_paused)
+                {
+                    _paused = true;
+                    _rawTracker.Reset();
+                    DirectionLog.Detail(_logService, "hud_pause", ("reason", "state_denied"));
+                }
+                return;
+            }
+
             // 游戏不在前台时不做 OCR：快速截图路径会截到别的窗口，结果没有意义
             IntPtr hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
             bool available = hwnd != IntPtr.Zero

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -15,6 +15,7 @@
     <Compile Remove="tests\**\*.cs" />
     <None Remove="tests\**\*" />
   </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.13" />
@@ -34,11 +35,12 @@
     <Folder Include="ViewModels\" />
   </ItemGroup>
 
-  <!-- 匹配模板图随程序一起发布：构建时复制到输出目录的 Assets/Templates/，
-       运行期按 AppContext.BaseDirectory 定位，不再依赖桌面的临时文件。 -->
+  <!-- 匹配模板图随程序一起发布：构建时复制到输出目录的 Assets/Templates/（含子目录），
+       运行期按 AppContext.BaseDirectory 定位，不再依赖桌面的临时文件。
+       子目录按主状态组织：login_flow（登录流程）/ in_world（世界内）。 -->
   <ItemGroup>
-    <None Remove="Assets\Templates\*.png" />
-    <Content Include="Assets\Templates\*.png">
+    <None Remove="Assets\Templates\**\*.png" />
+    <Content Include="Assets\Templates\**\*.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
@@ -58,6 +60,18 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+
+  <!-- 主界面横幅：运行期按 BaseDirectory 读取，缺失时退回 DesignTokens 的渐变兜底 -->
+  <ItemGroup>
+    <None Remove="Assets\banner_main.png" />
+    <Content Include="Assets\banner_main.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- 后台兼容 Hook 不进主程序：源码在仓库外的 E:\study\ngbear-hook（C++ 工程 + 插件工程），
+       用户把它的产物安装到 plugins\NG_BearHook 后才生效。主程序保持零注入。 -->
+
   <!-- PaddleOCR 的原生 DLL 不在普通 lib 复制范围内，需要手工从 NuGet 缓存里取。
        放在 Target 外面：Target 的 Inputs/Outputs 要在求值阶段就能拿到这份文件列表。 -->
   <ItemGroup>

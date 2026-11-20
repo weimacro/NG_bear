@@ -32,6 +32,12 @@ namespace NG_bear.core.Window
         //   false —— 允许激活，HUD 里的输入框才能拿到键盘焦点（编辑模式用）
         void SetNoActivate(IntPtr hwnd, bool enabled);
 
+        // 动态开关 WS_EX_TRANSPARENT（整窗鼠标穿透）：
+        //   true  —— 点击全部落到下面的游戏窗口（纯展示模式）
+        //   false —— HUD 自己接收鼠标（布局编辑 / 账号编辑 / 标点面板交互）
+        // 只有整窗级的穿透能跨进程生效；WM_NCHITTEST 返回 HTTRANSPARENT 只在同线程有效
+        void SetClickThrough(IntPtr hwnd, bool enabled);
+
         // 强制改变窗口尺寸（HUD 在 SetParent 成子窗口后，WPF 的 Width/Height 不总生效）
         void ResizeWindow(IntPtr hwnd, int width, int height);
 
@@ -63,9 +69,6 @@ namespace NG_bear.core.Window
 
         // 窗口是否已最小化
         bool IsWindowMinimized(IntPtr hwnd);
-
-        // 鼠标穿透：HUD 上的点击直接落到下面的窗口（游戏）上
-        void SetClickThrough(IntPtr hwnd, bool enabled);
 
         // 登记「前台豁免」窗口：顶层 HUD 被点击时自己会变成前台窗口，
         // 状态机要能把这些窗口排除掉，才不会误判「游戏不在前台」而隐藏正在编辑的 HUD

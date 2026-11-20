@@ -72,6 +72,12 @@ namespace NG_bear.core.Hud
         /// <summary>贴到地图面板正下方</summary>
         public void UpdatePlacement() => _window?.UpdatePlacement();
 
+        /// <summary>标点面板当前是否处于固定显示状态（切窗口时用来存快照）</summary>
+        public bool IsOpen => _window?.IsOpen == true;
+
+        /// <summary>从其他窗口返回游戏：按切换前的快照重新固定显示</summary>
+        public void RestoreOpen() => _window?.RestoreOpen();
+
         /// <summary>立即收起（游戏不在前台 / 拖动游戏窗口 / 布局编辑）</summary>
         public void HideImmediate() => _window?.HideImmediate();
 

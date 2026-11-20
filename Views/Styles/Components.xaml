@@ -13,16 +13,34 @@
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
     <!-- ===== 卡片 / 面板 ===== -->
+    <!-- BGI 风格卡片：略亮的深色底 + 一圈很淡的描边，靠色差而不是阴影分层 -->
     <Style x:Key="AppCardBorder" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource AppCardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{StaticResource AppBorderThicknessDefault}" />
         <Setter Property="CornerRadius" Value="{StaticResource AppCornerRadiusLarge}" />
         <Setter Property="Padding" Value="{StaticResource AppCardPadding}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
-    <Style x:Key="AppInfoPanelBorder" TargetType="Border" BasedOn="{StaticResource AppCardBorder}">
+    <Style x:Key="AppInfoPanelBorder" TargetType="Border" BasedOn="{StaticResource AppCardBorder}" />
+
+    <!-- 卡片内的横向分隔线：1px，延伸到卡片左右内边距之外由调用方用负 Margin 处理 -->
+    <Style x:Key="AppDividerBorder" TargetType="Border">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{StaticResource AppDividerBrush}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 状态胶囊：运行状态、版本号、计数等轻量信息 -->
+    <Style x:Key="AppChipBorder" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource AppSubtleFillBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}" />
         <Setter Property="BorderThickness" Value="{StaticResource AppBorderThicknessDefault}" />
+        <Setter Property="CornerRadius" Value="{StaticResource AppCornerRadiusSmall}" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
     <!-- 底部提示条（删除撤回等轻量通知） -->

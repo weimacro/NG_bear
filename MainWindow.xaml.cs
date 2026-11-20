@@ -1,6 +1,7 @@
 using NG_bear.core;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
+using NG_bear.core.Plugins;
 using NG_bear.core.Window;
 using NG_bear.Views.Dev;
 using NG_bear.Views.Pages;
@@ -12,6 +13,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Wpf.Ui.Controls;
 
@@ -40,6 +42,8 @@ namespace NG_bear
         private readonly HudManager _hudManager;
         private readonly IWindowManager _windowManager;
         private readonly GameInstanceManager _instanceManager;
+        private readonly PluginHost _pluginHost;
+        private readonly InputCompatService _inputCompatService;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
         private readonly AccountManagerViewModel _accountViewModel;
@@ -53,6 +57,12 @@ namespace NG_bear
         // 样式目录页同样按需创建，只在按下 Ctrl+Shift+D 时使用
         private StyleCatalogView? _catalogPage;
 
+        // 插件页同样按需创建
+        private PluginManagerView? _pluginPage;
+
+        // 运行中检测插件目录是否出现
+        private DispatcherTimer? _pluginWatchTimer;
+
         // F9 轮询：与方向模块一样用 GetAsyncKeyState，不注册全局热键、不改变游戏输入
         private DispatcherTimer? _consoleHotkeyTimer;
         private bool _consoleKeyDown;
@@ -65,6 +75,8 @@ namespace NG_bear
             HudManager hudManager,
             IWindowManager windowManager,
             GameInstanceManager instanceManager,
+            PluginHost pluginHost,
+            InputCompatService inputCompatService,
             WaypointService waypointService,
             WaypointPathService waypointPathService,
             AccountManagerViewModel accountViewModel)
@@ -73,9 +85,24 @@ namespace NG_bear
             _hudManager = hudManager;
             _windowManager = windowManager;
             _instanceManager = instanceManager;
+            _pluginHost = pluginHost;
+            _inputCompatService = inputCompatService;
+
+            // 插件页只在用户安装了可选插件后出现：默认不显示，首页不再挂任何插件入口
+            NavPlugins.Visibility = Directory.Exists(_pluginHost.InstallDirectory)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            // 运行中才安装插件的情况：动态检测目录出现，再提示以管理员身份重启
+            if (NavPlugins.Visibility == Visibility.Collapsed)
+                StartPluginWatcher();
+
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
             _accountViewModel = accountViewModel;
+
+            LoadBanner();
+            ShowVersion();
 
             // 多开列表直接绑定实例集合；数量变化时更新标题
             InstanceList.ItemsSource = _instanceManager.AllInstances;
@@ -86,12 +113,16 @@ namespace NG_bear
 
             // 右键「完成调整」等入口也会改变编辑态，按钮文案跟着同步
             _hudManager.LogEditModeChanged += OnLogEditModeChanged;
+            UpdateResetLayoutVisibility();
 
             // 主窗口关闭后不再需要预览帧
             Closed += (_, _) =>
             {
                 StopConsoleHotkey();
                 _instanceManager.SetPreviewAll(false);
+
+                // 退出时关掉拦截面，别把游戏留在“假装激活”的状态
+                _inputCompatService.Disable();
             };
 
             // 最小化 / 隐藏时停止预览：没人看就不该继续抓帧
@@ -107,12 +138,14 @@ namespace NG_bear
 
         private void UpdateInstanceHeader()
         {
+            int count = _instanceManager.AllInstances.Count;
             InstanceHeaderText.Text =
-                $"多开窗口：{_instanceManager.AllInstances.Count}（F9 唤出主控台 / 关闭预览）"
+                $"多开窗口：{count} · 按 F9 唤出主控台"
                 + (_consoleVisible ? " · 预览中" : "");
+            EmptyInstanceHint.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>导航：回到仪表盘</summary>
+        /// <summary>导航：回到启动页</summary>
         private void OnNavDashboardClick(object sender, RoutedEventArgs e) => ShowDashboard();
 
         /// <summary>导航：账号管理页</summary>
@@ -121,14 +154,20 @@ namespace NG_bear
         /// <summary>导航：地图标点页</summary>
         private void OnNavWaypointsClick(object sender, RoutedEventArgs e) => ShowWaypoints();
 
+        /// <summary>导航：插件页（只有安装插件后才会出现）</summary>
+        private void OnNavPluginsClick(object sender, RoutedEventArgs e) => ShowPlugins();
+
         private void ShowDashboard()
         {
+            SetActiveNav(NavDashboard);
             PageHost.Visibility = Visibility.Collapsed;
             DashboardPage.Visibility = Visibility.Visible;
         }
 
         private void ShowAccounts()
         {
+            SetActiveNav(NavAccounts);
+
             // 页面只创建一次：数据管家是单例，账号改动不用每次重建。
             // 但每次进入都必须重新挂到 PageHost，否则会停留在上一个页面
             _accountPage ??= new AccountManagerView(_accountViewModel);
@@ -140,12 +179,149 @@ namespace NG_bear
 
         private void ShowWaypoints()
         {
+            SetActiveNav(NavWaypoints);
+
             // 首次进入才创建页面：WaypointService 由 DI 传进来，页面内部再用它查数据
             _waypointPage ??= new WaypointManagerView(_waypointService, _waypointPathService);
             PageHost.Content = _waypointPage;
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;
+        }
+
+        private void ShowPlugins()
+        {
+            SetActiveNav(NavPlugins);
+
+            _pluginPage ??= new PluginManagerView(_pluginHost, _inputCompatService);
+            PageHost.Content = _pluginPage;
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>
+        /// 运行中检测插件目录：用户装上插件后显示「插件」导航，并提示重启加载。
+        /// 主程序自身只读目录，不加载、不注入。
+        /// </summary>
+        private void StartPluginWatcher()
+        {
+            _pluginWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _pluginWatchTimer.Tick += OnPluginWatchTick;
+            _pluginWatchTimer.Start();
+        }
+
+        private void OnPluginWatchTick(object? sender, EventArgs e)
+        {
+            if (!Directory.Exists(_pluginHost.InstallDirectory))
+                return;
+
+            _pluginWatchTimer?.Stop();
+            _pluginWatchTimer = null;
+            NavPlugins.Visibility = Visibility.Visible;
+
+            // 只有目录、还没有 DLL 时只放出导航，不打扰用户
+            if (Directory.GetFiles(_pluginHost.InstallDirectory, "*.dll").Length == 0)
+                return;
+
+            PromptPluginRestart();
+        }
+
+        private void PromptPluginRestart()
+        {
+            string adminHint = IsElevated() ? "" : "，并以管理员身份运行";
+            var result = System.Windows.MessageBox.Show(
+                "检测到插件已安装。\n\n" +
+                $"需要重启助手{adminHint}后插件才会加载；" +
+                "否则后台功能仍然不可用。\n\n是否现在重启？",
+                "插件已安装",
+                System.Windows.MessageBoxButton.YesNo,
+                System.Windows.MessageBoxImage.Information);
+
+            if (result != System.Windows.MessageBoxResult.Yes)
+            {
+                System.Windows.MessageBox.Show(
+                    "可以在方便时关闭助手，再以管理员身份重新启动。",
+                    "提示",
+                    System.Windows.MessageBoxButton.OK,
+                    System.Windows.MessageBoxImage.Information);
+                return;
+            }
+
+            string exePath = Environment.ProcessPath
+                ?? Path.Combine(AppContext.BaseDirectory, "NG_bear.exe");
+            try
+            {
+                Process.Start(new ProcessStartInfo(exePath)
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WorkingDirectory = AppContext.BaseDirectory
+                });
+                Application.Current.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(
+                    $"重启失败：{ex.Message}\n请手动以管理员身份重新启动助手。",
+                    "重启失败",
+                    System.Windows.MessageBoxButton.OK,
+                    System.Windows.MessageBoxImage.Warning);
+            }
+        }
+
+        private static bool IsElevated()
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return new System.Security.Principal.WindowsPrincipal(identity)
+                .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+
+        /// <summary>
+        /// NavigationView 按页面类型驱动选中态；这里的页面是手动挂载的，
+        /// 所以显式设置 IsActive，保证左侧高亮跟随当前内容。
+        /// </summary>
+        private void SetActiveNav(NavigationViewItem? active)
+        {
+            NavDashboard.IsActive = ReferenceEquals(active, NavDashboard);
+            NavAccounts.IsActive = ReferenceEquals(active, NavAccounts);
+            NavWaypoints.IsActive = ReferenceEquals(active, NavWaypoints);
+            NavPlugins.IsActive = ReferenceEquals(active, NavPlugins);
+        }
+
+        /// <summary>加载首页横幅；文件缺失或解码失败时保留设计变量里的渐变兜底</summary>
+        private void LoadBanner()
+        {
+            string bannerPath = Path.Combine(AppContext.BaseDirectory, "Assets", "banner_main.png");
+            if (!File.Exists(bannerPath)) return;
+
+            try
+            {
+                var bitmap = new BitmapImage();
+                using (var stream = File.OpenRead(bannerPath))
+                {
+                    bitmap.BeginInit();
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.StreamSource = stream;
+                    bitmap.EndInit();
+                    bitmap.Freeze();
+                }
+
+                BannerBorder.Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
+            }
+            catch (Exception ex)
+            {
+                // 壁纸只是装饰：解码失败时保持渐变底，不影响主界面启动
+                Debug.WriteLine($"加载首页横幅失败：{ex.Message}");
+            }
+        }
+
+        private void ShowVersion()
+        {
+            var version = typeof(MainWindow).Assembly.GetName().Version;
+            VersionTextBlock.Text = version is null
+                ? "v1.0"
+                : $"v{version.Major}.{version.Minor}.{version.Build}";
         }
 
         private void StartConsoleHotkey()
@@ -193,6 +369,8 @@ namespace NG_bear
         /// <summary>把内部样式目录显示在页面宿主里；不加入左侧导航，也不改变业务状态</summary>
         private void ShowStyleCatalog()
         {
+            SetActiveNav(null);
+
             _catalogPage ??= new StyleCatalogView();
             PageHost.Content = _catalogPage;
 
@@ -252,6 +430,22 @@ namespace NG_bear
         private void OnLogEditModeChanged(bool editing)
         {
             EditLogLayoutButton.Content = editing ? "完成 HUD 布局调整" : "调整 HUD 布局";
+            UpdateResetLayoutVisibility();
+        }
+
+        /// <summary>把日志 / 地图面板恢复到默认位置</summary>
+        private void OnResetHudLayoutClick(object sender, RoutedEventArgs e)
+        {
+            _hudManager.ResetLayout();
+            UpdateResetLayoutVisibility();
+        }
+
+        /// <summary>只有调整过布局才显示「重置位置」</summary>
+        private void UpdateResetLayoutVisibility()
+        {
+            ResetHudLayoutButton.Visibility = _hudManager.HasCustomLayout()
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         // 选择游戏路径
@@ -279,8 +473,10 @@ namespace NG_bear
             {
                 // 停止辅助
                 _hudManager.Stop();
+                _inputCompatService.Disable();
                 _isRunning = false;
                 UpdateUI(false, "已停止");
+                UpdateResetLayoutVisibility();
                 return;
             }
 
@@ -289,7 +485,7 @@ namespace NG_bear
             if (hwnd != IntPtr.Zero)
             {
                 // 游戏已开着，直接挂载
-                StartHelper("运行中 - 监听登录界面");
+                StartHelper("运行中 - 监听登录界面", hwnd);
                 return;
             }
 
@@ -304,6 +500,7 @@ namespace NG_bear
             ToggleRunButton.IsEnabled = false; // 禁用按钮防抖
             StatusTextBlock.Text = "正在启动游戏...";
             StatusTextBlock.Foreground = GetBrush("AppWarningBrush", Brushes.Orange);
+            StatusDot.Fill = GetBrush("AppWarningBrush", Brushes.Orange);
 
             try
             {
@@ -317,11 +514,11 @@ namespace NG_bear
 
                 // 异步等待窗口出现（最多30秒）
                 StatusTextBlock.Text = "等待游戏窗口加载...";
-                bool found = await WaitForGameWindowAsync("netcraft.exe", 30);
+                IntPtr gameHwnd = await WaitForGameWindowAsync("netcraft.exe", 30);
 
-                if (found)
+                if (gameHwnd != IntPtr.Zero)
                 {
-                    StartHelper("运行中 - 监听登录界面");
+                    StartHelper("运行中 - 监听登录界面", gameHwnd);
                 }
                 else
                 {
@@ -340,12 +537,15 @@ namespace NG_bear
             }
         }
 
-        // 辅助方法：启动管理器并更新 UI
-        private void StartHelper(string statusText)
+        // 辅助方法：启动管理器并更新 UI。gameHwnd 就是本次启动的那个游戏窗口，
+        // 后台兼容插件只对它注入一次。
+        private void StartHelper(string statusText, IntPtr gameHwnd)
         {
+            _inputCompatService.InjectForGame(gameHwnd);
             _hudManager.Start();
             _isRunning = true;
             UpdateUI(true, statusText);
+            UpdateResetLayoutVisibility();
         }
 
         // 辅助方法：统一更新按钮和状态栏
@@ -353,17 +553,21 @@ namespace NG_bear
         {
             if (running)
             {
-                ToggleRunButton.Content = "停止辅助";
+                RunButtonIcon.Symbol = SymbolRegular.Dismiss24;
+                RunButtonText.Text = "停止辅助";
                 ToggleRunButton.Appearance = ControlAppearance.Danger;
                 StatusTextBlock.Text = statusText;
                 StatusTextBlock.Foreground = GetBrush("AppSuccessBrush", Brushes.MediumSeaGreen);
+                StatusDot.Fill = GetBrush("AppSuccessBrush", Brushes.MediumSeaGreen);
             }
             else
             {
-                ToggleRunButton.Content = "启动游戏并挂载辅助";
+                RunButtonIcon.Symbol = SymbolRegular.Play24;
+                RunButtonText.Text = "启动游戏并挂载辅助";
                 ToggleRunButton.Appearance = ControlAppearance.Primary;
                 StatusTextBlock.Text = statusText;
                 StatusTextBlock.Foreground = GetBrush("AppTextMutedBrush", Brushes.Gray);
+                StatusDot.Fill = GetBrush("AppTextMutedBrush", Brushes.Gray);
             }
         }
 
@@ -376,16 +580,16 @@ namespace NG_bear
             return TryFindResource(resourceKey) as Brush ?? fallback;
         }
 
-        // 轮询等待窗口出现
-        private async Task<bool> WaitForGameWindowAsync(string processName, int timeoutSeconds)
+        // 轮询等待窗口出现：返回找到的窗口句柄，超时返回 IntPtr.Zero
+        private async Task<IntPtr> WaitForGameWindowAsync(string processName, int timeoutSeconds)
         {
             for (int i = 0; i < timeoutSeconds; i++)
             {
                 var hwnd = _windowManager.FindWindow(processName);
-                if (hwnd != IntPtr.Zero) return true;
+                if (hwnd != IntPtr.Zero) return hwnd;
                 await Task.Delay(1000); // 每次等 1 秒
             }
-            return false;
+            return IntPtr.Zero;
         }
     }
 }

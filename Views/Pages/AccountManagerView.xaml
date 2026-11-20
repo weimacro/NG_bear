@@ -8,11 +8,20 @@
     <Grid Margin="{StaticResource AppPagePadding}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- 页头：与首页保持同一套标题层级 -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="账号管理" Style="{StaticResource AppPageTitleText}" />
+            <TextBlock Text="保存多个奶块账号，切换时自动激活游戏窗口并完成登录。"
+                       Style="{StaticResource AppCaptionText}"
+                       Margin="0,6,0,0" />
+        </StackPanel>
+
         <!-- 顶部工具栏 -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="{StaticResource AppToolbarMargin}">
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="{StaticResource AppToolbarMargin}">
             <ui:Button Content="新建账号"
                        Width="110"
                        Margin="0,0,10,0"
@@ -23,7 +32,7 @@
                        Style="{StaticResource AppStatusText}" />
         </StackPanel>
 
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="320" />
                 <ColumnDefinition Width="10" />

@@ -15,23 +15,23 @@
          调整配色或尺寸时只改这里，不要在各个页面里逐个替换字面量。
          ===================================================================== -->
 
-    <!-- ===== 背景 / 表面 ===== -->
-    <!-- 侧边导航：比内容区暗一档，两块区域有明确色差（实色不受 Mica 壁纸影响） -->
-    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#FF202020" />
-    <!-- 内容区 -->
-    <SolidColorBrush x:Key="AppSurfaceBackgroundBrush" Color="#FF272727" />
-    <!-- 卡片 / 列表面板 -->
-    <SolidColorBrush x:Key="AppCardBackgroundBrush" Color="#FF1E1E1E" />
+    <!-- ===== 背景 / 表面 =====
+         主窗口走 Mica 背景，导航栏与内容区保持透明，让系统材质透出来；
+         卡片使用不透明度较高的深色块，保证在任意壁纸上都有足够对比度。 -->
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#00000000" />
+    <SolidColorBrush x:Key="AppSurfaceBackgroundBrush" Color="#00000000" />
+    <!-- 卡片 / 列表面板：比 Mica 略亮一档，形成 BGI 式的分层 -->
+    <SolidColorBrush x:Key="AppCardBackgroundBrush" Color="#F21F1F1F" />
     <!-- 抬升控件：提示条、上下文小面板 -->
-    <SolidColorBrush x:Key="AppControlBackgroundBrush" Color="#FF2B2B2B" />
+    <SolidColorBrush x:Key="AppControlBackgroundBrush" Color="#FF2D2D2D" />
     <!-- 列表项悬停 -->
     <SolidColorBrush x:Key="AppHoverBrush" Color="#14FFFFFF" />
     <!-- 更明显的控件悬停（图标选择器、地图网格） -->
     <SolidColorBrush x:Key="AppControlHoverBrush" Color="#22FFFFFF" />
-    <!-- 极轻底色（图标选择器外框） -->
-    <SolidColorBrush x:Key="AppSubtleFillBrush" Color="#11FFFFFF" />
-    <!-- 选中态（青色调） -->
-    <SolidColorBrush x:Key="AppSelectedBrush" Color="#3300E5FF" />
+    <!-- 极轻底色（图标选择器外框、状态胶囊） -->
+    <SolidColorBrush x:Key="AppSubtleFillBrush" Color="#0FFFFFFF" />
+    <!-- 选中态 / 导航激活态（淡蓝强调） -->
+    <SolidColorBrush x:Key="AppSelectedBrush" Color="#334CC2FF" />
     <!-- 静态地图画布：比卡片再深一档 -->
     <SolidColorBrush x:Key="AppMapCanvasBackgroundBrush" Color="#FF1A1A1A" />
     <SolidColorBrush x:Key="AppMapCanvasBorderBrush" Color="#FF333333" />
@@ -39,18 +39,42 @@
     <SolidColorBrush x:Key="AppMapMarkerDotBrush" Color="#8000E5FF" />
     <!-- 预览卡片底部的半透明压条 -->
     <SolidColorBrush x:Key="AppScrimBrush" Color="#AA000000" />
+    <!-- 卡片内分隔线：比边框更轻，只用来切分设置行 -->
+    <SolidColorBrush x:Key="AppDividerBrush" Color="#12FFFFFF" />
+
+    <!-- ===== 首页横幅 =====
+         图片替换失败时仍保留一套渐变兜底，文字压暗层保证任何底图上都可读。 -->
+    <LinearGradientBrush x:Key="AppBannerFallbackBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FF0D2530" Offset="0" />
+        <GradientStop Color="#FF141B33" Offset="0.55" />
+        <GradientStop Color="#FF2A1B3A" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="AppBannerScrimBrush" StartPoint="0,1" EndPoint="0,0">
+        <GradientStop Color="#E6000000" Offset="0" />
+        <GradientStop Color="#7A000000" Offset="0.45" />
+        <GradientStop Color="#00000000" Offset="0.85" />
+    </LinearGradientBrush>
+    <RadialGradientBrush x:Key="AppBannerGlowBrush">
+        <GradientStop Color="#4D2BB8FF" Offset="0" />
+        <GradientStop Color="#002BB8FF" Offset="1" />
+    </RadialGradientBrush>
+    <!-- 标题栏小徽标 / 品牌渐变 -->
+    <LinearGradientBrush x:Key="AppAccentGradientBrush" StartPoint="0,1" EndPoint="1,0">
+        <GradientStop Color="#FF2BB8FF" Offset="0" />
+        <GradientStop Color="#FF7A6BFF" Offset="1" />
+    </LinearGradientBrush>
 
     <!-- ===== 文字 ===== -->
     <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="#FFF5F5F5" />
     <SolidColorBrush x:Key="AppTextSecondaryBrush" Color="#FFB8B8B8" />
-    <SolidColorBrush x:Key="AppTextMutedBrush" Color="#FF888888" />
+    <SolidColorBrush x:Key="AppTextMutedBrush" Color="#FF8A8A8A" />
 
     <!-- ===== 边框 ===== -->
-    <SolidColorBrush x:Key="AppBorderBrush" Color="#33FFFFFF" />
+    <SolidColorBrush x:Key="AppBorderBrush" Color="#1FFFFFFF" />
     <SolidColorBrush x:Key="AppPreviewBorderBrush" Color="#5500E5FF" />
 
     <!-- ===== 语义色 ===== -->
-    <SolidColorBrush x:Key="AppAccentBrush" Color="#FF64B5F6" />
+    <SolidColorBrush x:Key="AppAccentBrush" Color="#FF4CC2FF" />
     <SolidColorBrush x:Key="AppAccentAltBrush" Color="#FF00E5FF" />
     <SolidColorBrush x:Key="AppSuccessBrush" Color="#FF3CB371" />
     <SolidColorBrush x:Key="AppWarningBrush" Color="#FFFFA500" />
@@ -58,7 +82,8 @@
     <SolidColorBrush x:Key="AppDangerBrush" Color="#FFE81123" />
 
     <!-- ===== 字体 ===== -->
-    <sys:Double x:Key="AppFontSizePageTitle">24</sys:Double>
+    <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <sys:Double x:Key="AppFontSizePageTitle">26</sys:Double>
     <sys:Double x:Key="AppFontSizeSectionTitle">16</sys:Double>
     <sys:Double x:Key="AppFontSizeBody">14</sys:Double>
     <sys:Double x:Key="AppFontSizeCaption">12</sys:Double>
@@ -75,9 +100,9 @@
     <sys:Double x:Key="AppControlHeightLarge">50</sys:Double>
 
     <Thickness x:Key="AppBorderThicknessDefault">1</Thickness>
-    <Thickness x:Key="AppPagePadding">20</Thickness>
-    <Thickness x:Key="AppCardPadding">10</Thickness>
-    <Thickness x:Key="AppToolbarMargin">0,0,0,15</Thickness>
-    <Thickness x:Key="AppSectionMargin">0,0,0,12</Thickness>
+    <Thickness x:Key="AppPagePadding">36,16,36,24</Thickness>
+    <Thickness x:Key="AppCardPadding">16</Thickness>
+    <Thickness x:Key="AppToolbarMargin">0,0,0,16</Thickness>
+    <Thickness x:Key="AppSectionMargin">0,0,0,10</Thickness>
     <Thickness x:Key="AppFieldLabelMargin">0,0,0,5</Thickness>
 </ResourceDictionary>
