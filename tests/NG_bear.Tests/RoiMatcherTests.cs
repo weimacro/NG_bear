@@ -68,8 +68,8 @@ namespace NG_bear.Tests
             public int LastHeight { get; private set; }
 
             public MatchResult Find(Mat bigImage, Mat templateImage,
-                double threshold = 0.8, TemplateMatchModes mode = TemplateMatchModes.CCoeffNormed)
-            {
+                double threshold = 0.8)
+{
                 LastWidth = bigImage.Width;
                 LastHeight = bigImage.Height;
                 return new MatchResult { IsFound = true, Confidence = 1.0 };

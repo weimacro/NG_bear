@@ -182,8 +182,7 @@ namespace NG_bear.Tests
             public MatchResult Find(
                 Mat bigImage,
                 Mat templateImage,
-                double threshold = 0.8,
-                TemplateMatchModes mode = TemplateMatchModes.CCoeffNormed)
+                double threshold = 0.8)
             {
                 _calls.AddOrUpdate(templateImage, 1, (_, count) => count + 1);
                 double confidence = _confidences.TryGetValue(

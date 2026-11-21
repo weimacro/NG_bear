@@ -64,8 +64,6 @@ namespace NG_bear.core.MultiInstance
         /// <summary>后台预览帧（已 Freeze，可跨线程安全绑定）</summary>
         [ObservableProperty] private BitmapSource? previewImage;
 
-        /// <summary>预览循环是否在跑</summary>
-        [ObservableProperty] private bool isPreviewActive;
 
         /// <summary>
         /// 开关后台预览。active=true 时按 fps 抓取本窗口画面；false 时取消循环并释放最后一帧。
@@ -80,7 +78,6 @@ namespace NG_bear.core.MultiInstance
 
                 _previewCts = new CancellationTokenSource();
                 CancellationToken token = _previewCts.Token;
-                IsPreviewActive = true;
                 _previewTask = Task.Run(() => PreviewLoopAsync(token));
                 return;
             }
@@ -89,7 +86,6 @@ namespace NG_bear.core.MultiInstance
             if (cts == null) return;
 
             _previewCts = null;
-            IsPreviewActive = false;
             PreviewImage = null;
 
             try { cts.Cancel(); } catch { /* 取消失败不影响释放 */ }

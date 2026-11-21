@@ -4,8 +4,7 @@ namespace NG_bear.core.Recognition
 {
     public class OpenCvTemplateMatcher : ITemplateMatcher
     {
-        public MatchResult Find(Mat bigImage, Mat templateImage, double threshold = 0.8,
-            TemplateMatchModes mode = TemplateMatchModes.CCoeffNormed)
+        public MatchResult Find(Mat bigImage, Mat templateImage, double threshold = 0.8)
         {
             // 空图或模板比大图还大：直接当作没找到，避免 MatchTemplate 抛异常
             if (bigImage.Empty() || templateImage.Empty()
@@ -21,7 +20,8 @@ namespace NG_bear.core.Recognition
                 bigImage.Width - templateImage.Width + 1,
                 MatType.CV_32FC1);
 
-            Cv2.MatchTemplate(bigImage, templateImage, result, mode);
+            // 统一用归一化相关系数：0~1，跨模板可比较（状态机按置信度择优依赖这一点）
+            Cv2.MatchTemplate(bigImage, templateImage, result, TemplateMatchModes.CCoeffNormed);
 
             Cv2.MinMaxLoc(result, out _, out double maxVal, out _, out Point maxLoc);
 

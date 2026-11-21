@@ -41,8 +41,6 @@ namespace NG_bear.core.Plugins
             }
         }
 
-        /// <summary>未安装插件时为 false：插件导航保持隐藏。</summary>
-        public bool IsAvailable => _plugin != null;
 
         /// <summary>用户在插件页里的总开关。</summary>
         public bool UserEnabled { get; private set; }

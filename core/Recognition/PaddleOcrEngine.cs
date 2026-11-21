@@ -59,17 +59,9 @@ namespace NG_bear.core.Recognition
 
             foreach (PaddleOcrResultRegion region in paddleResult.Regions)
             {
-                var bounds = region.Rect.BoundingRect();
                 result.Blocks.Add(new OcrTextBlock
                 {
                     Text = region.Text,
-                    X = (int)region.Rect.Center.X,
-                    Y = (int)region.Rect.Center.Y,
-                    Bounds = new Rect(
-                        (int)bounds.X,
-                        (int)bounds.Y,
-                        (int)bounds.Width,
-                        (int)bounds.Height),
                     Confidence = region.Score
                 });
             }
@@ -97,9 +89,6 @@ namespace NG_bear.core.Recognition
             result.Blocks.Add(new OcrTextBlock
             {
                 Text = line.text,
-                X = image.Width / 2,
-                Y = image.Height / 2,
-                Bounds = new Rect(0, 0, image.Width, image.Height),
                 Confidence = line.score
             });
             return result;

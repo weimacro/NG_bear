@@ -128,8 +128,7 @@ namespace NG_bear.Tests
             public MatchResult Find(
                 Mat bigImage,
                 Mat templateImage,
-                double threshold = 0.8,
-                TemplateMatchModes mode = TemplateMatchModes.CCoeffNormed)
+                double threshold = 0.8)
             {
                 LastWidth = bigImage.Width;
                 LastTemplateWidth = templateImage.Width;

@@ -17,7 +17,6 @@ namespace NG_bear.core.Plugins
     public sealed class PluginHost
     {
         public IInputCompatPlugin? InputCompat { get; }
-        public string Status { get; }
 
         /// <summary>已加载插件的 DLL 路径；未加载时为 null。</summary>
         public string? PluginFile { get; }
@@ -59,7 +58,6 @@ namespace NG_bear.core.Plugins
 
                             InputCompat = (IInputCompatPlugin)Activator.CreateInstance(type)!;
                             PluginFile = file;
-                            Status = $"已加载插件：{InputCompat.DisplayName}";
                             return;
                         }
                     }
@@ -74,7 +72,7 @@ namespace NG_bear.core.Plugins
                 }
             }
 
-            Status = lastError ?? "未安装可选插件";
+            if (lastError != null) System.Diagnostics.Debug.WriteLine($"[PluginHost] {lastError}");
         }
     }
 }

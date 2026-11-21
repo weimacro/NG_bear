@@ -20,9 +20,6 @@ namespace NG_bear.ViewModels
         // 界面显示的备注名
         public string DisplayName => _account.DisplayName;
 
-        public string OriginalAccountName => _account.AccountName;
-
-        public string OriginalPassword => _account.Password;
 
         // 是否有密码
         public bool HasPassword => !string.IsNullOrEmpty(_account.Password);

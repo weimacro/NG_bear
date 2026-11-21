@@ -3,7 +3,6 @@ using Microsoft.Extensions.Hosting;
 using NG_bear.core.Capture;//注册屏幕捕获服务
 using NG_bear.core.Recognition;//注册模板匹配服务和 OCR 引擎服务
 using NG_bear.core.Window;//注册窗口管理服务
-using NG_bear.core.Input;//注册输入模拟服务
 using NG_bear.core.Account;//注册账号仓储和账号切换服务
 using NG_bear.core.Automation;//自动化三件套：动作 / 校验 / 配方
 using NG_bear.core.Logging;//注册日志服务
@@ -75,7 +74,6 @@ public partial class App : Application
         builder.Services.AddSingleton<IFrameProvider>(sp => sp.GetRequiredService<FrameHub>());
         // 全局热键：全程序唯一的轮询定时器（F9 / F6 / Alt+V / Ctrl+Shift+D 都走它）
         builder.Services.AddSingleton<HotkeyService>();
-        builder.Services.AddSingleton<IInputSimulator, InputSimulator>();//注册输入模拟服务
 
         // 日志服务：单例。日志既给 HUD 显示，也按天落到 %AppData%\NG_bear\logs\，
         // 路径选择和账号仓储一样交给注册层决定，LogService 只负责读写。

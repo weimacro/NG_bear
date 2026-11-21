@@ -5,29 +5,13 @@ namespace NG_bear.core.MultiInstance
     /// <summary>
     /// 游戏输入的统一出口。
     ///
-    /// 两种输入在能力与风险上完全不同，调用方必须明确自己要哪一种：
-    ///   - 前台物理级：SendInput，等价于玩家真的按键，只能作用于当前前台窗口；
-    ///   - 后台消息级：PostMessage 到指定 hwnd，不改变焦点。
+    /// 全部输入走后台消息级：PostMessage 到指定 hwnd，不抢焦点、不移动真实光标。
     ///
     /// 后台路径要求游戏处于可选 Hook 插件的启用状态：游戏失活时会暂停自己的更新循环，
     /// 只发消息角色不会持续移动（见 core/Plugins）。
     /// </summary>
     public interface IGameInputService
     {
-        /// <summary>
-        /// 前台物理按键。hwnd 不是当前前台窗口时直接拒绝（避免把按键打进别的程序）。
-        /// </summary>
-        void SendForegroundKey(IntPtr hwnd, uint vk);
-
-        /// <summary>
-        /// 前台逐字符文本。hwnd 不是当前前台窗口时直接拒绝。
-        /// </summary>
-        void SendForegroundText(IntPtr hwnd, string text);
-
-        /// <summary>
-        /// 后台单击：投递一对带 scancode 的 WM_KEYDOWN / WM_KEYUP，不改变焦点。
-        /// </summary>
-        void SendBackgroundKey(IntPtr hwnd, uint vk);
 
         /// <summary>
         /// 后台按住一个键：WM_KEYDOWN 后等待 holdMs，再发 WM_KEYUP。

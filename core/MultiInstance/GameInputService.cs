@@ -1,4 +1,3 @@
-using NG_bear.core.Input;
 using NG_bear.core.Logging;
 using NG_bear.core.Window;
 using System;
@@ -11,9 +10,8 @@ namespace NG_bear.core.MultiInstance
     /// <summary>
     /// IGameInputService 的实现。
     ///
-    /// 前台：复用现有的 IInputSimulator（SendInput），只允许打到当前前台窗口；
-    /// 后台：PostMessage 消息级输入，不抢焦点、不改激活状态。
-    /// 后台按键要真正驱动角色，游戏必须由可选 Hook 插件保持更新循环。
+    /// 全部输入走后台消息级（PostMessage），不抢焦点、不移动真实光标。
+    /// 按键要真正驱动角色，游戏必须由可选 Hook 插件保持更新循环。
     /// </summary>
     public sealed class GameInputService : IGameInputService
     {
@@ -27,33 +25,13 @@ namespace NG_bear.core.MultiInstance
         private const uint VK_RETURN = 0x0D;
         private const uint SHIFT_SCANCODE = 0x2A;
 
-        private readonly IInputSimulator _input;
         private readonly IWindowManager _windowManager;
         private readonly ILogService _logService;
 
-        public GameInputService(IInputSimulator input, IWindowManager windowManager, ILogService logService)
+        public GameInputService(IWindowManager windowManager, ILogService logService)
         {
-            _input = input;
             _windowManager = windowManager;
             _logService = logService;
-        }
-
-        public void SendForegroundKey(IntPtr hwnd, uint vk)
-        {
-            if (!EnsureForeground(hwnd, "key")) return;
-            _input.PressKey(vk);
-        }
-
-        public void SendForegroundText(IntPtr hwnd, string text)
-        {
-            if (!EnsureForeground(hwnd, "text")) return;
-            _input.TypeText(text);
-        }
-
-        public void SendBackgroundKey(IntPtr hwnd, uint vk)
-        {
-            // 单击也留一点保持时间，避免游戏在同一帧收到 down/up 后直接忽略
-            SendBackgroundKeyHold(hwnd, vk, 50);
         }
 
         public void SendBackgroundKeyHold(IntPtr hwnd, uint vk, int holdMs)
@@ -169,22 +147,6 @@ namespace NG_bear.core.MultiInstance
             StructuredLog.Detail(_logService, "input_bg_click",
                 ("hwnd", hwnd), ("x", clientX), ("y", clientY),
                 ("fg", _windowManager.IsForeground(hwnd)));
-        }
-
-        /// <summary>
-        /// 前台输入前确认目标窗口确实是当前前台窗口：
-        /// 否则 SendInput 会把按键打进用户正在操作的其它程序。
-        /// </summary>
-        private bool EnsureForeground(IntPtr hwnd, string kind)
-        {
-            if (hwnd != IntPtr.Zero && !_windowManager.IsForeground(hwnd))
-            {
-                StructuredLog.Detail(_logService, "input_fg_rejected",
-                    ("hwnd", hwnd), ("kind", kind), ("reason", "not_foreground"));
-                return false;
-            }
-
-            return true;
         }
     }
 }
