@@ -1,9 +1,6 @@
+using NG_bear.core.Platform;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 
 namespace NG_bear.core.Overlay
 {
@@ -39,70 +36,32 @@ namespace NG_bear.core.Overlay
     /// </summary>
     public class OverlayLayoutStore
     {
-        private readonly string _path;
-        private readonly Dictionary<string, OverlayLayout> _layouts = new();
+        private readonly DataStore<Dictionary<string, OverlayLayout>> _store;
         private readonly object _lock = new();
 
         public OverlayLayoutStore(string path)
         {
-            _path = path;
-            Load();
+            _store = new DataStore<Dictionary<string, OverlayLayout>>(path);
         }
 
         public OverlayLayout Get(string key, OverlayLayout fallback)
         {
             lock (_lock)
-                return _layouts.TryGetValue(key, out var layout) ? layout : fallback;
+            {
+                var layouts = _store.Value;
+                return layouts != null && layouts.TryGetValue(key, out var layout)
+                    ? layout
+                    : fallback;
+            }
         }
 
         public void Save(string key, OverlayLayout layout)
         {
             lock (_lock)
             {
-                _layouts[key] = layout.Clamp();
-                Persist();
-            }
-        }
-
-        private void Load()
-        {
-            try
-            {
-                if (!File.Exists(_path)) return;
-
-                var json = File.ReadAllText(_path);
-                var data = JsonSerializer.Deserialize<Dictionary<string, OverlayLayout>>(json);
-                if (data == null) return;
-
-                foreach (var pair in data)
-                    _layouts[pair.Key] = pair.Value.Clamp();
-            }
-            catch (Exception ex)
-            {
-                // 布局文件坏了不能影响启动：退回默认位置，下次保存时会覆盖
-                Debug.WriteLine($"[OverlayLayoutStore] 读取布局失败: {ex.Message}");
-            }
-        }
-
-        private void Persist()
-        {
-            try
-            {
-                var directory = Path.GetDirectoryName(_path);
-                if (!string.IsNullOrEmpty(directory))
-                    Directory.CreateDirectory(directory);
-
-                var json = JsonSerializer.Serialize(_layouts, new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    // 中文原样写出，不转义成 \uXXXX
-                    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                });
-                File.WriteAllText(_path, json);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[OverlayLayoutStore] 保存布局失败: {ex.Message}");
+                var layouts = _store.Value ?? new Dictionary<string, OverlayLayout>();
+                layouts[key] = layout.Clamp();
+                _store.Save(layouts);
             }
         }
     }

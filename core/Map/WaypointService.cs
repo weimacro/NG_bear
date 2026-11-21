@@ -1,9 +1,8 @@
+using NG_bear.core.Platform;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Threading;
 
 namespace NG_bear.core.Map
@@ -19,13 +18,6 @@ namespace NG_bear.core.Map
     {
         // 外部编辑器保存时会连续触发多次文件事件，统一延迟一下再读，避免读到写了一半的内容
         private const int ReloadDelayMs = 300;
-
-        private static readonly JsonSerializerOptions JsonOptions = new()
-        {
-            WriteIndented = true,
-            // 中文直接按原字符写出，不转义成 \uXXXX，方便手动查看 / 修改
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-        };
 
         private readonly string _filePath;
         private readonly string _folderFilePath;
@@ -255,25 +247,34 @@ namespace NG_bear.core.Map
 
         private void Load()
         {
-            _waypoints = ReadJson<List<Waypoint>>(_filePath, out var waypointJson) ?? new();
+            // 启动时读取失败（文件损坏）：把原文件隔离成 .corrupt-*，避免下一次保存把用户数据覆盖掉，
+            // 同时当作没有数据继续启动。热重载路径不隔离，防止误伤正被外部写入的正常文件。
+            _waypoints = ReadJson<List<Waypoint>>(_filePath, out var waypointJson, quarantineOnError: true) ?? new();
             _lastWaypointSnapshot = waypointJson;
 
-            _folders = ReadJson<List<WaypointFolder>>(_folderFilePath, out var folderJson) ?? new();
+            _folders = ReadJson<List<WaypointFolder>>(_folderFilePath, out var folderJson, quarantineOnError: true) ?? new();
             _lastFolderSnapshot = folderJson;
         }
 
-        private static T? ReadJson<T>(string path, out string? raw)
+        private static T? ReadJson<T>(string path, out string? raw, bool quarantineOnError = false)
         {
-            raw = null;
-            try
+            T? value = JsonFile.Load<T>(path, out raw, out string? error);
+            if (error != null)
             {
-                if (!File.Exists(path)) return default;
-
-                raw = File.ReadAllText(path);
-                return JsonSerializer.Deserialize<T>(raw);
+                raw = null;
+                if (quarantineOnError)
+                {
+                    string? backup = JsonFile.Quarantine(path);
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[WaypointService] 读取 {path} 失败：{error}；备份：{backup ?? "失败"}");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine($"[WaypointService] 热重载 {path} 失败，保留内存数据：{error}");
+                }
             }
-            // 文件损坏时不能让主界面起不来：当作没有数据，下次保存会覆盖成合法 JSON
-            catch { return default; }
+
+            return value;
         }
 
         private FileSystemWatcher? TryCreateWatcher()
@@ -356,39 +357,35 @@ namespace NG_bear.core.Map
 
         private void Save()
         {
-            try
+            if (!JsonFile.Save(_filePath, _waypoints, out string? json, out string? error))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
-                var json = JsonSerializer.Serialize(_waypoints, JsonOptions);
-                File.WriteAllText(_filePath, json);
-
-                lock (_gate)
-                {
-                    _lastWaypointSnapshot = json;
-                }
-
-                // 主界面增删改 / 拖动后也通知一遍，地图 HUD 才能同步刷新
-                Changed?.Invoke(this, EventArgs.Empty);
+                System.Diagnostics.Debug.WriteLine($"[WaypointService] 保存标点失败：{error}");
+                return;
             }
-            catch { }
+
+            lock (_gate)
+            {
+                _lastWaypointSnapshot = json;
+            }
+
+            // 主界面增删改 / 拖动后也通知一遍，地图 HUD 才能同步刷新
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         private void SaveFolders()
         {
-            try
+            if (!JsonFile.Save(_folderFilePath, _folders, out string? json, out string? error))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_folderFilePath)!);
-                var json = JsonSerializer.Serialize(_folders, JsonOptions);
-                File.WriteAllText(_folderFilePath, json);
-
-                lock (_gate)
-                {
-                    _lastFolderSnapshot = json;
-                }
-
-                Changed?.Invoke(this, EventArgs.Empty);
+                System.Diagnostics.Debug.WriteLine($"[WaypointService] 保存文件夹失败：{error}");
+                return;
             }
-            catch { }
+
+            lock (_gate)
+            {
+                _lastFolderSnapshot = json;
+            }
+
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         public void Dispose()
