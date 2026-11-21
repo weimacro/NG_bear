@@ -1,10 +1,12 @@
+using NG_bear.core.Automation;
+using NG_bear.core.Automation.Steps;
 using NG_bear.core.Capture;
 using NG_bear.core.Logging;
-using NG_bear.core.MultiInstance;
 using NG_bear.core.Recognition;
 using NG_bear.core.Window;
 using OpenCvSharp;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -13,20 +15,9 @@ namespace NG_bear.core.Account
 {
     public class AccountSwitcher : IAccountSwitcher, IDisposable
     {
-        // 清空输入框：游戏是自绘输入框，不认 Ctrl+A，双击也不保证全选，
-        // 但点击位置落在文字右侧时光标在末尾，退格能一路删干净。
-        // 账号最长 12 位，20 次足够；逐次 PostMessage，总耗时约 0.4 秒。
-        private const uint VK_BACK = 0x08;
-        private const int ClearBackspaces = 20;
-
         private const int SwitchTimeoutMs = 15000;   // 整个切换的总时限
-        private const int VerifyTimeoutMs = 2500;    // 单次输入后的校验时限
-        private const int VerifyPollMs = 100;        // 校验轮询间隔
         private const int RowHeight = 60;            // 校验时截取的输入框行高
-        private const int TypeKeyDelayMs = 45;       // 逐字输入的段间间隔（太快游戏会丢字）
-        private const int RetryKeyDelayMs = 80;      // 重试时再放慢一档
         private const double StandardThreshold = 0.8;
-        private const int ChangedPixelThreshold = 30; // 密码掩码：变化像素数达到这个值算输入生效
 
         // 点击高度比例（相对模板高度）：模板是输入框右端的竖条，
         // 账号模板里账号框在上半部（0.30 落在框内），密码模板里密码框在下半部（0.70 落在框内）
@@ -37,9 +28,12 @@ namespace NG_bear.core.Account
         private readonly IWindowTarget _windowTarget;
         private readonly IScreenCapture _capture;
         private readonly ITemplateMatcher _matcher;
-        private readonly IOcrEngine _ocrEngine;
-        private readonly IGameInputService _gameInput;
         private readonly ILogService _logService;
+
+        // 自动化模块：动作 / 校验 / 步骤执行，账号切换是第一个组合它们的 Recipe
+        private readonly ActionKit _actions;
+        private readonly Verifier _verifier;
+        private readonly StepRunner _stepRunner;
 
         private readonly Mat _usernameTemplate;
         private readonly Mat _passwordTemplate;
@@ -58,9 +52,10 @@ namespace NG_bear.core.Account
             IWindowTarget windowTarget,
             IScreenCapture capture,
             ITemplateMatcher matcher,
-            IOcrEngine ocrEngine,
-            IGameInputService gameInput,
             ILogService logService,
+            ActionKit actions,
+            Verifier verifier,
+            StepRunner stepRunner,
             string usernameTemplatePath,
             string passwordTemplatePath)
         {
@@ -68,9 +63,10 @@ namespace NG_bear.core.Account
             _windowTarget = windowTarget;
             _capture = capture;
             _matcher = matcher;
-            _ocrEngine = ocrEngine;
-            _gameInput = gameInput;
             _logService = logService;
+            _actions = actions;
+            _verifier = verifier;
+            _stepRunner = stepRunner;
 
             // 模板图只在构造时加载一次，之后每次切换都复用这两个 Mat。
             // 为空说明路径不对或文件损坏，直接抛异常，避免后面拿着空 Mat 去做匹配。
@@ -136,24 +132,32 @@ namespace NG_bear.core.Account
                         return Fail(name, "未定位到密码输入框");
                 }
 
-                // 3. 账号：点击 → 清空 → 输入 → OCR 回读校验（必须完全相等）
-                if (!InputAndVerify(hwnd, userBox.Value.ClickX, userBox.Value.ClickY, userBox.Value.RowRect,
-                        account.AccountName, verifyByOcr: true))
+                // 3. 账号 + 密码：组合成一张配方，由 StepRunner 顺序执行。
+                //    每步内部完成 点击 → 清空 → 输入 → 回读校验（失败换 WM_CHAR 重试一次）。
+                var steps = new List<IAutomationStep>
                 {
-                    return Fail(name, "账号输入校验失败（已清空输入框）");
-                }
-
-                // 4. 未设置密码：跳过密码框的所有操作
+                    new FillInputBoxStep("账号", userBox.Value.ClickX, userBox.Value.ClickY,
+                        userBox.Value.RowRect, account.AccountName, verifyByOcr: true),
+                };
                 if (passBox != null)
                 {
-                    if (TimedOut)
+                    steps.Add(new FillInputBoxStep("密码", passBox.Value.ClickX, passBox.Value.ClickY,
+                        passBox.Value.RowRect, account.Password, verifyByOcr: false));
+                }
+
+                var context = new AutomationContext(
+                    hwnd, _actions, _verifier, _logService, () => TimedOut);
+                StepRunResult result = _stepRunner.Run(
+                    new Recipe($"切换账号:{name}", steps.ToArray()), context);
+
+                if (!result.Succeeded)
+                {
+                    if (result.Outcome == StepOutcome.Aborted)
                         return Fail(name, "切换超时");
 
-                    if (!InputAndVerify(hwnd, passBox.Value.ClickX, passBox.Value.ClickY, passBox.Value.RowRect,
-                            account.Password, verifyByOcr: false))
-                    {
-                        return Fail(name, "密码输入校验失败（已清空输入框）");
-                    }
+                    return Fail(name, result.FailedStepName == "填写账号"
+                        ? "账号输入校验失败（已清空输入框）"
+                        : "密码输入校验失败（已清空输入框）");
                 }
 
                 stopwatch.Stop();
@@ -171,140 +175,6 @@ namespace NG_bear.core.Account
         }
 
         private bool TimedOut => Environment.TickCount64 > _deadline;
-
-        /// <summary>
-        /// 点中输入框 → 批量退格清空 → 逐字输入 → 轮询校验。
-        /// verifyByOcr=true（账号，明文可回读）校验「输入内容完全等于目标」；
-        /// false（密码，掩码）校验「清空基线到输入后区域确实发生了变化」。
-        ///
-        /// 第一次输入没通过就清空重试一次，并把节奏再放慢一档；
-        /// 两次都没通过，就把输入框清空，绝不留下「半截账号」。
-        /// </summary>
-        private bool InputAndVerify(IntPtr hwnd, int clientX, int clientY,
-            Rect rowRect, string text, bool verifyByOcr)
-        {
-            if (TimedOut)
-                return false;
-
-            // 1. 点进输入框：后台单击客户区坐标，不移动系统光标
-            _gameInput.SendBackgroundClick(hwnd, clientX, clientY);
-            Thread.Sleep(120);
-
-            // 2. 清空旧内容
-            _gameInput.SendBackgroundKeyRepeat(hwnd, VK_BACK, ClearBackspaces);
-            Thread.Sleep(120);
-
-            Mat? baseline = null;
-            if (!verifyByOcr)
-            {
-                // 密码是掩码，读不回原文：先拍一帧「空框基线」，输入后比像素变化
-                baseline = CaptureRow(hwnd, rowRect);
-                if (baseline == null)
-                    return false;
-            }
-
-            try
-            {
-                // 3. 逐字符输入（按键消息），校验是否真的输进去了
-                _gameInput.SendBackgroundText(hwnd, text, TypeKeyDelayMs, asKeyEvents: true);
-                Thread.Sleep(150);
-
-                if (WaitUntilVerified(hwnd, rowRect, text, verifyByOcr, baseline))
-                    return true;
-
-                // 4. 没通过：清空后换 WM_CHAR 策略再试一次
-                _logService.Detail("账号切换", "按键输入校验未通过，改用 WM_CHAR 重试");
-                _gameInput.SendBackgroundKeyRepeat(hwnd, VK_BACK, ClearBackspaces);
-                Thread.Sleep(120);
-                _gameInput.SendBackgroundText(hwnd, text, RetryKeyDelayMs, asKeyEvents: false);
-                Thread.Sleep(200);
-
-                if (WaitUntilVerified(hwnd, rowRect, text, verifyByOcr, baseline))
-                    return true;
-
-                // 5. 两次都失败：清空，避免界面上留着一个「半截账号」
-                _gameInput.SendBackgroundKeyRepeat(hwnd, VK_BACK, ClearBackspaces);
-                Thread.Sleep(120);
-                return false;
-            }
-            finally
-            {
-                baseline?.Dispose();
-            }
-        }
-
-        /// <summary>
-        /// 反复截图校验，一看到输入生效就立刻返回（不傻等固定延时）。
-        /// </summary>
-        private bool WaitUntilVerified(IntPtr hwnd, Rect rowRect, string text,
-            bool verifyByOcr, Mat? baseline)
-        {
-            var deadline = Environment.TickCount64 + VerifyTimeoutMs;
-
-            while (Environment.TickCount64 < deadline && !TimedOut)
-            {
-                using var current = CaptureRow(hwnd, rowRect);
-                if (current != null)
-                {
-                    bool ok = verifyByOcr
-                        ? OcrTextEquals(current, text)
-                        : ChangedPixels(baseline!, current) >= ChangedPixelThreshold;
-
-                    if (ok)
-                        return true;
-                }
-
-                Thread.Sleep(VerifyPollMs);
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// 账号回读校验：要求「完全相等」。
-        /// 用 Contains 会放过「旧内容+新内容」这种残留（比如旧号后面又拼上新号）。
-        /// </summary>
-        private bool OcrTextEquals(Mat image, string expected)
-        {
-            var result = _ocrEngine.Recognize(image);
-            return result.Blocks.Any(b =>
-                string.Equals(b.Text?.Trim(), expected, StringComparison.Ordinal));
-        }
-
-        /// <summary>比两帧同一区域的像素变化量（密码掩码只能这样确认输入生效）</summary>
-        private static int ChangedPixels(Mat before, Mat after)
-        {
-            if (before.Size() != after.Size())
-                return int.MaxValue;
-
-            using var diff = new Mat();
-            Cv2.Absdiff(before, after, diff);
-            if (diff.Channels() > 1)
-                Cv2.CvtColor(diff, diff, ColorConversionCodes.BGR2GRAY);
-
-            using var mask = new Mat();
-            Cv2.Threshold(diff, mask, 20, 255, ThresholdTypes.Binary);
-            return Cv2.CountNonZero(mask);
-        }
-
-        /// <summary>截取输入框所在的那一行（横向放宽，覆盖文字可能延伸到模板左侧的情况）</summary>
-        private Mat? CaptureRow(IntPtr hwnd, Rect rowRect)
-        {
-            using var full = _capture.Capture(hwnd);
-            if (full.Empty())
-                return null;
-
-            int x = Math.Clamp(rowRect.X, 0, Math.Max(0, full.Width - 1));
-            int y = Math.Clamp(rowRect.Y, 0, Math.Max(0, full.Height - 1));
-            int width = Math.Min(rowRect.Width, full.Width - x);
-            int height = Math.Min(rowRect.Height, full.Height - y);
-
-            if (width <= 2 || height <= 2)
-                return null;
-
-            using var view = new Mat(full, new Rect(x, y, width, height));
-            return view.Clone();
-        }
 
         /// <summary>
         /// 定位输入框（客户区坐标）。
@@ -364,7 +234,8 @@ namespace NG_bear.core.Account
                 Math.Max(clickX + usedTemplate.Width, bigImage.Width * 3 / 4));
             int rowWidth = Math.Max(60, rowRight - rowX);
 
-            var row = new Rect(rowX, Math.Max(0, clickY - RowHeight / 2), rowWidth, RowHeight);
+            var row = new System.Drawing.Rectangle(
+                rowX, Math.Max(0, clickY - RowHeight / 2), rowWidth, RowHeight);
 
             return new InputBox
             {
@@ -406,7 +277,7 @@ namespace NG_bear.core.Account
         {
             public int ClickX { get; init; }
             public int ClickY { get; init; }
-            public Rect RowRect { get; init; }
+            public System.Drawing.Rectangle RowRect { get; init; }
         }
 
         public void Dispose()

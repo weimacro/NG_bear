@@ -21,7 +21,9 @@ core/
  │              HotkeyService（全局热键唯一轮询）  VirtualKeys（虚拟键码）
  │              （待迁移：HUD 控制台的 F6 轮询与低层键盘钩子耦合）
  ├─ Vision/     TemplateStore（一图一解码）  TemplateProbe（匹配+ROI+多尺度+去抖）
- ├─ StateMachine/ GameStateMachine（状态+能力中心）+ StateConfirmation（状态去抖/迟滞）
+ ├─ StateMachine/ GameStateMachine（状态+能力中心）+ StateConfirmation（状态去抖/迟滞）+ IGameStateGate
+ ├─ Automation/  ActionKit（原子动作） Verifier（回读/像素断言） Recipe + StepRunner（配方执行）
+ │              Steps/FillInputBoxStep（填输入框并校验，账号切换是第一个 Recipe）
  ├─ Recognition/ LoginScreenMonitor、ChatWindowMonitor、OCR 引擎、模板匹配
  ├─ Account/    账号仓储与后台切号
  ├─ Map/        标点 / 路径 / 坐标识别
@@ -42,8 +44,11 @@ tests/       单元测试（不含实机验证）
    需要新识别服务时先复用现有 Monitor 模式。
 3. **不新增 JSON 读写**：持久化统一走 `JsonFile` / `DataStore<T>`（原子写 + 损坏文件隔离 + 热重载）。
 4. **不新增"操作哪个游戏窗口"的判断**：一律用 `IWindowTarget`（跟踪窗口 → 前台实例 → 进程名兜底）。
-5. **模板图只从 `TemplateStore` 取**，使用方不得 `Dispose`（仓库统一释放）。
-6. 一个 PR 只做一类事（搬移 / 替换 / 删除分开提交），每次提交保持 `dotnet build` 0 警告 + 测试全绿。
+5. **不新增手写流程**：动作走 `ActionKit`、断言走 `Verifier`、多步流程组合成 `Recipe` 交给 `StepRunner`；
+   不要在新功能里直接调 `IGameInputService`、不要散落 `Thread.Sleep` 与"输入后轮询校验"。
+6. **不新增热键轮询**：一律用 `HotkeyService.Register`（全程序只有一个轮询定时器）。
+7. **模板图只从 `TemplateStore` 取**，使用方不得 `Dispose`（仓库统一释放）。
+8. 一个 PR 只做一类事（搬移 / 替换 / 删除分开提交），每次提交保持 `dotnet build` 0 警告 + 测试全绿。
 
 ## 本地数据（%AppData%\NG_bear）
 

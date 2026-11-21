@@ -5,6 +5,7 @@ using NG_bear.core.Recognition;//注册模板匹配服务和 OCR 引擎服务
 using NG_bear.core.Window;//注册窗口管理服务
 using NG_bear.core.Input;//注册输入模拟服务
 using NG_bear.core.Account;//注册账号仓储和账号切换服务
+using NG_bear.core.Automation;//自动化三件套：动作 / 校验 / 配方
 using NG_bear.core.Logging;//注册日志服务
 using NG_bear.core.Overlay;//注册悬浮面板布局存储
 using NG_bear.core.StateMachine;//注册游戏状态与能力中心
@@ -109,9 +110,10 @@ public partial class App : Application
                 sp.GetRequiredService<IWindowTarget>(),
                 sp.GetRequiredService<IScreenCapture>(),
                 sp.GetRequiredService<ITemplateMatcher>(),
-                sp.GetRequiredService<IOcrEngine>(),
-                sp.GetRequiredService<IGameInputService>(),
                 sp.GetRequiredService<ILogService>(),
+                sp.GetRequiredService<ActionKit>(),
+                sp.GetRequiredService<Verifier>(),
+                sp.GetRequiredService<StepRunner>(),
                 usernameTemplatePath,
                 passwordTemplatePath));
 
@@ -217,6 +219,14 @@ public partial class App : Application
 
         // 多开实例总管：枚举窗口、维护实例字典、决定前台实例、联动预览
         builder.Services.AddSingleton<IGameInputService, GameInputService>();
+
+        // 自动化三件套：原子动作 / 断言校验 / 配方执行。账号切换是第一个 Recipe，
+        // 后续材料循环直接组合这些模块，不再手写动作与轮询。
+        builder.Services.AddSingleton(sp =>
+            new ActionKit(sp.GetRequiredService<IGameInputService>(), sp.GetRequiredService<ILogService>()));
+        builder.Services.AddSingleton(sp =>
+            new Verifier(sp.GetRequiredService<IScreenCapture>(), sp.GetRequiredService<IOcrEngine>()));
+        builder.Services.AddSingleton<StepRunner>();
 
         // 可选插件宿主：主程序遵守项目规则，不注入、不 hook；
         // 需要后台导航的用户自行安装 %AppData%\NG_bear\plugins\compat.dll，缺失时相关入口自动隐藏。
