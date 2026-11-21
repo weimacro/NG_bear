@@ -25,6 +25,9 @@ namespace NG_bear.core.StateMachine
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
 
+        // 状态确认：连续 2 轮长线（2 × 300ms ≈ 600ms）看到同一新状态才切换，避免单帧抖动
+        private readonly StateConfirmation _confirmation = new(enterFrames: 2);
+
         // 画面允许的最大陈旧度：FrameHub 每 50ms 产一帧，200ms 足够覆盖调度抖动
         private const int FrameMaxAgeMs = 200;
 
@@ -76,6 +79,7 @@ namespace NG_bear.core.StateMachine
             if (_cts != null) return;
 
             PublishState(GameState.Unknown, null);
+            _confirmation.Reset(GameState.Unknown);
             var cts = new CancellationTokenSource();
             _cts = cts;
             _loopTask = Task.Run(() => LoopAsync(cts.Token));
@@ -197,7 +201,11 @@ namespace NG_bear.core.StateMachine
             }
 
             GameState resolved = bestDefinition?.State ?? GameState.Unknown;
-            PublishState(resolved, bestTemplate?.Id);
+
+            // 单帧观察值不能直接改状态：经确认器去抖后，只有稳定切换才发布
+            GameState? stable = _confirmation.Observe(resolved);
+            if (stable.HasValue)
+                PublishState(stable.Value, bestTemplate?.Id);
         }
 
         /// <summary>短线只评估当前状态；它只更新细节，不反向修改长线状态。</summary>
