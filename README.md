@@ -62,6 +62,21 @@ tests/       单元测试（不含实机验证）
 
 损坏的 JSON 会被隔离为 `*.corrupt-<时间戳>`，不会静默清空数据。
 
+## 重构记录（2026-11）
+
+按「先立模块 → 再把功能迁移到模块上 → 最后删旧」完成 5 批次：
+
+| 批次 | 内容 |
+|---|---|
+| A 基础模块 | `NativeMethods`（唯一 P/Invoke）、`JsonFile`/`DataStore<T>`（原子写+损坏隔离）、`WindowTarget`、`FrameHub`（单帧总线）、`HotkeyService`、日志改后台队列落盘 |
+| B 视觉 | `TemplateStore`（一图一解码）、`TemplateProbe`（ROI/多尺度/连续帧确认）、`RoiMatcher`；4 条识别循环收敛为从单帧总线借帧 |
+| C 状态 | `StateConfirmation`（状态去抖/迟滞，修单帧抖动）、`IGameStateGate` 解耦状态机与识别器 |
+| D 自动化 | `ActionKit`、`Verifier`、`Recipe`/`StepRunner`、`FillInputBoxStep`；账号切换改为第一个配方 |
+| E 清理 | `AccountStore` 统一两套账号读写、坐标轮询/控制台抽成协调器、删除死代码（前台输入链路等）、首页横幅 3MB→79KB、BOM 归一 |
+
+结果：生产代码净删重复实现约 2,050 行（模块化新增约 3,200 行，含注释与契约），
+单元测试 25 → 83 个，构建 0 警告；`scripts/run-tests.ps1` 全绿。
+
 ## 风险声明
 
 自动化操作可能违反游戏用户协议，账号存在封禁风险；后台输入能力还依赖第三方插件。
