@@ -28,30 +28,13 @@ namespace NG_bear.core
         // 游戏在辅助启动之后才打开时收不到任何事件，只能靠它兜底发现
         private const int TrackWatchdogIntervalMs = 1000;
 
-        // 坐标识别间隔（ms）：OCR 单帧 20~35ms，150ms 采样在「识别跟得上移动」与 CPU 之间取平衡；
-        // 实测 10ms 的旧值对轨迹精度没有可感知收益，反而让 CPU 常年高位
-        private const int CoordIntervalMs = 150;
-
-        private CancellationTokenSource? _coordCts;
-
-        // 上一次推给地图的坐标：坐标没变就不重刷 UI，
-        // 否则高速循环会把 Dispatcher 队列塞满，反而拖慢界面
-        private int _lastCoordX = int.MinValue;
-        private int _lastCoordY = int.MinValue;
-        private int _lastCoordZ = int.MinValue;
-        private string _lastCoordWorld = "";
-        private int _lastCoordWorldNumber = int.MinValue;
-
-        // XYZ 三维距离超过 50 视为传送：只记日志，轨迹断开由 MapViewModel 处理
-        private const int CoordTeleportDistance = 50;
-
         private readonly HudViewModel _viewModel;
         private readonly MapViewModel _mapViewModel;
         private readonly IWindowManager _windowManager;
         private readonly IWindowTarget _windowTarget;
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
-        private readonly CoordinateRecognizer _coordRecognizer;
+        private readonly CoordinatePollingService _coordPolling;
         private readonly IOcrEngine _ocrEngine;
         private readonly FrameHub _frameHub;
         private readonly HotkeyService _hotkeyService;
@@ -142,7 +125,6 @@ namespace NG_bear.core
             _windowTarget = windowTarget;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
-            _coordRecognizer = coordRecognizer;
             _ocrEngine = ocrEngine;
             _frameHub = frameHub;
             _hotkeyService = hotkeyService;
@@ -153,9 +135,15 @@ namespace NG_bear.core
             _loginScreenMonitor = loginScreenMonitor;
             _chatWindowMonitor = chatWindowMonitor;
 
+            // 显隐策略与坐标轮询：策略是纯规则，服务只负责识别与去重
+            _visibility = new HudVisibilityPolicy();
+            _coordPolling = new CoordinatePollingService(
+                coordRecognizer, instanceManager, gameStateMachine, _visibility,
+                logService, () => IsLogEditMode);
+            _coordPolling.CoordinateUpdated += OnCoordinateUpdated;
+
             // 三个职责各自独立：跟随只管位置，策略只管显隐结论，标点 HUD 只管那个独立窗口
             _follower = new HudWindowFollower(windowManager, logService, GetHudWindowHandle);
-            _visibility = new HudVisibilityPolicy();
             _waypointHud = new WaypointHudCoordinator(
                 windowManager, waypointService, waypointPathService, hotkeyService,
                 () => _follower.TrackedHwnd);
@@ -284,10 +272,8 @@ namespace NG_bear.core
             StartWatchdog();
             StartMapStaleTimer();
 
-            // 坐标识别：后台循环，结果写入日志并供地图 HUD 使用
-            var coordCts = new CancellationTokenSource();
-            _coordCts = coordCts;
-            _ = Task.Run(() => CoordLoopAsync(coordCts));
+            // 坐标识别：由独立服务轮询，结果通过事件回到 UI 线程更新地图
+            _coordPolling.Start();
 
             // OCR 预热：模型加载约 1.5s，放后台跑，进世界后第一帧坐标识别不用再等这一下
             _ = Task.Run(() => _ocrEngine.WarmUpLine());
@@ -339,7 +325,7 @@ namespace NG_bear.core
                 _waypointHud.Attach(target, _hudWindow.MapHud);
 
             // 换窗口后坐标去重状态作废：第一帧必须能推到地图上
-            ResetCoordinateDedupe();
+            _coordPolling.ResetDedupe();
             SyncMapVisibility();
 
             _logService.Detail("多开", active == null
@@ -370,21 +356,13 @@ namespace NG_bear.core
 
             _waypointService.Changed -= OnWaypointDataChanged;
 
-            // 坐标循环再停：OCR 较重，停辅助后不应再占用资源
-            _coordCts?.Cancel();
-            _coordCts = null;
+            // 坐标轮询再停：OCR 较重，停辅助后不应再占用资源
+            _coordPolling.Stop();
 
             // 先摘钩子再关窗口：否则最后一次位置回调可能落在已经关闭的窗口上
             _follower.Stop();
 
             CloseHud();
-
-            // 坐标去重状态也复位：重新启动后第一帧坐标要能推给地图
-            _lastCoordX = int.MinValue;
-            _lastCoordY = int.MinValue;
-            _lastCoordZ = int.MinValue;
-            _lastCoordWorld = "";
-            _lastCoordWorldNumber = int.MinValue;
 
             // 布局编辑态跟着窗口一起收掉，主界面按钮同步复位
             IsLogEditMode = false;
@@ -1025,14 +1003,24 @@ namespace NG_bear.core
                 _hudWindow.MapHud.Visibility = target;
         }
 
-        /// <summary>切窗口后清空坐标去重状态：新窗口的第一帧必须能推到地图上</summary>
-        private void ResetCoordinateDedupe()
+        /// <summary>
+        /// 坐标轮询服务识别到新坐标（识别线程）：切回 UI 线程更新对应实例的地图数据。
+        /// 用 BeginInvoke 而不是 Invoke：识别线程不阻塞等待 UI。
+        /// </summary>
+        private void OnCoordinateUpdated(GameInstance instance, CoordinateResult coordinate)
         {
-            _lastCoordX = int.MinValue;
-            _lastCoordY = int.MinValue;
-            _lastCoordZ = int.MinValue;
-            _lastCoordWorld = "";
-            _lastCoordWorldNumber = int.MinValue;
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            _ = dispatcher.BeginInvoke(new Action(() =>
+            {
+                instance.MapData.UpdateCoordinate(
+                    coordinate.X, coordinate.Y, coordinate.Z,
+                    coordinate.WorldName, coordinate.WorldNumber);
+
+                // 第一帧坐标到手时地图还是隐藏的，这里直接补一次显示
+                SyncMapVisibility();
+            }));
         }
 
         /// <summary>
@@ -1138,125 +1126,10 @@ namespace NG_bear.core
             _mapStaleTimer.Start();
         }
 
-        /// <summary>
-        /// 坐标识别循环：只做识别和细节日志，不碰任何 UI。
-        /// 每轮重新判断窗口 / 前台；识别失败直接跳过，单轮异常也只记一条，绝不让循环退出。
-        /// </summary>
-        private async Task CoordLoopAsync(CancellationTokenSource cts)
-        {
-            var token = cts.Token;
-
-            try
-            {
-                while (!token.IsCancellationRequested)
-                {
-                    try
-                    {
-                        // 每次执行前查询能力：登录 / Unknown 状态不截图、不 OCR。
-                        // 布局编辑时同样暂停：识别结果不推 UI，轨迹 / 任务全部冻结
-                        if (!_gameStateMachine.CanExecute(GameCapability.Coordinates) || IsLogEditMode)
-                        {
-                            try { await Task.Delay(CoordIntervalMs, token); }
-                            catch (TaskCanceledException) { break; }
-                            continue;
-                        }
-
-                        // 只识别前台实例：后台窗口不截图、不 OCR，坐标数据也不会串到别的窗口
-                        GameInstance? instance = _instanceManager.ActiveInstance;
-                        var coord = instance == null
-                            ? new CoordinateResult()
-                            : _coordRecognizer.Recognize(instance.Hwnd);
-
-                        if (instance != null && coord.IsFound)
-                        {
-                            // 记录识别成功的时间：地图显隐按它判断坐标是否新鲜
-                            _visibility.MarkCoordinateFound();
-
-                            _logService.Detail("坐标",
-                                $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coord.X} Y:{coord.Y} Z:{coord.Z} | {coord.WorldName}-{coord.WorldNumber}");
-
-                            // 传送判定：XYZ 三维距离超过 50 只记日志；
-                            // 轨迹断开、清空旧轨迹由 MapViewModel 自己处理。
-                            // 世界编号 OCR 会抖（3 偶尔读成 0），这里只比世界名
-                            bool sameWorld = !string.IsNullOrEmpty(coord.WorldName)
-                                && string.Equals(coord.WorldName, _lastCoordWorld, StringComparison.Ordinal);
-
-                            if (sameWorld && _lastCoordX != int.MinValue)
-                            {
-                                long dx = (long)coord.X - _lastCoordX;
-                                long dy = (long)coord.Y - _lastCoordY;
-                                long dz = (long)coord.Z - _lastCoordZ;
-
-                                if (dx * dx + dy * dy + dz * dz >
-                                    (long)CoordTeleportDistance * CoordTeleportDistance)
-                                {
-                                    _logService.Detail("坐标",
-                                        $"传送: ({_lastCoordX},{_lastCoordY},{_lastCoordZ}) -> " +
-                                        $"({coord.X},{coord.Y},{coord.Z})，轨迹断开");
-                                }
-                            }
-
-                            // 坐标没变就不推 UI：高速循环下每帧重建轨迹会把 Dispatcher 塞满，
-                            // 反而让界面掉帧；朝向 / 轨迹本来也只在移动时才需要更新
-                            bool changed = coord.X != _lastCoordX
-                                || coord.Y != _lastCoordY
-                                || coord.Z != _lastCoordZ
-                                || coord.WorldNumber != _lastCoordWorldNumber
-                                || !string.Equals(coord.WorldName, _lastCoordWorld, StringComparison.Ordinal);
-
-                            if (changed)
-                            {
-                                _lastCoordX = coord.X;
-                                _lastCoordY = coord.Y;
-                                _lastCoordZ = coord.Z;
-                                _lastCoordWorld = coord.WorldName;
-                                _lastCoordWorldNumber = coord.WorldNumber;
-
-                                MapViewModel targetMap = instance.MapData;
-
-                                // 更新地图数据必须在 UI 线程：ViewModel 里要改 ObservableCollection。
-                                // 用 BeginInvoke 而不是 Invoke：识别线程不阻塞等待 UI
-                                var dispatcher = Application.Current?.Dispatcher;
-                                if (dispatcher != null)
-                                {
-                                    _ = dispatcher.BeginInvoke(new Action(() =>
-                                    {
-                                        targetMap.UpdateCoordinate(
-                                            coord.X, coord.Y, coord.Z, coord.WorldName, coord.WorldNumber);
-
-                                        // 第一帧坐标到手时地图还是隐藏的，这里直接补一次显示
-                                        SyncMapVisibility();
-                                    }));
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        // 截图 / OCR 异常不能把循环带死，下一轮继续
-                        _logService.Detail("坐标", $"识别异常: {ex.Message}");
-                    }
-
-                    try
-                    {
-                        await Task.Delay(CoordIntervalMs, token);
-                    }
-                    catch (TaskCanceledException)
-                    {
-                        break;
-                    }
-                }
-            }
-            finally
-            {
-                // 只在循环彻底退出后释放：Stop 里只 Cancel，不 Dispose，
-                // 否则 Task.Delay 正拿着 token 时会抛 ObjectDisposedException
-                cts.Dispose();
-            }
-        }
-
         public void Dispose()
         {
+            _coordPolling.CoordinateUpdated -= OnCoordinateUpdated;
+            _coordPolling.Dispose();
             Stop();
         }
     }

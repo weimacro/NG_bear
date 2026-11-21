@@ -26,10 +26,10 @@ core/
  │              Steps/FillInputBoxStep（填输入框并校验，账号切换是第一个 Recipe）
  ├─ Recognition/ LoginScreenMonitor、ChatWindowMonitor、OCR 引擎、模板匹配
  ├─ Account/    JsonAccountRepository + AccountStore（账号唯一数据入口，HUD/管理页共享）+ 后台切号
- ├─ Map/        标点 / 路径 / 坐标识别
+ ├─ Map/        标点 / 路径 / 坐标识别 + CoordinatePollingService（坐标轮询）+ CoordinateChangeTracker（去重/传送）
  ├─ MultiInstance/ 多开实例、统一输入出口
  ├─ Hud/        HUD 跟随、显隐策略、标点窗口协调
- └─ HudManager.cs  HUD 生命周期编排（后续按 HudSessionHost / HudPresenter 拆分）
+ └─ HudManager.cs  HUD 生命周期编排（坐标轮询已抽出；后续再拆 HudSessionHost / HudPresenter）
 Views/       XAML 与 code-behind（HUD 控件、页面、样式）
 ViewModels/  页面与 HUD 的数据管家
 tests/       单元测试（不含实机验证）
