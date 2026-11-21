@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using NG_bear.core.Map;
+using NG_bear.core.Platform;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
 using System;
@@ -35,20 +36,15 @@ namespace NG_bear.Views.Windows
     {
         // Alt+V 组合键：轮询式全局热键（游戏窗口拥有前台焦点，收不到普通按键事件）。
         // 用组合键而不是单字母：单字母和输入法 / 游戏按键完全无法可靠区分
-        private const int Vk_V = 0x56;
-        private const int Vk_Menu = 0x12;   // Alt
-        private const int HotkeyPollMs = 100;
-
         private readonly IWindowManager _windowManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _pathService;
+        private readonly HotkeyService _hotkeyService;
+        private IDisposable? _hotkey;
 
         private MapViewModel? _viewModel;
         private MapHudView? _mapHud;
         private MapHudView? _subscribedMapHud;
-
-        private DispatcherTimer? _vKeyTimer;
-        private bool _vKeyDown;
 
         private bool _visible;
         private bool _pinned;
@@ -75,17 +71,22 @@ namespace NG_bear.Views.Windows
         public WaypointHudWindow(
             IWindowManager windowManager,
             WaypointService waypointService,
-            WaypointPathService pathService)
+            WaypointPathService pathService,
+            HotkeyService hotkeyService)
         {
             InitializeComponent();
 
             _windowManager = windowManager;
             _waypointService = waypointService;
             _pathService = pathService;
+            _hotkeyService = hotkeyService;
             _waypointService.Changed += OnWaypointDataChanged;
 
-            // 热键轮询不依赖窗口是否可见：窗口创建后就开始监听 Alt+V
-            StartHotkeyWatcher();
+            // 热键不依赖窗口是否可见：窗口创建后就开始监听 Alt+V（IsTextInputFocused 在轮询时再判断）
+            _hotkey = _hotkeyService.Register(
+                new[] { VirtualKeys.Menu, VirtualKeys.V },
+                TogglePinned,
+                () => CanHandleHotkey?.Invoke() != false && !IsTextInputFocused());
         }
 
         /// <summary>
@@ -204,50 +205,6 @@ namespace NG_bear.Views.Windows
         {
             if (_recordingWaypointId != null || _trackingWaypointId != null) return;
             HideImmediate();
-        }
-
-        // ===== V 键 =====
-
-        private void StartHotkeyWatcher()
-        {
-            if (_vKeyTimer != null) return;
-
-            // Normal 而不是 Background：面板自己成为前台后，输入法 / 动画 / 重绘
-            // 会持续占用消息队列，Background 优先级的轮询会被一直往后排，
-            // 按 Alt+V 就出现「要等一会儿才响应」甚至完全不动的情况
-            _vKeyTimer = new DispatcherTimer(DispatcherPriority.Normal)
-            {
-                Interval = TimeSpan.FromMilliseconds(HotkeyPollMs)
-            };
-            _vKeyTimer.Tick += (_, _) => PollVKey();
-            _vKeyTimer.Start();
-        }
-
-        private void StopHotkeyWatcher()
-        {
-            if (_vKeyTimer == null) return;
-
-            _vKeyTimer.Stop();
-            _vKeyTimer = null;
-        }
-
-        private void PollVKey()
-        {
-            bool down = (GetAsyncKeyState(Vk_V) & 0x8000) != 0;
-            bool altDown = (GetAsyncKeyState(Vk_Menu) & 0x8000) != 0;
-
-            // 必须是「Alt 按着 + V 刚按下」：单按 V 只是游戏里的普通按键或输入法输入，
-            // 完全不参与热键判定，这样就不用去猜当前是不是在打字
-            bool pressed = down && altDown && !_vKeyDown;
-            _vKeyDown = down;
-
-            if (!pressed) return;
-            if (CanHandleHotkey?.Invoke() == false) return;
-
-            // 本程序自己的输入框里打字时，Alt+V 也不应该误触
-            if (IsTextInputFocused()) return;
-
-            TogglePinned();
         }
 
         private static bool IsTextInputFocused()
@@ -687,7 +644,8 @@ namespace NG_bear.Views.Windows
         protected override void OnClosed(EventArgs e)
         {
             SaveRecordingIfAny();
-            StopHotkeyWatcher();
+            _hotkey?.Dispose();
+            _hotkey = null;
 
             _waypointService.Changed -= OnWaypointDataChanged;
 

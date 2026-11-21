@@ -72,6 +72,8 @@ public partial class App : Application
         // 单帧总线：唯一截图的地方，识别器统一从这里借帧
         builder.Services.AddSingleton<FrameHub>();
         builder.Services.AddSingleton<IFrameProvider>(sp => sp.GetRequiredService<FrameHub>());
+        // 全局热键：全程序唯一的轮询定时器（F9 / F6 / Alt+V / Ctrl+Shift+D 都走它）
+        builder.Services.AddSingleton<HotkeyService>();
         builder.Services.AddSingleton<IInputSimulator, InputSimulator>();//注册输入模拟服务
 
         // 日志服务：单例。日志既给 HUD 显示，也按天落到 %AppData%\NG_bear\logs\，
@@ -252,6 +254,9 @@ public partial class App : Application
 
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
             mainWindow.Show();
+
+            // 热键轮询是 UI 线程定时器：主窗口建好之后再启动
+            _host.Services.GetRequiredService<HotkeyService>().Start();
 
             // 不再在这里强制启动：状态机与 HUD 的启停交给主界面的「启动辅助」按钮（MainWindow）
         }

@@ -1,4 +1,5 @@
 using NG_bear.core.Map;
+using NG_bear.core.Platform;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
 using NG_bear.Views.Hud;
@@ -17,6 +18,7 @@ namespace NG_bear.core.Hud
         private readonly IWindowManager _windowManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _pathService;
+        private readonly HotkeyService _hotkeyService;
         private readonly Func<IntPtr> _trackedHwnd;
 
         private WaypointHudWindow? _window;
@@ -25,11 +27,13 @@ namespace NG_bear.core.Hud
             IWindowManager windowManager,
             WaypointService waypointService,
             WaypointPathService pathService,
+            HotkeyService hotkeyService,
             Func<IntPtr> trackedHwnd)
         {
             _windowManager = windowManager;
             _waypointService = waypointService;
             _pathService = pathService;
+            _hotkeyService = hotkeyService;
             _trackedHwnd = trackedHwnd;
         }
 
@@ -41,7 +45,7 @@ namespace NG_bear.core.Hud
             if (_window != null) return;
 
             _window = new WaypointHudWindow(
-                _windowManager, _waypointService, _pathService)
+                _windowManager, _waypointService, _pathService, _hotkeyService)
             {
                 ShowActivated = false,
                 // V 只在游戏前台（或前台是本程序 HUD）时响应，避免在主界面输入时误触发

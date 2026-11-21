@@ -1,6 +1,7 @@
 using NG_bear.core;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
+using NG_bear.core.Platform;
 using NG_bear.core.Plugins;
 using NG_bear.core.Window;
 using NG_bear.Views.Dev;
@@ -22,14 +23,8 @@ namespace NG_bear
 {
     public partial class MainWindow : FluentWindow
     {
-        // 主控台（多开预览）开关热键：F9。
-        private const int VkF9 = 0x78;
+        // 主控台（多开预览）开关热键：F9
         private const int PreviewFps = 5;
-
-        // 内部样式目录快捷键：Ctrl+Shift+D（开发用，不进入正式导航）
-        private const int VkControl = 0x11;
-        private const int VkShift = 0x10;
-        private const int VkD = 0x44;
 
         // 游戏路径的持久化位置：与账号文件同目录（%AppData%\NG_bear\）
         private static readonly string SettingsDirectory = Path.Combine(
@@ -60,11 +55,11 @@ namespace NG_bear
         // 运行中检测插件目录是否出现
         private DispatcherTimer? _pluginWatchTimer;
 
-        // F9 轮询：用 GetAsyncKeyState 轮询，不注册全局热键、不改变游戏输入
-        private DispatcherTimer? _consoleHotkeyTimer;
-        private bool _consoleKeyDown;
+        // 热键统一由 HotkeyService 轮询（F9 主控台 / Ctrl+Shift+D 样式目录）
+        private readonly HotkeyService _hotkeyService;
+        private IDisposable? _consoleHotkey;
+        private IDisposable? _catalogHotkey;
         private bool _consoleVisible;
-        private bool _catalogKeyDown;
 
         private bool _isRunning = false;
 
@@ -76,7 +71,8 @@ namespace NG_bear
             InputCompatService inputCompatService,
             WaypointService waypointService,
             WaypointPathService waypointPathService,
-            AccountManagerViewModel accountViewModel)
+            AccountManagerViewModel accountViewModel,
+            HotkeyService hotkeyService)
         {
             InitializeComponent();
             _hudManager = hudManager;
@@ -84,6 +80,7 @@ namespace NG_bear
             _instanceManager = instanceManager;
             _pluginHost = pluginHost;
             _inputCompatService = inputCompatService;
+            _hotkeyService = hotkeyService;
 
             // 插件页只在用户安装了可选插件后出现：默认不显示，首页不再挂任何插件入口
             NavPlugins.Visibility = Directory.Exists(_pluginHost.InstallDirectory)
@@ -106,7 +103,11 @@ namespace NG_bear
             _instanceManager.AllInstances.CollectionChanged += (_, _) => UpdateInstanceHeader();
             UpdateInstanceHeader();
 
-            StartConsoleHotkey();
+            // F9 只在辅助运行中生效；Ctrl+Shift+D 是开发用样式目录，任何时候都能开
+            _consoleHotkey = _hotkeyService.Register(
+                new[] { VirtualKeys.F9 }, ToggleConsole, () => _isRunning);
+            _catalogHotkey = _hotkeyService.Register(
+                new[] { VirtualKeys.Control, VirtualKeys.Shift, VirtualKeys.D }, ShowStyleCatalog);
 
             // 右键「完成调整」等入口也会改变编辑态，按钮文案跟着同步
             _hudManager.LogEditModeChanged += OnLogEditModeChanged;
@@ -115,7 +116,10 @@ namespace NG_bear
             // 主窗口关闭后不再需要预览帧
             Closed += (_, _) =>
             {
-                StopConsoleHotkey();
+                _consoleHotkey?.Dispose();
+                _consoleHotkey = null;
+                _catalogHotkey?.Dispose();
+                _catalogHotkey = null;
                 _instanceManager.SetPreviewAll(false);
 
                 // 退出时关掉拦截面，别把游戏留在“假装激活”的状态
@@ -319,48 +323,6 @@ namespace NG_bear
             VersionTextBlock.Text = version is null
                 ? "v1.0"
                 : $"v{version.Major}.{version.Minor}.{version.Build}";
-        }
-
-        private void StartConsoleHotkey()
-        {
-            if (_consoleHotkeyTimer != null) return;
-
-            _consoleHotkeyTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(100)
-            };
-            _consoleHotkeyTimer.Tick += (_, _) => PollConsoleHotkey();
-            _consoleHotkeyTimer.Start();
-        }
-
-        private void StopConsoleHotkey()
-        {
-            if (_consoleHotkeyTimer == null) return;
-
-            _consoleHotkeyTimer.Stop();
-            _consoleHotkeyTimer = null;
-        }
-
-        private void PollConsoleHotkey()
-        {
-            bool down = (GetAsyncKeyState(VkF9) & 0x8000) != 0;
-            bool pressed = down && !_consoleKeyDown;
-            _consoleKeyDown = down;
-
-            // 辅助没启动时按 F9 不做事：没有实例，打开也只是一块空面板
-            if (pressed && _isRunning) ToggleConsole();
-
-            // 样式目录：Ctrl+Shift+D，任何时候都能打开（开发速查）
-            bool catalogDown = IsKeyDown(VkControl) && IsKeyDown(VkShift) && IsKeyDown(VkD);
-            bool catalogPressed = catalogDown && !_catalogKeyDown;
-            _catalogKeyDown = catalogDown;
-
-            if (catalogPressed) ShowStyleCatalog();
-        }
-
-        private static bool IsKeyDown(int vk)
-        {
-            return (GetAsyncKeyState(vk) & 0x8000) != 0;
         }
 
         /// <summary>把内部样式目录显示在页面宿主里；不加入左侧导航，也不改变业务状态</summary>

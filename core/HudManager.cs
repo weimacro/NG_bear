@@ -54,6 +54,7 @@ namespace NG_bear.core
         private readonly CoordinateRecognizer _coordRecognizer;
         private readonly IOcrEngine _ocrEngine;
         private readonly FrameHub _frameHub;
+        private readonly HotkeyService _hotkeyService;
         private readonly GameInstanceManager _instanceManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
@@ -126,6 +127,7 @@ namespace NG_bear.core
             CoordinateRecognizer coordRecognizer,
             IOcrEngine ocrEngine,
             FrameHub frameHub,
+            HotkeyService hotkeyService,
             GameInstanceManager instanceManager,
             WaypointService waypointService,
             WaypointPathService waypointPathService,
@@ -143,6 +145,7 @@ namespace NG_bear.core
             _coordRecognizer = coordRecognizer;
             _ocrEngine = ocrEngine;
             _frameHub = frameHub;
+            _hotkeyService = hotkeyService;
             _instanceManager = instanceManager;
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
@@ -154,7 +157,7 @@ namespace NG_bear.core
             _follower = new HudWindowFollower(windowManager, logService, GetHudWindowHandle);
             _visibility = new HudVisibilityPolicy();
             _waypointHud = new WaypointHudCoordinator(
-                windowManager, waypointService, waypointPathService,
+                windowManager, waypointService, waypointPathService, hotkeyService,
                 () => _follower.TrackedHwnd);
 
             _follower.Moved += OnHudWindowMoved;

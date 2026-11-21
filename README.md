@@ -18,7 +18,8 @@ scripts/run-tests.ps1            # 单元测试 + 报告（tests/reports/latest.
 core/
  ├─ Platform/   NativeMethods（唯一 P/Invoke）  JsonFile / DataStore<T>（原子 JSON 持久化）
  │              WindowTarget（操作哪个窗口）  FrameHub / IFrameProvider（单帧总线，唯一截图处）
- │              （规划中：HotkeyService）
+ │              HotkeyService（全局热键唯一轮询）  VirtualKeys（虚拟键码）
+ │              （待迁移：HUD 控制台的 F6 轮询与低层键盘钩子耦合）
  ├─ Vision/     TemplateStore（一图一解码）  TemplateProbe（匹配+ROI+多尺度+去抖）
  ├─ StateMachine/ GameStateMachine（状态+能力中心）+ StateConfirmation（状态去抖/迟滞）
  ├─ Recognition/ LoginScreenMonitor、ChatWindowMonitor、OCR 引擎、模板匹配

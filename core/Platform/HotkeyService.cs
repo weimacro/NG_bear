@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Threading;
+
+namespace NG_bear.core.Platform
+{
+    /// <summary>
+    /// 轮询式全局热键服务：单键 / 组合键统一在这里判定，边沿触发（按一下只回调一次）。
+    ///
+    /// 为什么不用 RegisterHotKey：游戏窗口长期占前台，RegisterHotKey 会抢走按键、改变游戏输入；
+    /// 为什么不用低层键盘钩子做通用热键：钩子只服务「控制台打开期间吞键」这一特殊场景。
+    /// 全项目只允许存在这一个热键轮询定时器（UI 线程，100ms）。
+    /// </summary>
+    public sealed class HotkeyService : IDisposable
+    {
+        public const int PollIntervalMs = 100;
+
+        private readonly DispatcherTimer _timer;
+        private readonly List<Binding> _bindings = new();
+        private readonly Func<int, bool> _isKeyDown;
+        private bool _disposed;
+
+        /// <param name="isKeyDown">按键状态来源；测试可注入假实现，运行期用 GetAsyncKeyState。</param>
+        public HotkeyService(Func<int, bool>? isKeyDown = null)
+        {
+            _isKeyDown = isKeyDown ?? (vk => (NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0);
+            _timer = new DispatcherTimer(DispatcherPriority.Input)
+            {
+                Interval = TimeSpan.FromMilliseconds(PollIntervalMs),
+            };
+            _timer.Tick += (_, _) => PollOnce();
+        }
+
+        public void Start()
+        {
+            if (_disposed) return;
+            _timer.Start();
+        }
+
+        public void Stop() => _timer.Stop();
+
+        /// <summary>
+        /// 注册一个热键。keys 全部按住才触发；canHandle 返回 false 时本次按键被忽略（需松开再按）。
+        /// 返回值 Dispose 后注销。
+        /// </summary>
+        public IDisposable Register(int[] keys, Action onPressed, Func<bool>? canHandle = null)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            var binding = new Binding(keys, onPressed, canHandle);
+            _bindings.Add(binding);
+            return new Registration(this, binding);
+        }
+
+        /// <summary>执行一轮轮询；DispatcherTimer 每次 Tick 调用，测试可直接调用。</summary>
+        public void PollOnce()
+        {
+            if (_disposed) return;
+            // 快照：回调里可能注销自己 / 注册新热键
+            foreach (Binding binding in _bindings.ToArray())
+            {
+                bool down = binding.Keys.All(IsKeyDown);
+                bool pressed = down && !binding.WasDown;
+                binding.WasDown = down;
+
+                if (!pressed) continue;
+                if (binding.CanHandle?.Invoke() == false) continue;
+
+                try
+                {
+                    binding.OnPressed();
+                }
+                catch
+                {
+                    // 热键回调异常不能打断整个轮询
+                }
+            }
+        }
+
+        private bool IsKeyDown(int virtualKey) => _isKeyDown(virtualKey);
+
+        private void Unregister(Binding binding) => _bindings.Remove(binding);
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            Stop();
+            _bindings.Clear();
+        }
+
+        private sealed class Binding
+        {
+            public Binding(int[] keys, Action onPressed, Func<bool>? canHandle)
+            {
+                Keys = keys;
+                OnPressed = onPressed;
+                CanHandle = canHandle;
+            }
+
+            public int[] Keys { get; }
+            public Action OnPressed { get; }
+            public Func<bool>? CanHandle { get; }
+            public bool WasDown { get; set; }
+        }
+
+        private sealed class Registration : IDisposable
+        {
+            private readonly HotkeyService _owner;
+            private Binding? _binding;
+
+            public Registration(HotkeyService owner, Binding binding)
+            {
+                _owner = owner;
+                _binding = binding;
+            }
+
+            public void Dispose()
+            {
+                Binding? binding = _binding;
+                if (binding == null) return;
+                _binding = null;
+                _owner.Unregister(binding);
+            }
+        }
+    }
+}
