@@ -17,17 +17,24 @@ namespace NG_bear.core.Recognition
 
     /// <summary>
     /// 独立识别聊天窗口开 / 关状态，只负责输出状态，不直接控制 HUD 或游戏输入。
-    /// 两模板都未命中时保持最后一次有效状态；离开世界内或停止时复位为 Unknown。
+    ///
+    /// 它不依赖状态机：任何界面都按「聊天模板是否可见」实时给结论。
+    /// 短时间遮挡（特效 / 过场）保持最后一次有效状态；连续多帧无匹配（约 300ms）才复位 Unknown。
+    /// 日志 HUD 直接订阅本识别器的结果做显隐，不再等状态机慢半拍。
     /// </summary>
     public sealed class ChatWindowMonitor : IDisposable
     {
         public const int IntervalMs = 50;
         public const int MultiScaleFallbackMs = 1500;
+
+        // 连续多少帧「两个模板都没命中」才把状态复位成 Unknown：
+        // 50ms × 6 = 300ms，既能过滤瞬时遮挡，又保证聊天打开/关闭时 HUD 及时响应。
+        public const int UnknownAfterMisses = 6;
+
         private static readonly double[] FallbackScales = { 0.85, 1.15, 1.35 };
 
         private readonly StateTemplate _chatOpen;
         private readonly StateTemplate _chatClosed;
-        private readonly IGameStateGate _gameStateGate;
         private readonly IFrameProvider _frames;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
@@ -36,6 +43,7 @@ namespace NG_bear.core.Recognition
         private CancellationTokenSource? _cts;
         private Task? _loopTask;
         private int _currentState;
+        private int _missStreak;
         private long _lastScaleFallbackAt;
         private long _lastErrorLogAt;
         private bool _disposed;
@@ -43,7 +51,6 @@ namespace NG_bear.core.Recognition
         public ChatWindowMonitor(
             StateTemplate chatOpen,
             StateTemplate chatClosed,
-            IGameStateGate gameStateGate,
             IFrameProvider frames,
             ITemplateMatcher matcher,
             ILogService logService,
@@ -51,17 +58,16 @@ namespace NG_bear.core.Recognition
         {
             _chatOpen = chatOpen;
             _chatClosed = chatClosed;
-            _gameStateGate = gameStateGate;
             _frames = frames;
             _matcher = matcher;
             _logService = logService;
             _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
-        /// <summary>最后一次有效状态；原始识别 Unknown 不会覆盖它。</summary>
+        /// <summary>最后一次有效状态；短时无匹配保持，连续多帧无匹配才复位 Unknown。</summary>
         public ChatWindowState CurrentState => (ChatWindowState)Volatile.Read(ref _currentState);
 
-        /// <summary>仅在有效状态改变或离开世界内复位时触发，运行在识别线程。</summary>
+        /// <summary>有效状态改变时触发，运行在识别线程；HUD 显隐据此实时刷新。</summary>
         public event Action<ChatWindowState>? Changed;
 
         public void Start()
@@ -70,6 +76,7 @@ namespace NG_bear.core.Recognition
                 return;
 
             _lastScaleFallbackAt = _timeProvider.GetTimestamp();
+            _missStreak = 0;
             _cts = new CancellationTokenSource();
             _loopTask = Task.Run(() => RunAsync(_cts.Token));
         }
@@ -114,12 +121,6 @@ namespace NG_bear.core.Recognition
 
         private void Tick()
         {
-            if (_gameStateGate.CurrentState != GameState.InWorld)
-            {
-                Apply(ChatWindowState.Unknown);
-                return;
-            }
-
             // 画面由 FrameHub 统一采集：窗口不可见 / 帧太旧时没有租约，不产生新结论，
             // 也不能在这里覆盖切出前的状态。
             using FrameLease lease = _frames.Acquire(200);
@@ -148,9 +149,16 @@ namespace NG_bear.core.Recognition
             if (next != ChatWindowState.Unknown)
             {
                 // 有效命中会中断持续未命中计时，下一次遮挡重新等待完整兜底间隔。
+                _missStreak = 0;
                 _lastScaleFallbackAt = now;
                 Apply(next, open.Confidence, closed.Confidence);
+                return;
             }
+
+            // 两模板都没命中：短时间遮挡保持原状态；连续多帧无匹配才复位（HUD 随之隐藏）
+            _missStreak++;
+            if (_missStreak >= UnknownAfterMisses)
+                Apply(ChatWindowState.Unknown);
         }
 
         /// <summary>同一帧的两份结果必须一起判定，避免两个独立布尔回调产生中间态。</summary>

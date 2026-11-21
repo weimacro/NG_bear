@@ -636,14 +636,14 @@ namespace NG_bear.core
 
             // ===== 组件层：窗口已可见，各 HUD 只管自己的业务 =====
             // 账号 HUD：控制台总开关 + 识别到登录界面，两条都满足才出现。
-            // 识别器 50ms 自己刷新，状态机只决定它是否运行
+            // 识别器 50ms 自己刷新，HUD 显隐直接跟随识别结果，不等状态机
             bool accountHudActive = _consoleCoordinator.AccountHudEnabled
                 && gameForeground
                 && _loginScreenMonitor.IsVisible
                 && _loginScreenMonitor.AnchorRect != System.Drawing.Rectangle.Empty;
+            // 日志 HUD 直接跟随聊天识别结果（50ms）：聊天打开就隐藏，关闭就显示
             bool logVisible = _visibility.ShouldShowLog(
                 _consoleCoordinator.LogHudEnabled,
-                _gameStateMachine.CurrentState,
                 _chatWindowMonitor.CurrentState,
                 IsLogEditMode);
 
@@ -915,12 +915,11 @@ namespace NG_bear.core
             bool gameForeground = TrackedHwnd != IntPtr.Zero
                 && _windowManager.IsForeground(TrackedHwnd);
 
-            // 布局编辑时不论控制台开关都显示地图面板，编辑结束再按开关状态收起；
-            // 非世界内（登录/加载中）即使残留旧坐标也不显示
+            // 布局编辑时不论控制台开关都显示地图面板，编辑结束再按开关状态收起。
+            // 地图显隐只看坐标新鲜度（坐标识别器在登录界面不产出坐标，地图自然不会出现）
             var target = (_consoleCoordinator.MapHudEnabled || IsLogEditMode)
                          && _visibility.ShouldShowMap(
                              _activeMap.HasData,
-                             _gameStateMachine.CurrentState,
                              gameForeground,
                              IsLogEditMode)
                 ? Visibility.Visible

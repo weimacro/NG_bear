@@ -54,19 +54,21 @@ namespace NG_bear.Tests
         }
 
         [Fact]
-        public void NonWorldState_StopsMatchingAndResetsToUnknown()
+        public void ConsecutiveMisses_ResetToUnknownAfterGrace()
         {
             using var fixture = new Fixture();
             fixture.Matcher.SetConfidence(fixture.OpenTemplate, 0.95);
             fixture.Monitor.Start();
             WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Open);
 
-            fixture.GameState = GameState.Login;
-            WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Unknown);
+            // 两模板都不命中：短时间内保持最后状态（避免特效遮挡导致 HUD 闪隐）
+            fixture.Matcher.SetConfidence(fixture.OpenTemplate, 0);
             int callsBefore = fixture.Matcher.Calls(fixture.OpenTemplate);
-            Thread.Sleep(140);
+            WaitFor(() => fixture.Matcher.Calls(fixture.OpenTemplate) >= callsBefore + 2);
+            Assert.Equal(ChatWindowState.Open, fixture.Monitor.CurrentState);
 
-            Assert.Equal(callsBefore, fixture.Matcher.Calls(fixture.OpenTemplate));
+            // 连续无匹配超过容差（50ms × 6）后复位 Unknown，HUD 会实时隐藏
+            WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Unknown);
         }
 
         [Fact]
@@ -171,23 +173,13 @@ namespace NG_bear.Tests
 
                 Hub = new FrameHub(new FakeWindowTarget(), WindowManager, Capture, LogService);
                 Hub.Start();
-
-                Gate = new FakeGate();
                 Monitor = new ChatWindowMonitor(
                     OpenTemplate,
                     ClosedTemplate,
-                    Gate,
                     Hub,
                     Matcher,
                     LogService,
                     TimeProvider);
-            }
-
-            public FakeGate Gate { get; }
-            public GameState GameState
-            {
-                get => Gate.CurrentState;
-                set => Gate.CurrentState = value;
             }
             public StateTemplate OpenTemplate { get; }
             public StateTemplate ClosedTemplate { get; }
@@ -204,11 +196,6 @@ namespace NG_bear.Tests
                 Monitor.Dispose();
                 Hub.Dispose();
             }
-        }
-
-        private sealed class FakeGate : IGameStateGate
-        {
-            public GameState CurrentState { get; set; } = GameState.InWorld;
         }
 
         private sealed class FakeWindowTarget : IWindowTarget
