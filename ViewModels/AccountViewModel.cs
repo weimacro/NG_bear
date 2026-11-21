@@ -49,17 +49,6 @@ namespace NG_bear.ViewModels
             _onSwitchRequested = onSwitchRequested;
         }
 
-        // 手动通知所有显示属性刷新（编辑后调用）
-        public void Refresh()
-        {
-            OnPropertyChanged(nameof(DisplayName));
-            OnPropertyChanged(nameof(OriginalAccountName));
-            OnPropertyChanged(nameof(OriginalPassword));
-            OnPropertyChanged(nameof(HasPassword));
-            OnPropertyChanged(nameof(MaskedAccountName));
-            OnPropertyChanged(nameof(ListDisplayName));
-        }
-
         // [RelayCommand] 会自动生成一个叫 SwitchCommand 的命令
         [RelayCommand]
         private void Switch()

@@ -101,6 +101,9 @@ public partial class App : Application
                 "NG_bear",
                 "accounts.json")));
 
+        // 账号数据统一入口：HUD 账号面板与主界面账号管理页共享同一份缓存与变更通知
+        builder.Services.AddSingleton<AccountStore>();
+
         // 账号切换：全程消息级输入（点击 + WM_CHAR + 退格），不抢焦点、不移动光标。
         // 后台切换要求登录界面在游戏失焦时仍处理消息（可选插件启用时最稳）。
         // 同样需要传两个模板图路径（随程序发布，见上面的 templateDir）

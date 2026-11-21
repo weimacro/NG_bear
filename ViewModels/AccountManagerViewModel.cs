@@ -11,19 +11,20 @@ namespace NG_bear.ViewModels
     /// <summary>
     /// 主窗口「账号管理」页的数据管家。
     ///
-    /// 和 HUD 里的账号列表互不相干：HUD 跟随登录界面显隐，这里是常驻管理入口。
-    /// 两者都直接读写同一个 IAccountRepository，改动会在下次进入页面 / 重启 HUD 时生效。
+    /// 账号数据统一走 <see cref="AccountStore"/>：HUD 账号面板与本页共享同一份数据，
+    /// 任何一处增删改都会通过 store 的 Changed 事件同步到另一处，不再各写一套读写逻辑。
     /// </summary>
     public partial class AccountManagerViewModel : ObservableObject
     {
-        private readonly IAccountRepository _repository;
+        private readonly AccountStore _accountStore;
         private readonly IAccountSwitcher _switcher;
 
-        public AccountManagerViewModel(IAccountRepository repository, IAccountSwitcher switcher)
+        public AccountManagerViewModel(AccountStore accountStore, IAccountSwitcher switcher)
         {
-            _repository = repository;
+            _accountStore = accountStore;
             _switcher = switcher;
 
+            _accountStore.Changed += OnAccountStoreChanged;
             ReloadAccounts();
             SelectedAccount = Accounts.FirstOrDefault();
             if (SelectedAccount == null)
@@ -106,23 +107,12 @@ namespace NG_bear.ViewModels
                 return;
             }
 
-            var all = _repository.Load();
-
             if (IsAddingNew)
             {
-                int maxOrder = all.Count > 0 ? all.Max(a => a.Order) : -1;
-                var account = new Account
-                {
-                    DisplayName = EditDisplayName,
-                    AccountName = EditAccountName,
-                    Password = EditPassword,
-                    Order = maxOrder + 1
-                };
-                all.Add(account);
-                _repository.Save(all);
+                Account created = _accountStore.Add(EditDisplayName, EditAccountName, EditPassword);
 
                 IsAddingNew = false;
-                LoadAndSelect(account.Id);
+                SelectById(created.Id);
                 StatusMessage = "已新建账号";
                 return;
             }
@@ -134,19 +124,13 @@ namespace NG_bear.ViewModels
                 return;
             }
 
-            var target = all.FirstOrDefault(a => a != null && a.Id == selected.Raw.Id);
-            if (target == null)
+            Guid id = selected.Raw.Id;
+            if (!_accountStore.Update(id, EditDisplayName, EditAccountName, EditPassword))
             {
                 StatusMessage = "账号已不存在，请刷新列表";
                 return;
             }
 
-            target.DisplayName = EditDisplayName;
-            target.AccountName = EditAccountName;
-            target.Password = EditPassword;
-            _repository.Save(all);
-
-            selected.Refresh();
             StatusMessage = "已保存";
         }
 
@@ -166,26 +150,16 @@ namespace NG_bear.ViewModels
                 return;
             }
 
-            var id = selected.Raw.Id;
-            var all = _repository.Load();
-            var target = all.FirstOrDefault(a => a != null && a.Id == id);
-            if (target != null)
-            {
-                all.Remove(target);
-                // 重新编号 Order，保持连续
-                for (int i = 0; i < all.Count; i++) all[i].Order = i;
-                _repository.Save(all);
-            }
-
             int index = Accounts.IndexOf(selected);
-            Accounts.Remove(selected);
+            Guid id = selected.Raw.Id;
+            _accountStore.Delete(id);
 
-            var next = Accounts.Count == 0
+            // store 已重建列表；选中被删账号后面的那一个
+            SelectedAccount = Accounts.Count == 0
                 ? null
                 : Accounts[Math.Min(index, Accounts.Count - 1)];
 
-            SelectedAccount = next;
-            if (next == null)
+            if (SelectedAccount == null)
             {
                 BeginAdd();
             }
@@ -216,18 +190,34 @@ namespace NG_bear.ViewModels
 
         // ========== 私有方法 ==========
 
-        private void ReloadAccounts()
+        private void OnAccountStoreChanged()
         {
-            Accounts.Clear();
-            foreach (var account in _repository.Load())
-                Accounts.Add(new AccountViewModel(account, _ => { }));
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(ReloadAccounts));
+                return;
+            }
+
+            ReloadAccounts();
         }
 
-        private void LoadAndSelect(Guid id)
+        private void ReloadAccounts()
         {
-            ReloadAccounts();
-            SelectedAccount = Accounts.FirstOrDefault(a => a.Raw.Id == id);
+            Guid? selectedId = SelectedAccount?.Raw.Id;
+
+            Accounts.Clear();
+            foreach (Account account in _accountStore.Accounts)
+                Accounts.Add(new AccountViewModel(account, _ => { }));
+
+            if (selectedId.HasValue)
+            {
+                SelectById(selectedId.Value);
+            }
         }
+
+        private void SelectById(Guid id)
+            => SelectedAccount = Accounts.FirstOrDefault(a => a.Raw.Id == id);
 
         private void LoadFields(AccountViewModel account)
         {

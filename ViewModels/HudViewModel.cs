@@ -22,16 +22,19 @@ namespace NG_bear.ViewModels
     // 整个 HUD 界面的数据管家
     public partial class HudViewModel : ObservableObject
     {
-        private readonly IAccountRepository _accountRepository;
+        private readonly AccountStore _accountStore;
         private readonly IAccountSwitcher _accountSwitcher;
 
         // 标记：本次编辑是否重置过密码（用于 HasUnsavedChanges 判断）
         private bool _passwordReset;
 
-        public HudViewModel(IAccountRepository repo, IAccountSwitcher switcher)
+        public HudViewModel(AccountStore accountStore, IAccountSwitcher switcher)
         {
-            _accountRepository = repo;
+            _accountStore = accountStore;
             _accountSwitcher = switcher;
+
+            // 主界面「账号管理」页改了账号，HUD 这边自动跟着刷新（以前要重启 HUD 才看得到）
+            _accountStore.Changed += OnAccountStoreChanged;
             ReloadAccounts();
         }
 
@@ -162,27 +165,15 @@ namespace NG_bear.ViewModels
                 return;
             }
 
-            var all = _accountRepository.Load();
-
             if (IsAddingNew)
             {
-                int maxOrder = all.Count > 0 ? all.Max(a => a.Order) : -1;
-                var newAccount = new Account
-                {
-                    DisplayName = EditDisplayName,
-                    AccountName = EditAccountName,
-                    Password = EditPassword,
-                    Order = maxOrder + 1
-                };
-                all.Add(newAccount);
-                _accountRepository.Save(all);
+                Account created = _accountStore.Add(EditDisplayName, EditAccountName, EditPassword);
 
-                var vm = new AccountViewModel(newAccount, OnSwitchRequested);
-                Accounts.Add(vm);
-                SelectedAccount = vm;
+                // store 的 Changed 已经重建过列表，这里把新账号选中
+                SelectAccountById(created.Id);
                 IsAddingNew = false;
                 _passwordReset = false;
-                IsPasswordEditable = !vm.HasPassword;
+                IsPasswordEditable = string.IsNullOrEmpty(created.Password);
                 EditPassword = "";
                 PasswordShouldClear?.Invoke();
                 IsDialogOpen = false;
@@ -191,24 +182,17 @@ namespace NG_bear.ViewModels
 
             if (SelectedAccount == null) return;
 
-            // 不重建列表，直接更新当前对象
-            var target = all.FirstOrDefault(a => a != null && a.Id == SelectedAccount.Raw.Id);
-            if (target == null) return;
-            target.DisplayName = EditDisplayName;
-            target.AccountName = EditAccountName;
-            if (_passwordReset || IsPasswordEditable)
-                target.Password = EditPassword;
-            _accountRepository.Save(all);
+            Guid id = SelectedAccount.Raw.Id;
+            bool setPassword = _passwordReset || IsPasswordEditable;
+            if (!_accountStore.Update(id, EditDisplayName, EditAccountName,
+                    setPassword ? EditPassword : null))
+            {
+                return;
+            }
 
-            // 同步内存对象
-            SelectedAccount.Raw.DisplayName = EditDisplayName;
-            SelectedAccount.Raw.AccountName = EditAccountName;
-            if (_passwordReset || IsPasswordEditable)
-                SelectedAccount.Raw.Password = EditPassword;
-            SelectedAccount.Refresh();
-
+            Account? updated = _accountStore.Find(id);
             _passwordReset = false;
-            IsPasswordEditable = !SelectedAccount.HasPassword;
+            IsPasswordEditable = string.IsNullOrEmpty(updated?.Password);
             EditPassword = "";
             PasswordShouldClear?.Invoke();
             IsDialogOpen = false;
@@ -226,17 +210,9 @@ namespace NG_bear.ViewModels
                 ConfirmButtons.YesNo, danger: true);
             if (choice != ConfirmChoice.Yes) return;
 
-            // 立即清空数据里的密码并保存
-            var rawId = selected.Raw.Id;
-            var all = _accountRepository.Load();
-            var target = all.FirstOrDefault(a => a != null && a.Id == rawId);
-            if (target != null)
-            {
-                target.Password = "";
-                _accountRepository.Save(all);
-            }
-            selected.Raw.Password = "";
-            selected.Refresh();
+            // 立即清空数据里的密码并保存（store 会通知列表刷新）
+            Guid rawId = selected.Raw.Id;
+            _accountStore.ClearPassword(rawId);
 
             _passwordReset = true;
             EditPassword = "";
@@ -256,21 +232,10 @@ namespace NG_bear.ViewModels
                 ConfirmButtons.YesNo, danger: true);
             if (choice != ConfirmChoice.Yes) return;
 
-            // Id 同样在弹框前取好，lambda 只引用局部变量
-            var rawId = selected.Raw.Id;
+            // Id 在弹框前取好，避免 await 期间选中项被收起 HUD 清空
+            Guid rawId = selected.Raw.Id;
+            _accountStore.Delete(rawId);
 
-            var all = _accountRepository.Load();
-            // a != null：文件里混入 null 脏数据时不至于直接 NRE
-            var target = all.FirstOrDefault(a => a != null && a.Id == rawId);
-            if (target != null)
-            {
-                all.Remove(target);
-                // 重新编号 Order，保持连续
-                for (int i = 0; i < all.Count; i++) all[i].Order = i;
-                _accountRepository.Save(all);
-            }
-
-            Accounts.Remove(selected);
             SelectedAccount = null;
 
             // 弹窗里删除时一并关掉，回到纯列表
@@ -293,13 +258,7 @@ namespace NG_bear.ViewModels
         /// </summary>
         public void SaveOrder()
         {
-            var all = _accountRepository.Load();
-            for (int i = 0; i < Accounts.Count; i++)
-            {
-                var target = all.FirstOrDefault(a => a != null && a.Id == Accounts[i].Raw.Id);
-                if (target != null) target.Order = i;
-            }
-            _accountRepository.Save(all);
+            _accountStore.Reorder(Accounts.Select(vm => vm.Raw.Id));
         }
 
         // 列表行要求切换账号（点击已选中行 / 切换按钮）时触发的切换
@@ -311,12 +270,35 @@ namespace NG_bear.ViewModels
 
         // ========== 私有方法 ==========
 
+        /// <summary>
+        /// store 变化（本页或其他页面改了账号）后重建列表，并尽量保留当前选中项。
+        /// </summary>
+        private void OnAccountStoreChanged()
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(ReloadAccounts));
+                return;
+            }
+
+            ReloadAccounts();
+        }
+
         private void ReloadAccounts()
         {
+            Guid? selectedId = SelectedAccount?.Raw.Id;
+
             Accounts.Clear();
-            foreach (var a in _accountRepository.Load())
-                Accounts.Add(new AccountViewModel(a, OnSwitchRequested));
+            foreach (Account account in _accountStore.Accounts)
+                Accounts.Add(new AccountViewModel(account, OnSwitchRequested));
+
+            if (selectedId.HasValue)
+                SelectAccountById(selectedId.Value);
         }
+
+        private void SelectAccountById(Guid id)
+            => SelectedAccount = Accounts.FirstOrDefault(vm => vm.Raw.Id == id);
 
         private void LoadEditFieldsFromSelected()
         {

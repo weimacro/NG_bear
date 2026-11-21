@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -63,8 +63,8 @@
 
   <!-- 主界面横幅：运行期按 BaseDirectory 读取，缺失时退回 DesignTokens 的渐变兜底 -->
   <ItemGroup>
-    <None Remove="Assets\banner_main.png" />
-    <Content Include="Assets\banner_main.png">
+    <None Remove="Assets\banner_main.jpg" />
+    <Content Include="Assets\banner_main.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

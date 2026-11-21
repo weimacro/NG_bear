@@ -25,7 +25,7 @@ core/
  ├─ Automation/  ActionKit（原子动作） Verifier（回读/像素断言） Recipe + StepRunner（配方执行）
  │              Steps/FillInputBoxStep（填输入框并校验，账号切换是第一个 Recipe）
  ├─ Recognition/ LoginScreenMonitor、ChatWindowMonitor、OCR 引擎、模板匹配
- ├─ Account/    账号仓储与后台切号
+ ├─ Account/    JsonAccountRepository + AccountStore（账号唯一数据入口，HUD/管理页共享）+ 后台切号
  ├─ Map/        标点 / 路径 / 坐标识别
  ├─ MultiInstance/ 多开实例、统一输入出口
  ├─ Hud/        HUD 跟随、显隐策略、标点窗口协调

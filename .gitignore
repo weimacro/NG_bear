@@ -19,3 +19,7 @@ Desktop.ini
 
 # ===== 测试产物（每次 run-tests.ps1 生成）=====
 tests/reports/
+
+# ===== 本地截图 / 崩溃报告（不该入库）=====
+.screenshots/
+crashReports/

@@ -293,7 +293,7 @@ namespace NG_bear
         /// <summary>加载首页横幅；文件缺失或解码失败时保留设计变量里的渐变兜底</summary>
         private void LoadBanner()
         {
-            string bannerPath = Path.Combine(AppContext.BaseDirectory, "Assets", "banner_main.png");
+            string bannerPath = Path.Combine(AppContext.BaseDirectory, "Assets", "banner_main.jpg");
             if (!File.Exists(bannerPath)) return;
 
             try
