@@ -1,10 +1,10 @@
 using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.StateMachine;
+using NG_bear.core.Vision;
 using NG_bear.core.Window;
 using OpenCvSharp;
 using System.Drawing;
-using Rect = OpenCvSharp.Rect;
 
 namespace NG_bear.core.Recognition
 {
@@ -19,17 +19,8 @@ namespace NG_bear.core.Recognition
     /// <summary>
     /// 登录界面识别器：独立于状态机与 HUD，只负责回答「现在是不是登录界面」和「按钮贴哪里」。
     ///
-    /// 与状态机的分工：
-    ///   - 状态机用 300ms 长线判定登录 / 世界内，只决定本识别器能否运行；
-    ///   - 本识别器 50ms 刷新，在自己的节奏里实时给出显隐结论。
-    ///
-    /// 搜索范围自适应：
-    ///   - 没有已知位置时全图扫描，命中那一帧同时确定搜索窗口，并直接计入确认帧数；
-    ///   - 之后只在命中位置附近的局部窗口里匹配，窗口取模板尺寸的 3 倍；
-    ///   - 局部窗口连续 3 次匹配不到，作废窗口，下一轮重新全图定位。
-    ///
-    /// 同时匹配全部登录界面模板（用户名 / 密码 / 登录按钮 / 左上锚点 / 选服务器 / 选角色），
-    /// 任意一张命中就认为登录界面还在，避免单张模板被遮挡或改字时按钮闪没。
+    /// 判定全部交给 <see cref="TemplateProbe"/>：多模板任一命中、首帧全图、命中后局部跟踪、
+    /// 连续 3 帧确认显示 / 4 帧确认隐藏。本类只保留「聚合 + 锚点优先级 + 对外事件」。
     /// </summary>
     public sealed class LoginScreenMonitor : IDisposable
     {
@@ -39,12 +30,9 @@ namespace NG_bear.core.Recognition
         private const int ShowConfirmTicks = 3;
         private const int HideConfirmTicks = 4;
 
-        // 局部窗口连续这么多次匹配不到，就回到全图重新定位
-        private const int RoiResetTicks = 3;
-
         // 局部窗口相对模板尺寸的倍数，留出窗口轻微移动 / 界面微调的空间
         private const int SearchRectScale = 3;
-        private const int MinSearchRectSize = 32;
+        private const int RoiResetTicks = 3;
 
         // 账号按钮锚点优先级：用户名框 → 密码框 → 登录按钮
         private static readonly string[] AnchorPriority =
@@ -75,6 +63,7 @@ namespace NG_bear.core.Recognition
             ITemplateMatcher matcher,
             ILogService logService,
             GameStateMachine stateMachine,
+            TemplateStore templateStore,
             IEnumerable<LoginScreenTemplate> templates)
         {
             _windowManager = windowManager;
@@ -83,7 +72,7 @@ namespace NG_bear.core.Recognition
             _logService = logService;
             _stateMachine = stateMachine;
 
-            _templates = templates.Select(Load).ToList();
+            _templates = templates.Select(t => new Entry(t, templateStore)).ToList();
             if (_templates.Count == 0)
                 throw new ArgumentException("至少需要一张登录界面模板", nameof(templates));
             if (!_templates.Any(t => AnchorPriority.Contains(t.Id)))
@@ -131,8 +120,7 @@ namespace NG_bear.core.Recognition
             Task? task = _loopTask;
             _loopTask = null;
 
-            // 只 Cancel 不 Dispose：循环里的 Task.Delay 可能正拿着 token，
-            // 由 LoopAsync 的 finally 负责释放
+            // 只 Cancel 不 Dispose：循环里的 Task.Delay 可能正拿着 token，由 LoopAsync 的 finally 负责释放
             try { cts.Cancel(); } catch { /* 取消失败不影响停止 */ }
             try { task?.Wait(1000); } catch { /* 超时后循环会自行退出 */ }
 
@@ -200,94 +188,23 @@ namespace NG_bear.core.Recognition
 
             foreach (Entry entry in _templates)
             {
-                MatchResult match = Find(frame, entry, out Rectangle hitRect);
-                if (!match.IsFound)
-                {
-                    OnRoiMiss(entry);
-                    continue;
-                }
+                entry.Probe.Tick(frame, _matcher);
+                if (!entry.Probe.IsHit) continue;
 
                 found = true;
-
-                // 命中同时确定搜索窗口，这一帧直接计入确认，不等下一轮
-                entry.RoiMissTicks = 0;
-                entry.SearchRect = BuildSearchRect(frame, entry, hitRect);
 
                 // 只有用户名 / 密码 / 登录按钮能当锚点，按优先级取最合适的一个
                 int rank = RankOf(entry.Id);
                 if (rank < 0 || rank >= bestRank) continue;
 
                 bestRank = rank;
-                anchor = hitRect;
+                anchor = entry.Probe.LastBounds;
             }
 
             Apply(found, anchor);
         }
 
-        private void OnRoiMiss(Entry entry)
-        {
-            if (!entry.SearchRect.HasValue) return;
-
-            entry.RoiMissTicks++;
-            if (entry.RoiMissTicks < RoiResetTicks) return;
-
-            // 局部窗口彻底找不到：作废，下一轮重新全图定位
-            entry.SearchRect = null;
-            entry.RoiMissTicks = 0;
-        }
-
         private static int RankOf(string id) => Array.IndexOf(AnchorPriority, id);
-
-        /// <summary>
-        /// 有搜索窗口就只在窗口内匹配，没有就全图扫描。
-        /// 返回的 hitRect 已经换算回客户区坐标。
-        /// </summary>
-        private MatchResult Find(Mat frame, Entry entry, out Rectangle hitRect)
-        {
-            hitRect = Rectangle.Empty;
-
-            Rectangle search = entry.SearchRect.HasValue
-                ? ClampToFrame(frame, entry.SearchRect.Value, entry)
-                : new Rectangle(0, 0, frame.Width, frame.Height);
-
-            if (search.Width < entry.Image.Width || search.Height < entry.Image.Height)
-                return new MatchResult { IsFound = false };
-
-            using var roi = new Mat(frame, new Rect(
-                search.X, search.Y, search.Width, search.Height));
-
-            MatchResult match = _matcher.Find(roi, entry.Image, entry.Threshold);
-            if (!match.IsFound) return match;
-
-            hitRect = new Rectangle(
-                search.X + match.X,
-                search.Y + match.Y,
-                entry.Image.Width,
-                entry.Image.Height);
-            return match;
-        }
-
-        /// <summary>命中位置四周取模板尺寸的 3 倍作为下一轮的局部搜索窗口。</summary>
-        private static Rectangle BuildSearchRect(Mat frame, Entry entry, Rectangle hit)
-        {
-            int width = Math.Max(hit.Width * SearchRectScale, MinSearchRectSize);
-            int height = Math.Max(hit.Height * SearchRectScale, MinSearchRectSize);
-
-            int x = hit.X + hit.Width / 2 - width / 2;
-            int y = hit.Y + hit.Height / 2 - height / 2;
-
-            return ClampToFrame(frame, new Rectangle(x, y, width, height), entry);
-        }
-
-        private static Rectangle ClampToFrame(Mat frame, Rectangle rect, Entry entry)
-        {
-            int width = Math.Clamp(rect.Width, entry.Image.Width, frame.Width);
-            int height = Math.Clamp(rect.Height, entry.Image.Height, frame.Height);
-            int x = Math.Clamp(rect.X, 0, Math.Max(0, frame.Width - width));
-            int y = Math.Clamp(rect.Y, 0, Math.Max(0, frame.Height - height));
-
-            return new Rectangle(x, y, width, height);
-        }
 
         private void Apply(bool found, Rectangle anchor)
         {
@@ -365,25 +282,9 @@ namespace NG_bear.core.Recognition
             }
 
             foreach (Entry entry in _templates)
-            {
-                entry.SearchRect = null;
-                entry.RoiMissTicks = 0;
-            }
+                entry.Probe.Reset();
 
             if (changed) Changed?.Invoke();
-        }
-
-        private Entry Load(LoginScreenTemplate template)
-        {
-            Mat image = Cv2.ImRead(template.Path);
-            if (image.Empty())
-            {
-                image.Dispose();
-                throw new InvalidOperationException(
-                    $"登录界面模板加载失败：{template.Id} {template.Path}");
-            }
-
-            return new Entry(template.Id, image, template.Threshold);
         }
 
         public void Dispose()
@@ -392,30 +293,30 @@ namespace NG_bear.core.Recognition
             Stop();
             _disposed = true;
 
+            // 模板图归 TemplateStore 所有，这里只释放探测器自己缓存的缩放图
             foreach (Entry entry in _templates)
-                entry.Image.Dispose();
+                entry.Probe.Dispose();
         }
 
         private sealed class Entry
         {
-            public Entry(string id, Mat image, double threshold)
+            public Entry(LoginScreenTemplate template, TemplateStore store)
             {
-                Id = id;
-                Image = image;
-                Threshold = threshold;
+                Id = template.Id;
+                Probe = new TemplateProbe(new TemplateProbeConfig
+                {
+                    Image = store.Get(template.Path),
+                    Threshold = template.Threshold,
+                    AdaptiveSearchScale = SearchRectScale,
+                    AdaptiveResetMisses = RoiResetTicks,
+                    ConfirmHitFrames = 1,
+                    ConfirmMissFrames = 1,
+                });
             }
 
             public string Id { get; }
 
-            public Mat Image { get; }
-
-            public double Threshold { get; }
-
-            /// <summary>命中后收敛出的局部搜索窗口（客户区坐标）；为空表示需要全图扫描</summary>
-            public Rectangle? SearchRect { get; set; }
-
-            /// <summary>局部窗口内连续未命中的次数</summary>
-            public int RoiMissTicks { get; set; }
+            public TemplateProbe Probe { get; }
         }
     }
 }

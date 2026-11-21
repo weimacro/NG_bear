@@ -11,6 +11,7 @@ using NG_bear.core.StateMachine;//注册游戏状态与能力中心
 using NG_bear.core.Map;//注册坐标识别器
 using NG_bear.core.MultiInstance;//注册多开实例与统一输入服务
 using NG_bear.core.Plugins;//可选插件宿主（主程序自身不注入游戏进程）
+using NG_bear.core.Vision;//模板图仓库与通用探测器
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.core;//注册 HUD 总调度器
 using System.Windows;
@@ -55,6 +56,10 @@ public partial class App : Application
         string bagOpenTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "bag_open_template.png");
         string chestTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "chest_template.png");
         string furnaceTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "furnace_template.png");
+
+        // 模板图仓库：同一张 PNG 全程序只解码一次，状态机 / 登录识别 / 聊天识别共享只读 Mat
+        var templateStore = new TemplateStore();
+        builder.Services.AddSingleton(templateStore);
 
         // 注册服务
         builder.Services.AddSingleton<IScreenCapture, BitBltScreenCapture>();//注册屏幕捕获服务
@@ -107,32 +112,32 @@ public partial class App : Application
         // 状态模板只描述「图像 → 状态 / 状态内细节」，不再创建主 / 副识别器。
         // 长线从全部状态模板定位状态；短线复用这些模板并附加当前状态需要快速跟踪的界面。
         var accountLogin = new StateTemplate(
-            "account_login", LoadTemplate(loginButtonTemplatePath));
+            "account_login", templateStore.Get(loginButtonTemplatePath));
         var loginAnchor = new StateTemplate(
-            "login_anchor", LoadTemplate(loginAnchorTemplatePath),
+            "login_anchor", templateStore.Get(loginAnchorTemplatePath),
             new System.Drawing.RectangleF(0f, 0f, 0.20f, 0.15f));
         var serverSelect = new StateTemplate(
-            "server_select", LoadTemplate(serverSelectTemplatePath),
+            "server_select", templateStore.Get(serverSelectTemplatePath),
             new System.Drawing.RectangleF(0f, 0f, 0.40f, 0.25f));
         var characterLogin = new StateTemplate(
-            "character_login", LoadTemplate(characterLoginTemplatePath),
+            "character_login", templateStore.Get(characterLoginTemplatePath),
             new System.Drawing.RectangleF(0.25f, 0.05f, 0.50f, 0.25f));
 
         var chatOpen = new StateTemplate(
-            "chat_open", LoadTemplate(chatOpenTemplatePath),
+            "chat_open", templateStore.Get(chatOpenTemplatePath),
             new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f));
         var chatClosed = new StateTemplate(
-            "chat_closed", LoadTemplate(chatClosedTemplatePath),
+            "chat_closed", templateStore.Get(chatClosedTemplatePath),
             new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f));
         var mapOpen = new StateTemplate(
-            "map_open", LoadTemplate(mapOpenTemplatePath), threshold: 0.7);
+            "map_open", templateStore.Get(mapOpenTemplatePath), threshold: 0.7);
         var bagOpen = new StateTemplate(
-            "bag_open", LoadTemplate(bagOpenTemplatePath));
+            "bag_open", templateStore.Get(bagOpenTemplatePath));
         var chestOpen = new StateTemplate(
-            "chest_open", LoadTemplate(chestTemplatePath),
+            "chest_open", templateStore.Get(chestTemplatePath),
             new System.Drawing.RectangleF(0.30f, 0.04f, 0.40f, 0.22f));
         var furnaceOpen = new StateTemplate(
-            "furnace_open", LoadTemplate(furnaceTemplatePath),
+            "furnace_open", templateStore.Get(furnaceTemplatePath),
             new System.Drawing.RectangleF(0.30f, 0.04f, 0.40f, 0.22f));
 
         builder.Services.AddSingleton(new StateDefinition(
@@ -157,6 +162,7 @@ public partial class App : Application
                 sp.GetRequiredService<ITemplateMatcher>(),
                 sp.GetRequiredService<ILogService>(),
                 sp.GetRequiredService<GameStateMachine>(),
+                sp.GetRequiredService<TemplateStore>(),
                 new[]
                 {
                     new LoginScreenTemplate("username", usernameTemplatePath),
@@ -171,10 +177,10 @@ public partial class App : Application
         builder.Services.AddSingleton(sp =>
             new ChatWindowMonitor(
                 new StateTemplate(
-                    "chat_open_hud", LoadTemplate(chatOpenTemplatePath),
+                    "chat_open_hud", templateStore.Get(chatOpenTemplatePath),
                     new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f)),
                 new StateTemplate(
-                    "chat_closed_hud", LoadTemplate(chatClosedTemplatePath),
+                    "chat_closed_hud", templateStore.Get(chatClosedTemplatePath),
                     new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f)),
                 () => sp.GetRequiredService<GameStateMachine>().CurrentState,
                 sp.GetRequiredService<IWindowManager>(),
@@ -260,17 +266,11 @@ public partial class App : Application
         var hudManager = _host?.Services.GetService<HudManager>();
         hudManager?.Stop();
 
+        // 模板图由 TemplateStore 统一持有；它是外部创建后注册的单例，容器不会替我们释放
+        _host?.Services.GetService<TemplateStore>()?.Dispose();
+
         await _host!.StopAsync();
         _host.Dispose();
         base.OnExit(e);
-    }
-
-    /// <summary>加载状态模板图：读不到就启动失败（fail fast）</summary>
-    private static OpenCvSharp.Mat LoadTemplate(string path)
-    {
-        var mat = OpenCvSharp.Cv2.ImRead(path);
-        if (mat.Empty())
-            throw new InvalidOperationException($"状态模板图加载失败: {path}");
-        return mat;
     }
 }

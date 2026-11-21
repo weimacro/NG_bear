@@ -266,12 +266,7 @@ namespace NG_bear.core.StateMachine
             if (_disposed) return;
             _disposed = true;
 
-            // 长线与短线允许共享同一个模板对象；每张图只释放一次
-            var images = new HashSet<Mat>(ReferenceEqualityComparer.Instance);
-            foreach (StateTemplate template in _definitions.SelectMany(d => d.LongLine.Concat(d.ShortLine)))
-            {
-                if (images.Add(template.Image)) template.Image.Dispose();
-            }
+            // 模板图归 TemplateStore 统一持有与释放：状态机只借用，不负责 Dispose
         }
     }
 }

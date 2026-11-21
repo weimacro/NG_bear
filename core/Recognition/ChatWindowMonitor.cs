@@ -236,8 +236,8 @@ namespace NG_bear.core.Recognition
 
             Stop();
             _disposed = true;
-            _chatOpen.Image.Dispose();
-            _chatClosed.Image.Dispose();
+
+            // 模板图归 TemplateStore 所有，这里不 Dispose（以前自己解码自己释放，现在共享同一份）
         }
     }
 }
