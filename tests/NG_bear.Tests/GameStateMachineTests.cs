@@ -155,16 +155,11 @@ namespace NG_bear.Tests
         private static GameStateMachine CreateMachine(
             FakeTemplateMatcher matcher,
             params StateDefinition[] definitions)
-        {
-            var windowManager = new FakeWindowManager();
-            return new(
+            => new(
                 definitions,
-                windowManager,
-                new WindowTarget(windowManager),
-                new FakeScreenCapture(),
+                new TestFrameProvider(),
                 matcher,
                 new NullLogService());
-        }
 
         private static void WaitFor(Func<bool> condition)
             => Assert.True(
@@ -199,40 +194,6 @@ namespace NG_bear.Tests
                     Confidence = confidence,
                 };
             }
-        }
-
-        private sealed class FakeScreenCapture : IScreenCapture
-        {
-            public Mat Capture(IntPtr windowHandle)
-                => new(8, 8, MatType.CV_8UC3, Scalar.All(0));
-
-            public Mat CaptureRegion(IntPtr windowHandle, Rectangle clientRect)
-                => new(8, 8, MatType.CV_8UC3, Scalar.All(0));
-        }
-
-        private sealed class FakeWindowManager : IWindowManager
-        {
-            public event Action? GameWindowMoveStarted { add { } remove { } }
-            public event Action? GameWindowMoveEnded { add { } remove { } }
-
-            public IntPtr FindWindow(string processName) => new(1);
-            public IReadOnlyList<IntPtr> GetAllGameWindows() => new[] { new IntPtr(1) };
-            public bool IsForeground(IntPtr hwnd) => true;
-            public bool Activate(IntPtr hwnd) => true;
-            public Rectangle GetWindowRect(IntPtr hwnd) => new(0, 0, 800, 600);
-            public Rectangle GetClientScreenRect(IntPtr hwnd) => new(0, 0, 800, 600);
-            public void SetHudStyles(IntPtr hwnd) { }
-            public void SetNoActivate(IntPtr hwnd, bool enabled) { }
-            public void SetClickThrough(IntPtr hwnd, bool enabled) { }
-            public void ResizeWindow(IntPtr hwnd, int width, int height) { }
-            public void MoveWindow(IntPtr hwnd, int x, int y) { }
-            public void ForceFocusToWindow(IntPtr hwnd) { }
-            public void StartWindowTracking(IntPtr hwnd, Action onMoved, Action? onForegroundChanged = null) { }
-            public void StopWindowTracking() { }
-            public bool IsWindowMinimized(IntPtr hwnd) => false;
-            public void RegisterForegroundExempt(IntPtr hwnd) { }
-            public void UnregisterForegroundExempt(IntPtr hwnd) { }
-            public bool IsForegroundExempt() => false;
         }
 
         private sealed class NullLogService : ILogService

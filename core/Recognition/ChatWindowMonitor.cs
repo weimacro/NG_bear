@@ -1,7 +1,6 @@
-using NG_bear.core.Capture;
 using NG_bear.core.Logging;
+using NG_bear.core.Platform;
 using NG_bear.core.StateMachine;
-using NG_bear.core.Window;
 using OpenCvSharp;
 using System.Drawing;
 using Rect = OpenCvSharp.Rect;
@@ -29,8 +28,7 @@ namespace NG_bear.core.Recognition
         private readonly StateTemplate _chatOpen;
         private readonly StateTemplate _chatClosed;
         private readonly Func<GameState> _gameStateProvider;
-        private readonly IWindowManager _windowManager;
-        private readonly IScreenCapture _capture;
+        private readonly IFrameProvider _frames;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
         private readonly TimeProvider _timeProvider;
@@ -46,8 +44,7 @@ namespace NG_bear.core.Recognition
             StateTemplate chatOpen,
             StateTemplate chatClosed,
             Func<GameState> gameStateProvider,
-            IWindowManager windowManager,
-            IScreenCapture capture,
+            IFrameProvider frames,
             ITemplateMatcher matcher,
             ILogService logService,
             TimeProvider? timeProvider = null)
@@ -55,15 +52,11 @@ namespace NG_bear.core.Recognition
             _chatOpen = chatOpen;
             _chatClosed = chatClosed;
             _gameStateProvider = gameStateProvider;
-            _windowManager = windowManager;
-            _capture = capture;
+            _frames = frames;
             _matcher = matcher;
             _logService = logService;
             _timeProvider = timeProvider ?? TimeProvider.System;
         }
-
-        /// <summary>由 HudManager 提供当前跟踪窗口，使识别器不必订阅其它组件。</summary>
-        public Func<IntPtr> WindowProvider { get; set; } = () => IntPtr.Zero;
 
         /// <summary>最后一次有效状态；原始识别 Unknown 不会覆盖它。</summary>
         public ChatWindowState CurrentState => (ChatWindowState)Volatile.Read(ref _currentState);
@@ -121,20 +114,19 @@ namespace NG_bear.core.Recognition
 
         private void Tick()
         {
-            IntPtr hwnd = WindowProvider();
-            if (hwnd == IntPtr.Zero || _gameStateProvider() != GameState.InWorld)
+            if (_gameStateProvider() != GameState.InWorld)
             {
                 Apply(ChatWindowState.Unknown);
                 return;
             }
 
-            // 切出游戏只是没有新结论，不能在这里覆盖切出前的状态。
-            if (!_windowManager.IsForeground(hwnd) || _windowManager.IsWindowMinimized(hwnd))
+            // 画面由 FrameHub 统一采集：窗口不可见 / 帧太旧时没有租约，不产生新结论，
+            // 也不能在这里覆盖切出前的状态。
+            using FrameLease lease = _frames.Acquire(200);
+            if (!lease.IsValid)
                 return;
 
-            using Mat frame = _capture.Capture(hwnd);
-            if (frame.Empty())
-                return;
+            Mat frame = lease.Image;
 
             MatchResult open = Find(frame, _chatOpen, 1.0);
             MatchResult closed = Find(frame, _chatClosed, 1.0);

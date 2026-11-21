@@ -1,8 +1,7 @@
-using NG_bear.core.Capture;
 using NG_bear.core.Logging;
+using NG_bear.core.Platform;
 using NG_bear.core.StateMachine;
 using NG_bear.core.Vision;
-using NG_bear.core.Window;
 using OpenCvSharp;
 using System.Drawing;
 
@@ -40,8 +39,7 @@ namespace NG_bear.core.Recognition
             "username", "password", "login_button",
         };
 
-        private readonly IWindowManager _windowManager;
-        private readonly IScreenCapture _capture;
+        private readonly IFrameProvider _frames;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
         private readonly GameStateMachine _stateMachine;
@@ -58,16 +56,14 @@ namespace NG_bear.core.Recognition
         private int _missTicks;
 
         public LoginScreenMonitor(
-            IWindowManager windowManager,
-            IScreenCapture capture,
+            IFrameProvider frames,
             ITemplateMatcher matcher,
             ILogService logService,
             GameStateMachine stateMachine,
             TemplateStore templateStore,
             IEnumerable<LoginScreenTemplate> templates)
         {
-            _windowManager = windowManager;
-            _capture = capture;
+            _frames = frames;
             _matcher = matcher;
             _logService = logService;
             _stateMachine = stateMachine;
@@ -78,9 +74,6 @@ namespace NG_bear.core.Recognition
             if (!_templates.Any(t => AnchorPriority.Contains(t.Id)))
                 throw new ArgumentException("登录界面模板里至少需要一个可用作按钮锚点的模板", nameof(templates));
         }
-
-        /// <summary>识别目标窗口。多开时由 HudManager 指定为当前跟踪的游戏窗口。</summary>
-        public Func<IntPtr>? WindowProvider { get; set; }
 
         /// <summary>登录界面当前是否可见（线程安全快照）</summary>
         public bool IsVisible
@@ -170,17 +163,11 @@ namespace NG_bear.core.Recognition
                 return;
             }
 
-            IntPtr hwnd = WindowProvider?.Invoke() ?? IntPtr.Zero;
-            if (hwnd == IntPtr.Zero
-                || _windowManager.IsWindowMinimized(hwnd)
-                || !_windowManager.IsForeground(hwnd))
-            {
-                // 看不到画面时不产生新结论，回到游戏后重新识别即可
-                return;
-            }
+            // 画面由 FrameHub 统一采集：窗口不可见 / 帧太旧时拿不到有效租约，不产生新结论
+            using FrameLease lease = _frames.Acquire(200);
+            if (!lease.IsValid) return;
 
-            using Mat frame = _capture.Capture(hwnd);
-            if (frame.Empty()) return;
+            Mat frame = lease.Image;
 
             bool found = false;
             Rectangle anchor = Rectangle.Empty;

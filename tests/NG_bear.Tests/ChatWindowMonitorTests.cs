@@ -1,6 +1,7 @@
 using NG_bear.core.Capture;
 using NG_bear.core.Hud;
 using NG_bear.core.Logging;
+using NG_bear.core.Platform;
 using NG_bear.core.Recognition;
 using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
@@ -63,15 +64,13 @@ namespace NG_bear.Tests
             fixture.GameState = GameState.Login;
             WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Unknown);
             int callsBefore = fixture.Matcher.Calls(fixture.OpenTemplate);
-            int capturesBefore = fixture.Capture.Calls;
             Thread.Sleep(140);
 
             Assert.Equal(callsBefore, fixture.Matcher.Calls(fixture.OpenTemplate));
-            Assert.Equal(capturesBefore, fixture.Capture.Calls);
         }
 
         [Fact]
-        public void NonForeground_KeepsStateAndStopsCapturing()
+        public void NonForeground_KeepsStateAndStopsProducingFrames()
         {
             using var fixture = new Fixture();
             fixture.Matcher.SetConfidence(fixture.OpenTemplate, 0.95);
@@ -79,6 +78,7 @@ namespace NG_bear.Tests
             WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Open);
 
             fixture.WindowManager.Foreground = false;
+            Thread.Sleep(250);   // 让在途帧过期
             int capturesBefore = fixture.Capture.Calls;
             Thread.Sleep(140);
 
@@ -130,8 +130,8 @@ namespace NG_bear.Tests
         {
             using var fixture = new Fixture();
             fixture.Monitor.Start();
-            WaitFor(() => fixture.Capture.Calls >= 1);
 
+            // 截图异常由 FrameHub 吞掉并记日志，识别器恢复后应继续工作
             fixture.Capture.ThrowOnCapture = true;
             WaitFor(() => fixture.LogService.ErrorCount >= 1);
             fixture.Capture.ThrowOnCapture = false;
@@ -168,31 +168,47 @@ namespace NG_bear.Tests
                 OpenTemplate = new StateTemplate("chat_open", new Mat(4, 4, MatType.CV_8UC3, Scalar.All(0)));
                 ClosedTemplate = new StateTemplate("chat_closed", new Mat(4, 4, MatType.CV_8UC3, Scalar.All(0)));
                 Matcher = new FakeTemplateMatcher(OpenTemplate, ClosedTemplate);
+
+                Hub = new FrameHub(new FakeWindowTarget(), WindowManager, Capture, LogService);
+                Hub.Start();
+
                 Monitor = new ChatWindowMonitor(
                     OpenTemplate,
                     ClosedTemplate,
                     () => GameState,
-                    WindowManager,
-                    Capture,
+                    Hub,
                     Matcher,
                     LogService,
-                    TimeProvider)
-                {
-                    WindowProvider = () => new IntPtr(1),
-                };
+                    TimeProvider);
             }
 
             public GameState GameState { get; set; } = GameState.InWorld;
             public StateTemplate OpenTemplate { get; }
             public StateTemplate ClosedTemplate { get; }
             public ChatWindowMonitor Monitor { get; }
+            public FrameHub Hub { get; }
             public FakeTemplateMatcher Matcher { get; }
             public FakeScreenCapture Capture { get; } = new();
             public FakeWindowManager WindowManager { get; } = new();
             public NullLogService LogService { get; } = new();
             public ManualTimeProvider TimeProvider { get; } = new();
 
-            public void Dispose() => Monitor.Dispose();
+            public void Dispose()
+            {
+                Monitor.Dispose();
+                Hub.Dispose();
+            }
+        }
+
+        private sealed class FakeWindowTarget : IWindowTarget
+        {
+            private readonly IntPtr _hwnd = new(1);
+
+            public IntPtr Tracked => _hwnd;
+            public IntPtr Current => _hwnd;
+            public IntPtr Active => _hwnd;
+            public void SetTracked(IntPtr hwnd) { }
+            public void SetActive(IntPtr hwnd) { }
         }
 
         private sealed class ManualTimeProvider : TimeProvider

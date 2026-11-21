@@ -11,6 +11,7 @@ using NG_bear.core.StateMachine;//注册游戏状态与能力中心
 using NG_bear.core.Map;//注册坐标识别器
 using NG_bear.core.MultiInstance;//注册多开实例与统一输入服务
 using NG_bear.core.Plugins;//可选插件宿主（主程序自身不注入游戏进程）
+using NG_bear.core.Platform;//单帧总线与窗口目标等基础设施
 using NG_bear.core.Vision;//模板图仓库与通用探测器
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.core;//注册 HUD 总调度器
@@ -68,6 +69,9 @@ public partial class App : Application
         builder.Services.AddSingleton<IWindowManager, WindowManager>();//注册窗口管理服务
         // 「现在操作哪个游戏窗口」的唯一出口：跟踪窗口 → 前台实例 → 按进程名兜底
         builder.Services.AddSingleton<IWindowTarget, WindowTarget>();
+        // 单帧总线：唯一截图的地方，识别器统一从这里借帧
+        builder.Services.AddSingleton<FrameHub>();
+        builder.Services.AddSingleton<IFrameProvider>(sp => sp.GetRequiredService<FrameHub>());
         builder.Services.AddSingleton<IInputSimulator, InputSimulator>();//注册输入模拟服务
 
         // 日志服务：单例。日志既给 HUD 显示，也按天落到 %AppData%\NG_bear\logs\，
@@ -157,8 +161,7 @@ public partial class App : Application
         // 状态机只决定它能不能运行（非登录状态直接停跑），显隐判定由它自己完成。
         builder.Services.AddSingleton(sp =>
             new LoginScreenMonitor(
-                sp.GetRequiredService<IWindowManager>(),
-                sp.GetRequiredService<IScreenCapture>(),
+                sp.GetRequiredService<IFrameProvider>(),
                 sp.GetRequiredService<ITemplateMatcher>(),
                 sp.GetRequiredService<ILogService>(),
                 sp.GetRequiredService<GameStateMachine>(),
@@ -183,8 +186,7 @@ public partial class App : Application
                     "chat_closed_hud", templateStore.Get(chatClosedTemplatePath),
                     new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f)),
                 () => sp.GetRequiredService<GameStateMachine>().CurrentState,
-                sp.GetRequiredService<IWindowManager>(),
-                sp.GetRequiredService<IScreenCapture>(),
+                sp.GetRequiredService<IFrameProvider>(),
                 sp.GetRequiredService<ITemplateMatcher>(),
                 sp.GetRequiredService<ILogService>()));
 

@@ -3,6 +3,7 @@ using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Overlay;
+using NG_bear.core.Platform;
 using NG_bear.core.Recognition;
 using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
@@ -52,6 +53,7 @@ namespace NG_bear.core
         private readonly OverlayLayoutStore _overlayLayoutStore;
         private readonly CoordinateRecognizer _coordRecognizer;
         private readonly IOcrEngine _ocrEngine;
+        private readonly FrameHub _frameHub;
         private readonly GameInstanceManager _instanceManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
@@ -123,6 +125,7 @@ namespace NG_bear.core
             OverlayLayoutStore overlayLayoutStore,
             CoordinateRecognizer coordRecognizer,
             IOcrEngine ocrEngine,
+            FrameHub frameHub,
             GameInstanceManager instanceManager,
             WaypointService waypointService,
             WaypointPathService waypointPathService,
@@ -139,6 +142,7 @@ namespace NG_bear.core
             _overlayLayoutStore = overlayLayoutStore;
             _coordRecognizer = coordRecognizer;
             _ocrEngine = ocrEngine;
+            _frameHub = frameHub;
             _instanceManager = instanceManager;
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
@@ -252,17 +256,18 @@ namespace NG_bear.core
             // 拖拽 / 缩放游戏窗口时让 HUD 隐身，松手再瞬间出现
             _follower.Start();
 
+            // 单帧总线必须先启动：状态机 / 登录识别 / 聊天识别都从这里借帧
+            _frameHub.Start();
+
             // 状态机只维护状态与能力，不向 HUD 或功能模块发布控制事件
             _gameStateMachine.Start();
 
             // 登录界面识别：HUD 自己拥有，状态机只限制它在非登录状态下不运行
-            _loginScreenMonitor.WindowProvider = () => _windowTarget.Current;
             _loginScreenMonitor.Changed -= OnLoginScreenChanged;
             _loginScreenMonitor.Changed += OnLoginScreenChanged;
             _loginScreenMonitor.Start();
 
-            // 日志 HUD 的聊天识别与状态机分离，只共享当前窗口和主状态门控。
-            _chatWindowMonitor.WindowProvider = () => _windowTarget.Current;
+            // 日志 HUD 的聊天识别与状态机分离，只共享主状态门控
             _chatWindowMonitor.Changed -= OnChatWindowChanged;
             _chatWindowMonitor.Changed += OnChatWindowChanged;
             _chatWindowMonitor.Start();
@@ -352,6 +357,9 @@ namespace NG_bear.core
             StopWatchdog();
             _mapStaleTimer?.Stop();
             _mapStaleTimer = null;
+
+            // 识别器都停了之后再停帧总线，避免 hub 先停导致识别器一直空转
+            _frameHub.Stop();
 
             // 多开实例：先退订前台切换，再停止扫描与预览
             _instanceManager.PropertyChanged -= OnInstanceManagerPropertyChanged;

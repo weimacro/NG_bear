@@ -1,7 +1,6 @@
-using NG_bear.core.Capture;
 using NG_bear.core.Logging;
+using NG_bear.core.Platform;
 using NG_bear.core.Recognition;
-using NG_bear.core.Window;
 using OpenCvSharp;
 using System.Drawing;
 using Rect = OpenCvSharp.Rect;
@@ -22,11 +21,12 @@ namespace NG_bear.core.StateMachine
 
         private readonly IReadOnlyList<StateDefinition> _definitions;
         private readonly IReadOnlyDictionary<GameState, StateDefinition> _definitionsByState;
-        private readonly IWindowManager _windowManager;
-        private readonly IWindowTarget _windowTarget;
-        private readonly IScreenCapture _capture;
+        private readonly IFrameProvider _frames;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
+
+        // 画面允许的最大陈旧度：FrameHub 每 50ms 产一帧，200ms 足够覆盖调度抖动
+        private const int FrameMaxAgeMs = 200;
 
         private CancellationTokenSource? _cts;
         private Task? _loopTask;
@@ -36,9 +36,7 @@ namespace NG_bear.core.StateMachine
 
         public GameStateMachine(
             IEnumerable<StateDefinition> definitions,
-            IWindowManager windowManager,
-            IWindowTarget windowTarget,
-            IScreenCapture capture,
+            IFrameProvider frames,
             ITemplateMatcher matcher,
             ILogService logService)
         {
@@ -49,9 +47,7 @@ namespace NG_bear.core.StateMachine
                 throw new ArgumentException("状态定义不能重复", nameof(definitions));
 
             _definitionsByState = _definitions.ToDictionary(d => d.State);
-            _windowManager = windowManager;
-            _windowTarget = windowTarget;
-            _capture = capture;
+            _frames = frames;
             _matcher = matcher;
             _logService = logService;
         }
@@ -127,22 +123,16 @@ namespace NG_bear.core.StateMachine
                         continue;
                     }
 
-                    IntPtr hwnd = _windowTarget.Current;
-                    if (hwnd == IntPtr.Zero
-                        || _windowManager.IsWindowMinimized(hwnd)
-                        || !_windowManager.IsForeground(hwnd))
+                    // 画面由 FrameHub 统一采集：这里只借最近一帧。
+                    // 窗口不可见 / 太旧时拿不到有效租约，就当这一轮没画面，不推进到期点。
+                    using FrameLease lease = _frames.Acquire(FrameMaxAgeMs);
+                    if (!lease.IsValid)
                     {
-                        // 没看清画面时不产生新结论，也不推进到期点；回到前台立即补一轮
                         await Task.Delay(ShortLineIntervalMs, token).ConfigureAwait(false);
                         continue;
                     }
 
-                    using Mat frame = _capture.Capture(hwnd);
-                    if (frame.Empty())
-                    {
-                        await Task.Delay(ShortLineIntervalMs, token).ConfigureAwait(false);
-                        continue;
-                    }
+                    Mat frame = lease.Image;
 
                     // RunLongLine / RunShortLine 都是「一轮内把该跑的模板全部匹配完」才返回，
                     // 因此间隔从整轮结束时刻开始计，而不是从本轮开始时刻计
