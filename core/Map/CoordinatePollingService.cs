@@ -73,7 +73,7 @@ namespace NG_bear.core.Map
             _cts = cts;
             _firstSuccessLogged = false;
             _lastGateLogTick = 0;
-            _logService.Info("坐标", $"识别已启动：间隔 {IntervalMs}ms，登录界面暂停，其余状态都会尝试");
+            _logService.Info("坐标", $"识别已启动：间隔 {IntervalMs}ms，仅世界内运行");
             _loopTask = Task.Run(() => LoopAsync(cts));
         }
 
@@ -104,63 +104,34 @@ namespace NG_bear.core.Map
             {
                 while (!token.IsCancellationRequested)
                 {
+                    int delayMs = IntervalMs;
+
                     try
                     {
-                        // 能力门控从「必须 InWorld」降级为「排除登录界面」：
-                        // 状态机模板一旦失效（历史 bug：聊天按钮 ROI 配错）坐标也不会被彻底关掉，
-                        // 不会再出现「状态永远 Unknown → 坐标识别静默不工作」。
-                        bool atLogin = _stateMachine.CurrentState == GameState.Login;
-                        if (atLogin || _isPaused())
+                        // 世界内才识别坐标：登录界面、加载中（Unknown）都不跑；
+                        // 门控失败时放慢轮询并每 5s 写一条日志，避免以前「静默不工作」无法排查
+                        if (!_stateMachine.CanExecute(GameCapability.Coordinates) || _isPaused())
                         {
+                            delayMs = LoginRetryIntervalMs;
                             long gateNow = Environment.TickCount64;
                             if (gateNow - _lastGateLogTick >= GateLogIntervalMs)
                             {
                                 _lastGateLogTick = gateNow;
-                                _logService.Info("坐标", atLogin
-                                    ? "坐标识别暂停：当前在登录界面，等待进入世界"
-                                    : "坐标识别暂停：布局编辑中");
+                                _logService.Info("坐标", _isPaused()
+                                    ? "坐标识别暂停：布局编辑中"
+                                    : $"坐标识别暂停：当前状态 {_stateMachine.CurrentState}，等待进入世界");
                             }
-
-                            await Task.Delay(atLogin ? LoginRetryIntervalMs : IntervalMs, token)
-                                .ConfigureAwait(false);
-                            continue;
                         }
-
-                        GameInstance? instance = _instanceManager.ActiveInstance;
-                        if (instance == null)
+                        else
                         {
-                            await Task.Delay(IntervalMs, token).ConfigureAwait(false);
-                            continue;
+                            GameInstance? instance = _instanceManager.ActiveInstance;
+                            if (instance != null)
+                            {
+                                CoordinateResult coordinate = _recognizer.Recognize(instance.Hwnd);
+                                if (coordinate.IsFound)
+                                    HandleCoordinate(instance, coordinate);
+                            }
                         }
-
-                        CoordinateResult coordinate = _recognizer.Recognize(instance.Hwnd);
-                        if (!coordinate.IsFound) continue;
-
-                        // 记录识别成功时间：地图显隐按它判断坐标是否新鲜
-                        _visibility.MarkCoordinateFound();
-
-                        if (!_firstSuccessLogged)
-                        {
-                            _firstSuccessLogged = true;
-                            _logService.Info("坐标",
-                                $"首次识别到坐标：({coordinate.X},{coordinate.Y},{coordinate.Z}) {coordinate.WorldName}-{coordinate.WorldNumber}");
-                        }
-
-                        _logService.Detail("坐标",
-                            $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coordinate.X} Y:{coordinate.Y} Z:{coordinate.Z} | {coordinate.WorldName}-{coordinate.WorldNumber} | conf:{coordinate.Confidence:F2}");
-
-                        if (!_tracker.TryRecord(coordinate, out bool teleport)) continue;
-
-                        if (teleport)
-                        {
-                            CoordinateResult? previous = _tracker.Previous;
-                            _logService.Detail("坐标", previous == null
-                                ? $"传送: ({coordinate.X},{coordinate.Y},{coordinate.Z})，轨迹断开"
-                                : $"传送: ({previous.X},{previous.Y},{previous.Z}) -> " +
-                                  $"({coordinate.X},{coordinate.Y},{coordinate.Z})，轨迹断开");
-                        }
-
-                        CoordinateUpdated?.Invoke(instance, coordinate);
                     }
                     catch (Exception ex)
                     {
@@ -168,9 +139,11 @@ namespace NG_bear.core.Map
                         _logService.Detail("坐标", $"识别异常: {ex.Message}");
                     }
 
+                    // 注意：每个分支最后都必须走到这里。以前识别失败 / 坐标未变化时直接 continue，
+                    // 会绕过这里的间隔控制，变成每 60~80ms 连续 OCR（CPU 打满、日志刷屏）。
                     try
                     {
-                        await Task.Delay(IntervalMs, token).ConfigureAwait(false);
+                        await Task.Delay(delayMs, token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
@@ -184,6 +157,35 @@ namespace NG_bear.core.Map
             }
         }
 
+        /// <summary>一帧有效坐标：记录新鲜度 / 首次成功日志 / 去重与传送判断 / 通知地图。</summary>
+        private void HandleCoordinate(GameInstance instance, CoordinateResult coordinate)
+        {
+            // 记录识别成功时间：地图显隐按它判断坐标是否新鲜
+            _visibility.MarkCoordinateFound();
+
+            if (!_firstSuccessLogged)
+            {
+                _firstSuccessLogged = true;
+                _logService.Info("坐标",
+                    $"首次识别到坐标：({coordinate.X},{coordinate.Y},{coordinate.Z}) {coordinate.WorldName}-{coordinate.WorldNumber}");
+            }
+
+            _logService.Detail("坐标",
+                $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coordinate.X} Y:{coordinate.Y} Z:{coordinate.Z} | {coordinate.WorldName}-{coordinate.WorldNumber} | conf:{coordinate.Confidence:F2}");
+
+            if (!_tracker.TryRecord(coordinate, out bool teleport)) return;
+
+            if (teleport)
+            {
+                CoordinateResult? previous = _tracker.Previous;
+                _logService.Detail("坐标", previous == null
+                    ? $"传送: ({coordinate.X},{coordinate.Y},{coordinate.Z})，轨迹断开"
+                    : $"传送: ({previous.X},{previous.Y},{previous.Z}) -> " +
+                      $"({coordinate.X},{coordinate.Y},{coordinate.Z})，轨迹断开");
+            }
+
+            CoordinateUpdated?.Invoke(instance, coordinate);
+        }
         public void Dispose()
         {
             if (_disposed) return;

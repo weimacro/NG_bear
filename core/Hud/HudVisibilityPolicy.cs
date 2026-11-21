@@ -19,22 +19,30 @@ namespace NG_bear.core.Hud
             => Interlocked.Exchange(ref _lastCoordFoundAt, Environment.TickCount64);
 
         /// <summary>
-        /// 地图 HUD 的显隐只看「有没有坐标」这一条业务规则。
-        /// 布局编辑时强制显示；游戏在前台时坐标超过 1 秒未更新就收起。
+        /// 地图 HUD 只在「世界内 + 有坐标 + 坐标新鲜」时显示；布局编辑时强制显示。
+        /// 登录界面、加载中（Unknown）一律不显示地图。
         /// </summary>
-        public bool ShouldShowMap(bool hasData, bool gameForeground, bool editMode)
-            => (hasData && IsCoordinateFresh(gameForeground)) || editMode;
+        public bool ShouldShowMap(
+            bool hasData,
+            GameState gameState,
+            bool gameForeground,
+            bool editMode)
+            => editMode
+               || (gameState == GameState.InWorld && hasData && IsCoordinateFresh(gameForeground));
 
         /// <summary>
-        /// 日志 HUD：世界内跟随聊天窗口，非世界内默认显示；控制台总开关始终生效。
+        /// 日志 HUD 只在世界内显示；聊天窗口打开时隐藏；布局编辑时强制显示。
+        /// 登录界面 / 加载中不显示（它不是世界内的信息层）。
         /// </summary>
         public bool ShouldShowLog(
             bool enabled,
             GameState gameState,
             ChatWindowState chatState,
             bool editMode)
-            => editMode || (enabled
-                && (gameState != GameState.InWorld || chatState == ChatWindowState.Closed));
+            => editMode
+               || (enabled
+                   && gameState == GameState.InWorld
+                   && chatState == ChatWindowState.Closed);
 
         private bool IsCoordinateFresh(bool gameForeground)
             => !gameForeground

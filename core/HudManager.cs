@@ -915,9 +915,14 @@ namespace NG_bear.core
             bool gameForeground = TrackedHwnd != IntPtr.Zero
                 && _windowManager.IsForeground(TrackedHwnd);
 
-            // 布局编辑时不论控制台开关都显示地图面板，编辑结束再按开关状态收起
+            // 布局编辑时不论控制台开关都显示地图面板，编辑结束再按开关状态收起；
+            // 非世界内（登录/加载中）即使残留旧坐标也不显示
             var target = (_consoleCoordinator.MapHudEnabled || IsLogEditMode)
-                         && _visibility.ShouldShowMap(_activeMap.HasData, gameForeground, IsLogEditMode)
+                         && _visibility.ShouldShowMap(
+                             _activeMap.HasData,
+                             _gameStateMachine.CurrentState,
+                             gameForeground,
+                             IsLogEditMode)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             if (_hudWindow.MapHud.Visibility != target)
