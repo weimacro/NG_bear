@@ -8,7 +8,7 @@
          再叠一圈蓝色虚线框提示「现在可以拖动」。非编辑模式三者全部隐藏/不参与命中测试。
          颜色取自 HudTokens.xaml，由本字典自行合并，保证脱离 App.xaml 也能单独加载。 -->
     <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTokens.xaml" />
+        <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Hud/HudTokens.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
     <Style TargetType="{x:Type ctrl:OverlayPanel}">

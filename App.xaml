@@ -12,12 +12,12 @@
 
                 <!-- 资源加载顺序：设计变量 → 控件样式 → 复合组件 → 浮层模板。
                      后面的字典通过 StaticResource 引用前面的键，顺序不能颠倒。
-                     透明 HUD 的变量与样式不在这里：由 Views/Styles/HudTheme.xaml
+                     透明 HUD 的变量与样式不在这里：由 Views/Styles/Hud/HudTheme.xaml
                      在各自的 HUD 窗口内合并，避免隐式样式影响 WPF-UI 控件。 -->
-                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/DesignTokens.xaml" />
-                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Controls.xaml" />
-                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Components.xaml" />
-                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/OverlayPanelStyles.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/App/DesignTokens.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/App/Controls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/App/Components.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Overlay/OverlayPanelStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

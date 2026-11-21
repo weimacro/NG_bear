@@ -14,6 +14,7 @@ using NG_bear.core.Plugins;//可选插件宿主（主程序自身不注入游戏
 using NG_bear.core.Platform;//单帧总线与窗口目标等基础设施
 using NG_bear.core.Vision;//模板图仓库与通用探测器
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
+using NG_bear.Views.Windows;//主窗口
 using NG_bear.core;//注册 HUD 总调度器
 using System.Windows;
 

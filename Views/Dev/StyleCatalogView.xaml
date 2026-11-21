@@ -16,7 +16,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <!-- HUD 样式只在展示区使用，因此只在本页合并，不影响应用全局 -->
-                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTheme.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Hud/HudTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>

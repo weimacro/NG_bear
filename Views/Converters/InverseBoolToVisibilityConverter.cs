@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 
-namespace NG_bear.Converters
+namespace NG_bear.Views.Converters
 {
     // bool 取反后再转 Visibility：true → Collapsed，false → Visible
     public class InverseBoolToVisibilityConverter : IValueConverter

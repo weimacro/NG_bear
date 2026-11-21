@@ -21,7 +21,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <!-- 标点 HUD 是独立顶层窗口，需要自己合并 HUD 主题；
                      颜色 / 面板 / 文字 / 按钮样式全部复用 HudTheme -->
-                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTheme.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Hud/HudTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>

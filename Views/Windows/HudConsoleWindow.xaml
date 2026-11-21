@@ -18,7 +18,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <!-- 独立顶层窗口，需要自己合并 HUD 主题 -->
-                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/HudTheme.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Hud/HudTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- 顶部导航按钮：未选中透明，选中用青色底 + 主文字色 -->

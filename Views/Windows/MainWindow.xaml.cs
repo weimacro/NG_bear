@@ -19,7 +19,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Wpf.Ui.Controls;
 
-namespace NG_bear
+namespace NG_bear.Views.Windows
 {
     public partial class MainWindow : FluentWindow
     {
