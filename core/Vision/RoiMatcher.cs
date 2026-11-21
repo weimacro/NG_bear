@@ -48,5 +48,26 @@ namespace NG_bear.core.Vision
             offsetY = y;
             return new Mat(frame, new Rect(x, y, width, height));
         }
+
+        /// <summary>
+        /// 按像素矩形裁出视图（用于「上次命中位置 ± 余量」的局部搜索）；
+        /// offset 是该矩形在整帧里的像素原点，调用方负责 Dispose。
+        /// </summary>
+        public static Mat? CropPixels(Mat frame, Rectangle roi, out int offsetX, out int offsetY)
+        {
+            offsetX = 0;
+            offsetY = 0;
+            if (frame.Empty()) return null;
+
+            int x = Math.Clamp(roi.X, 0, frame.Width);
+            int y = Math.Clamp(roi.Y, 0, frame.Height);
+            int width = Math.Clamp(roi.Width, 0, frame.Width - x);
+            int height = Math.Clamp(roi.Height, 0, frame.Height - y);
+            if (width <= 0 || height <= 0) return null;
+
+            offsetX = x;
+            offsetY = y;
+            return new Mat(frame, new Rect(x, y, width, height));
+        }
     }
 }

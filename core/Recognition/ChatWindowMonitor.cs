@@ -18,9 +18,14 @@ namespace NG_bear.core.Recognition
     /// <summary>
     /// 独立识别聊天窗口开 / 关状态，只负责输出状态，不直接控制 HUD 或游戏输入。
     ///
-    /// 它不依赖状态机：任何界面都按「聊天模板是否可见」实时给结论。
-    /// 短时间遮挡（特效 / 过场）保持最后一次有效状态；连续多帧无匹配（约 300ms）才复位 Unknown。
-    /// 日志 HUD 直接订阅本识别器的结果做显隐，不再等状态机慢半拍。
+    /// 它不依赖状态机，任何界面都按模板实时给结论：
+    ///   - 先找「关闭图标」（固定左下 ROI，成本最低）；命中就判定聊天关闭，
+    ///     **此时不执行 chat_open 扫描**，避免关闭状态下的无效识别；
+    ///   - 关闭图标没命中时，才去找 chat_open：
+    ///       1. 没有历史位置 → 全图扫描；
+    ///       2. 有历史位置 → 只在「上次命中位置 ± 模板尺寸余量」的局部 ROI 里扫（聊天窗可以移动）；
+    ///       3. 局部 ROI 连续 3 次没找到 → 丢弃历史位置，立即回退全图扫描。
+    /// 两类模板都连续 6 帧（300ms）无匹配才把状态复位 Unknown。
     /// </summary>
     public sealed class ChatWindowMonitor : IDisposable
     {
@@ -30,6 +35,12 @@ namespace NG_bear.core.Recognition
         // 连续多少帧「两个模板都没命中」才把状态复位成 Unknown：
         // 50ms × 6 = 300ms，既能过滤瞬时遮挡，又保证聊天打开/关闭时 HUD 及时响应。
         public const int UnknownAfterMisses = 6;
+
+        // chat_open 局部 ROI 连续失败多少次后丢弃历史位置、重新全图扫描
+        public const int OpenRoiMissesBeforeFullScan = 3;
+
+        // 局部 ROI 的余量 = 模板尺寸 × 该系数（容忍聊天窗口小幅拖动）
+        public const int OpenSearchPaddingFactor = 2;
 
         private static readonly double[] FallbackScales = { 0.85, 1.15, 1.35 };
 
@@ -47,6 +58,10 @@ namespace NG_bear.core.Recognition
         private long _lastScaleFallbackAt;
         private long _lastErrorLogAt;
         private bool _disposed;
+
+        // chat_open 上次命中的位置（整帧像素坐标）；null 表示下次要全图扫描
+        private Rectangle? _chatOpenBounds;
+        private int _chatOpenMisses;
 
         public ChatWindowMonitor(
             StateTemplate chatOpen,
@@ -77,6 +92,8 @@ namespace NG_bear.core.Recognition
 
             _lastScaleFallbackAt = _timeProvider.GetTimestamp();
             _missStreak = 0;
+            _chatOpenBounds = null;
+            _chatOpenMisses = 0;
             _cts = new CancellationTokenSource();
             _loopTask = Task.Run(() => RunAsync(_cts.Token));
         }
@@ -87,6 +104,9 @@ namespace NG_bear.core.Recognition
             _cts = null;
             _loopTask = null;
             cts?.Cancel();
+
+            _chatOpenBounds = null;
+            _chatOpenMisses = 0;
             Apply(ChatWindowState.Unknown);
         }
 
@@ -128,29 +148,45 @@ namespace NG_bear.core.Recognition
                 return;
 
             Mat frame = lease.Image;
-
-            MatchResult open = Find(frame, _chatOpen, 1.0);
-            MatchResult closed = Find(frame, _chatClosed, 1.0);
-            ChatWindowState next = ResolveState(open, closed);
-
             long now = _timeProvider.GetTimestamp();
-            if (next == ChatWindowState.Unknown
-                && _timeProvider.GetElapsedTime(_lastScaleFallbackAt, now).TotalMilliseconds >= MultiScaleFallbackMs)
+
+            // 1) 先找关闭图标（固定左下 ROI，成本最低）
+            MatchResult closed = Find(frame, _chatClosed, 1.0);
+            if (closed.IsFound)
+            {
+                // 聊天窗关闭：不执行 chat_open 扫描（无效识别限制），也重置无匹配计数
+                _missStreak = 0;
+                _chatOpenMisses = 0;
+                _lastScaleFallbackAt = now;
+                Apply(ChatWindowState.Closed, null, closed.Confidence);
+                return;
+            }
+
+            // 2) 关闭图标没命中：才去找 chat_open（全图首扫 / 命中后局部 ROI / 连续 3 次失败回退全图）
+            MatchResult open = FindChatOpen(frame, 1.0);
+            if (open.IsFound)
+            {
+                _missStreak = 0;
+                _lastScaleFallbackAt = now;
+                Apply(ChatWindowState.Open, open.Confidence, null);
+                return;
+            }
+
+            // 3) 两者都没命中：隔一段时间做一次多尺度兜底（应对 UI 缩放变化）
+            if (_timeProvider.GetElapsedTime(_lastScaleFallbackAt, now).TotalMilliseconds >= MultiScaleFallbackMs)
             {
                 _lastScaleFallbackAt = now;
                 foreach (double scale in FallbackScales)
                 {
-                    open = Better(open, Find(frame, _chatOpen, scale));
                     closed = Better(closed, Find(frame, _chatClosed, scale));
+                    open = Better(open, FindChatOpen(frame, scale));
                 }
-                next = ResolveState(open, closed);
             }
 
+            ChatWindowState next = ResolveState(open, closed);
             if (next != ChatWindowState.Unknown)
             {
-                // 有效命中会中断持续未命中计时，下一次遮挡重新等待完整兜底间隔。
                 _missStreak = 0;
-                _lastScaleFallbackAt = now;
                 Apply(next, open.Confidence, closed.Confidence);
                 return;
             }
@@ -159,6 +195,71 @@ namespace NG_bear.core.Recognition
             _missStreak++;
             if (_missStreak >= UnknownAfterMisses)
                 Apply(ChatWindowState.Unknown);
+        }
+
+        /// <summary>
+        /// chat_open 的定位：优先用上次命中位置附近的局部 ROI；连续 3 次失败丢弃 ROI 回退全图。
+        /// </summary>
+        private MatchResult FindChatOpen(Mat frame, double scale)
+        {
+            if (_chatOpenBounds is Rectangle bounds)
+            {
+                Rectangle searchRect = ExpandSearchRect(frame, bounds);
+                using Mat? search = RoiMatcher.CropPixels(frame, searchRect, out int offsetX, out int offsetY);
+                if (search != null && !search.Empty())
+                {
+                    MatchResult hit = FindScaled(search, _chatOpen, scale);
+                    if (hit.IsFound)
+                    {
+                        _chatOpenBounds = GetBounds(frame, hit, scale, offsetX, offsetY);
+                        _chatOpenMisses = 0;
+                        hit.X += offsetX;
+                        hit.Y += offsetY;
+                        return hit;
+                    }
+                }
+
+                _chatOpenMisses++;
+                if (_chatOpenMisses < OpenRoiMissesBeforeFullScan)
+                    return new MatchResult();
+
+                // 连续 3 次局部没找到：丢弃旧位置，本帧直接回退全图扫描（少等一帧）
+                _chatOpenBounds = null;
+                _chatOpenMisses = 0;
+            }
+
+            MatchResult full = FindScaled(frame, _chatOpen, scale);
+            if (full.IsFound)
+                _chatOpenBounds = GetBounds(frame, full, scale, 0, 0);
+            return full;
+        }
+
+        /// <summary>上次命中位置 ± 模板尺寸余量，并夹到画面内。</summary>
+        private Rectangle ExpandSearchRect(Mat frame, Rectangle bounds)
+        {
+            int padding = Math.Max(_chatOpen.Image.Width, _chatOpen.Image.Height) * OpenSearchPaddingFactor;
+            int left = Math.Max(0, bounds.Left - padding);
+            int top = Math.Max(0, bounds.Top - padding);
+            int right = Math.Min(frame.Width, bounds.Right + padding);
+            int bottom = Math.Min(frame.Height, bounds.Bottom + padding);
+
+            if (right <= left || bottom <= top)
+                return new Rectangle(0, 0, frame.Width, frame.Height);
+
+            return Rectangle.FromLTRB(left, top, right, bottom);
+        }
+
+        /// <summary>命中矩形换算回整帧坐标（模板尺寸按缩放比例还原）。</summary>
+        private Rectangle GetBounds(Mat frame, MatchResult hit, double scale, int offsetX, int offsetY)
+        {
+            int width = Math.Max(1, (int)Math.Round(_chatOpen.Image.Width * scale));
+            int height = Math.Max(1, (int)Math.Round(_chatOpen.Image.Height * scale));
+
+            return new Rectangle(
+                Math.Clamp(hit.X + offsetX, 0, frame.Width - 1),
+                Math.Clamp(hit.Y + offsetY, 0, frame.Height - 1),
+                width,
+                height);
         }
 
         /// <summary>同一帧的两份结果必须一起判定，避免两个独立布尔回调产生中间态。</summary>
@@ -183,16 +284,16 @@ namespace NG_bear.core.Recognition
         private MatchResult Find(Mat frame, StateTemplate template, double scale)
         {
             if (template.Roi is not RectangleF relative)
-                return FindAtScale(frame, template, scale);
+                return FindScaled(frame, template, scale);
 
             using Mat? search = RoiMatcher.Crop(frame, relative, out _, out _);
             if (search == null || search.Empty())
                 return new MatchResult();
 
-            return FindAtScale(search, template, scale);
+            return FindScaled(search, template, scale);
         }
 
-        private MatchResult FindAtScale(Mat search, StateTemplate template, double scale)
+        private MatchResult FindScaled(Mat search, StateTemplate template, double scale)
         {
             if (scale == 1.0)
                 return _matcher.Find(search, template.Image, template.Threshold);

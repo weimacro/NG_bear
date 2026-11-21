@@ -89,6 +89,54 @@ namespace NG_bear.Tests
         }
 
         [Fact]
+        public void ChatOpen_FirstScanUsesFullFrame_ThenNearbyRoi()
+        {
+            using var fixture = new Fixture();
+            fixture.Matcher.SetConfidence(fixture.OpenTemplate, 0.95);
+            fixture.Monitor.Start();
+            WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Open);
+            WaitFor(() => fixture.Matcher.SearchWidths(fixture.OpenTemplate).Count >= 3);
+
+            var widths = fixture.Matcher.SearchWidths(fixture.OpenTemplate);
+            Assert.Equal(40, widths[0]);                  // 首帧全图扫描
+            Assert.Contains(12, widths);                  // 命中后只在「上次位置 ± 余量」的局部 ROI 搜（4x4 模板 + 8px 余量）
+            Assert.DoesNotContain(40, widths.Skip(1));    // 缓存有效期间不再全图扫描
+        }
+
+        [Fact]
+        public void ChatOpen_AfterThreeRoiMisses_RescansFullFrame()
+        {
+            using var fixture = new Fixture();
+            fixture.Matcher.SetConfidence(fixture.OpenTemplate, 0.95);
+            fixture.Monitor.Start();
+            WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Open);
+            WaitFor(() => fixture.Matcher.SearchWidths(fixture.OpenTemplate).Count >= 2);
+
+            fixture.Matcher.SetConfidence(fixture.OpenTemplate, 0);
+            int before = fixture.Matcher.SearchWidths(fixture.OpenTemplate).Count;
+            WaitFor(() => fixture.Matcher.SearchWidths(fixture.OpenTemplate)
+                .Skip(before).Any(w => w == 40));
+
+            var after = fixture.Matcher.SearchWidths(fixture.OpenTemplate).Skip(before).ToList();
+            Assert.Equal(3, after.TakeWhile(w => w == 12).Count());   // 连续 3 次局部 ROI
+            Assert.Equal(40, after[3]);                                // 第 4 次回退全图
+        }
+
+        [Fact]
+        public void ClosedFound_DoesNotScanChatOpen()
+        {
+            using var fixture = new Fixture();
+            fixture.Matcher.SetConfidence(fixture.ClosedTemplate, 0.93);
+            fixture.Matcher.SetConfidence(fixture.OpenTemplate, 0.95);   // 若被扫描就会命中 Open
+            fixture.Monitor.Start();
+            WaitFor(() => fixture.Monitor.CurrentState == ChatWindowState.Closed);
+            Thread.Sleep(250);
+
+            Assert.Equal(0, fixture.Matcher.Calls(fixture.OpenTemplate));
+            Assert.Equal(ChatWindowState.Closed, fixture.Monitor.CurrentState);
+        }
+
+        [Fact]
         public void PrimaryMiss_RunsMultiScaleFallbackAfterInterval()
         {
             using var fixture = new Fixture();
@@ -173,6 +221,7 @@ namespace NG_bear.Tests
 
                 Hub = new FrameHub(new FakeWindowTarget(), WindowManager, Capture, LogService);
                 Hub.Start();
+
                 Monitor = new ChatWindowMonitor(
                     OpenTemplate,
                     ClosedTemplate,
@@ -181,6 +230,7 @@ namespace NG_bear.Tests
                     LogService,
                     TimeProvider);
             }
+
             public StateTemplate OpenTemplate { get; }
             public StateTemplate ClosedTemplate { get; }
             public ChatWindowMonitor Monitor { get; }
@@ -223,6 +273,7 @@ namespace NG_bear.Tests
         {
             private readonly ConcurrentDictionary<Mat, double> _confidences = new(ReferenceEqualityComparer.Instance);
             private readonly ConcurrentDictionary<Mat, int> _calls = new(ReferenceEqualityComparer.Instance);
+            private readonly ConcurrentDictionary<Mat, List<int>> _searchWidths = new(ReferenceEqualityComparer.Instance);
             private readonly HashSet<Mat> _originalTemplates;
             private int _scaledCalls;
 
@@ -239,6 +290,15 @@ namespace NG_bear.Tests
             public int Calls(StateTemplate template)
                 => _calls.TryGetValue(template.Image, out int count) ? count : 0;
 
+            /// <summary>每次匹配时大图（搜索区域）的宽度，用来验证「全图首扫 → 局部 ROI → 回退全图」。</summary>
+            public List<int> SearchWidths(StateTemplate template)
+            {
+                if (!_searchWidths.TryGetValue(template.Image, out List<int>? widths))
+                    return new List<int>();
+
+                lock (widths) return new List<int>(widths);
+            }
+
             public MatchResult Find(
                 Mat bigImage,
                 Mat templateImage,
@@ -251,6 +311,10 @@ namespace NG_bear.Tests
                 }
 
                 _calls.AddOrUpdate(templateImage, 1, (_, count) => count + 1);
+
+                List<int> widths = _searchWidths.GetOrAdd(templateImage, _ => new List<int>());
+                lock (widths) widths.Add(bigImage.Width);
+
                 double confidence = _confidences.TryGetValue(templateImage, out double value) ? value : 0;
                 return new MatchResult
                 {
@@ -272,7 +336,7 @@ namespace NG_bear.Tests
                 Interlocked.Increment(ref _calls);
                 if (ThrowOnCapture)
                     throw new InvalidOperationException("测试截图失败");
-                return new Mat(8, 8, MatType.CV_8UC3, Scalar.All(0));
+                return new Mat(40, 40, MatType.CV_8UC3, Scalar.All(0));
             }
 
             public Mat CaptureRegion(IntPtr windowHandle, Rectangle clientRect)
