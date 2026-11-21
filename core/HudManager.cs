@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿using NG_bear.core.Logging;
+using NG_bear.core.Logging;
 using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
@@ -27,8 +27,8 @@ namespace NG_bear.core
         // 游戏在辅助启动之后才打开时收不到任何事件，只能靠它兜底发现
         private const int TrackWatchdogIntervalMs = 1000;
 
-        // 坐标识别间隔（ms）：先降到 150ms 做对比测试（原值 10），
-        // 用来观察慢速采样是否比高频更稳定；测试完再决定最终值
+        // 坐标识别间隔（ms）：OCR 单帧 20~35ms，150ms 采样在「识别跟得上移动」与 CPU 之间取平衡；
+        // 实测 10ms 的旧值对轨迹精度没有可感知收益，反而让 CPU 常年高位
         private const int CoordIntervalMs = 150;
 
         private CancellationTokenSource? _coordCts;
@@ -51,6 +51,7 @@ namespace NG_bear.core
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
         private readonly CoordinateRecognizer _coordRecognizer;
+        private readonly IOcrEngine _ocrEngine;
         private readonly GameInstanceManager _instanceManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
@@ -106,10 +107,6 @@ namespace NG_bear.core
         // 控制台同样是独立窗口：切走时记下它开着，返回游戏时按快照恢复（不抢焦点）
         private bool _consoleOpenAtSwitch;
 
-        // 位置更新合并开关：拖动游戏窗口时 LOCATIONCHANGE 几乎每个像素触发一次，
-        // 这里保证一个消息泵周期内最多重排一次
-        private bool _updatePending;
-
         private DispatcherTimer? _trackWatchdog;
 
         // ===== 地图 HUD 的坐标新鲜度 =====
@@ -125,6 +122,7 @@ namespace NG_bear.core
             ILogService logService,
             OverlayLayoutStore overlayLayoutStore,
             CoordinateRecognizer coordRecognizer,
+            IOcrEngine ocrEngine,
             GameInstanceManager instanceManager,
             WaypointService waypointService,
             WaypointPathService waypointPathService,
@@ -140,6 +138,7 @@ namespace NG_bear.core
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
             _coordRecognizer = coordRecognizer;
+            _ocrEngine = ocrEngine;
             _instanceManager = instanceManager;
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
@@ -282,6 +281,9 @@ namespace NG_bear.core
             _coordCts = coordCts;
             _ = Task.Run(() => CoordLoopAsync(coordCts));
 
+            // OCR 预热：模型加载约 1.5s，放后台跑，进世界后第一帧坐标识别不用再等这一下
+            _ = Task.Run(() => _ocrEngine.WarmUpLine());
+
             // 多开实例：只有前台实例在扫描，主控台/HUD 只读 ActiveInstance 的数据
             _instanceManager.PropertyChanged -= OnInstanceManagerPropertyChanged;
             _instanceManager.PropertyChanged += OnInstanceManagerPropertyChanged;
@@ -377,24 +379,6 @@ namespace NG_bear.core
             IsLogEditMode = false;
             LogEditModeChanged?.Invoke(false);
             _logService.Info("HUD", "已停止");
-        }
-
-        // ===== 账号 HUD（本轮由控制台手动开关，显隐由窗口活跃度收口）=====
-
-        private void ShowHud()
-        {
-            // 游戏窗口没了就不用显示（多开时以被跟踪的那个实例为准）
-            IntPtr gameHwnd = _windowTarget.Current;
-            if (gameHwnd == IntPtr.Zero) return;
-
-            if (_hudWindow == null)
-                CreateHudWindow();
-            if (_hudWindow == null) return;
-
-            // 定位和显隐统一交给 UpdateHudPositions：
-            // 它会先判断窗口活不活跃（窗口切换优先级最高），活跃时才按登录态显示。
-            // 这样「切回游戏」不用再等状态机重新识别，前台事件一到就能立刻出现
-            UpdateHudPositions();
         }
 
         /// <summary>
@@ -999,33 +983,6 @@ namespace NG_bear.core
         {
             if (_hudWindow != null)
                 _hudWindow.Opacity = 1;
-        }
-
-        /// <summary>
-        /// 收到窗口事件后的完整判定请求：只置一个标志位再排队，
-        /// 拖动窗口时一帧内触发几十次也只会真正重排一次。
-        /// 回调本身在 UI 线程（OUTOFCONTEXT 跟着安装线程走），这里只做合并。
-        ///
-        /// 优先级用 Send（最高）：以前用 Render，拖动时如果状态机在刷日志（Normal）、
-        /// 绑定（DataBind）有活，重排就会被一直往后推，表现就是「悬浮窗跟不上游戏窗口」。
-        /// 位置跟随已经在 HudWindowFollower 的位置事件回调里同步做完了，
-        /// 这里只处理显隐这类重活，用最高优先级也不会拖慢 UI。
-        /// </summary>
-        private void ScheduleUpdate()
-        {
-            if (_updatePending) return;
-
-            var dispatcher = Application.Current?.Dispatcher;
-            if (dispatcher == null) return;
-
-            _updatePending = true;
-            dispatcher.InvokeAsync(
-                new Action(() =>
-                {
-                    _updatePending = false;
-                    UpdateHudPositions();
-                }),
-                DispatcherPriority.Send);
         }
 
         /// <summary>

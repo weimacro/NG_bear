@@ -12,13 +12,13 @@
          ===================================================================== -->
 
     <!-- ===== 面板 ===== -->
-    <!-- 深色半透明浮层（日志、标点列表、最近标点预览共用） -->
+    <!-- 深色半透明浮层（日志、标点列表共用） -->
     <SolidColorBrush x:Key="HudOverlayPanelBackground" Color="#E6101010" />
     <SolidColorBrush x:Key="HudOverlayPanelBorderBrush" Color="#33FFFFFF" />
     <!-- 地图面板比普通浮层更透明，尽量露出游戏画面 -->
     <SolidColorBrush x:Key="HudMapPanelBackground" Color="#B3101010" />
     <SolidColorBrush x:Key="HudMapPanelBorderBrush" Color="#55000000" />
-    <!-- 强调描边（最近标点预览、标点 HUD 窗口） -->
+    <!-- 强调描边（标点 HUD 窗口、追踪中的标点） -->
     <SolidColorBrush x:Key="HudOverlayAccentBorderBrush" Color="#8800E5FF" />
     <!-- 编辑遮罩 / 确认对话框 -->
     <SolidColorBrush x:Key="HudScrimBrush" Color="#80000000" />
@@ -49,14 +49,11 @@
     <Color x:Key="HudToggleShadowColor">#55331A00</Color>
 
     <!-- ===== 地图绘制 ===== -->
-    <SolidColorBrush x:Key="HudGridBrush" Color="#33FFFFFF" />
-    <SolidColorBrush x:Key="HudPathBrush" Color="Cyan" />
     <!-- 玩家箭头需要同一颜色的画笔与阴影，颜色单独抽出来避免两处各写一份 -->
     <Color x:Key="HudPlayerArrowColor">#FF00BFFF</Color>
     <SolidColorBrush x:Key="HudPlayerArrowBrush" Color="{StaticResource HudPlayerArrowColor}" />
     <SolidColorBrush x:Key="HudWaypointDotBrush" Color="#CCFF8C00" />
     <SolidColorBrush x:Key="HudTrackingBrush" Color="#CCFF4081" />
-    <SolidColorBrush x:Key="HudTrackingTextBrush" Color="#FFFF80AB" />
     <!-- 悬浮面板右下角缩放柄底色 -->
     <SolidColorBrush x:Key="HudResizeHandleBackground" Color="#33000000" />
 

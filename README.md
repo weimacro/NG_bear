@@ -1,0 +1,62 @@
+# NG_bear
+
+奶块（netcraft）纯视觉辅助工具：截图 + OpenCv 模板匹配 / PaddleOCR 识别游戏界面，提供
+账号管理、登录界面识别、游戏内 HUD（日志 / 地图雷达 / 标点）、坐标识别与多开预览。
+
+原则：**主程序零注入**。需要后台消息输入的用户自行安装可选插件（`%AppData%\NG_bear\plugins`）。
+
+## 构建与测试
+
+```powershell
+dotnet build NG_bear.csproj -c Debug
+scripts/run-tests.ps1            # 单元测试 + 报告（tests/reports/latest.md）
+```
+
+## 代码地图
+
+```
+core/
+ ├─ Platform/   NativeMethods（唯一 P/Invoke）  JsonFile / DataStore<T>（原子 JSON 持久化）
+ │              （规划中：FrameHub、HotkeyService）
+ ├─ Vision/     TemplateStore（一图一解码）  TemplateProbe（匹配+ROI+多尺度+去抖）
+ ├─ State/      实际上在 core/StateMachine：GameStateMachine（状态+能力中心）
+ ├─ Recognition/ LoginScreenMonitor、ChatWindowMonitor、OCR 引擎、模板匹配
+ ├─ Account/    账号仓储与后台切号
+ ├─ Map/        标点 / 路径 / 坐标识别
+ ├─ MultiInstance/ 多开实例、统一输入出口
+ ├─ Hud/        HUD 跟随、显隐策略、标点窗口协调
+ └─ HudManager.cs  HUD 生命周期编排（后续按 HudSessionHost / HudPresenter 拆分）
+Views/       XAML 与 code-behind（HUD 控件、页面、样式）
+ViewModels/  页面与 HUD 的数据管家
+tests/       单元测试（不含实机验证）
+.trae/documents/  历史设计稿（已标注，仅作参考）
+```
+
+## 扩展规则（新增功能必须遵守）
+
+1. **不新增 Win32 声明**：需要新 API 时加到 `core/Platform/NativeMethods.cs`，用
+   `using static NG_bear.core.Platform.NativeMethods;` 调用。
+2. **不新增截图循环**：识别判定统一走 `TemplateProbe`（ROI / 多尺度 / 连续帧确认 / 局部跟踪都在里面）；
+   需要新识别服务时先复用现有 Monitor 模式。
+3. **不新增 JSON 读写**：持久化统一走 `JsonFile` / `DataStore<T>`（原子写 + 损坏文件隔离 + 热重载）。
+4. **不新增"操作哪个游戏窗口"的判断**：一律用 `IWindowTarget`（跟踪窗口 → 前台实例 → 进程名兜底）。
+5. **模板图只从 `TemplateStore` 取**，使用方不得 `Dispose`（仓库统一释放）。
+6. 一个 PR 只做一类事（搬移 / 替换 / 删除分开提交），每次提交保持 `dotnet build` 0 警告 + 测试全绿。
+
+## 本地数据（%AppData%\NG_bear）
+
+| 文件 | 内容 |
+|---|---|
+| `accounts.json` | 账号列表（明文密码，仅本机） |
+| `waypoints.json` / `waypoint_folders.json` | 地图标点与文件夹 |
+| `waypoint_paths.json` | 标点路径录制数据 |
+| `overlay_layout.json` | HUD 面板布局比例 |
+| `game_path.txt` / `plugin_enabled.txt` | 游戏路径 / 插件开关 |
+| `logs\` | 按日期 × 分类的日志，保留 7 天 |
+
+损坏的 JSON 会被隔离为 `*.corrupt-<时间戳>`，不会静默清空数据。
+
+## 风险声明
+
+自动化操作可能违反游戏用户协议，账号存在封禁风险；后台输入能力还依赖第三方插件。
+请在了解风险的前提下自行决定是否使用，本项目不对账号损失负责。

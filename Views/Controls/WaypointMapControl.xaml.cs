@@ -1,4 +1,4 @@
-﻿using NG_bear.core.Map;
+using NG_bear.core.Map;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;

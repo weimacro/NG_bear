@@ -82,8 +82,8 @@ namespace NG_bear.core.Map
             if (hwnd == IntPtr.Zero || _windowManager.IsWindowMinimized(hwnd) || !_windowManager.IsForeground(hwnd))
                 return result;
 
-            // 只从共享缓存帧上裁 ROI，不再单独截一次整屏：
-            // 登录状态机 / 账号切换在 100ms 内取过图时，这里直接复用那一帧。
+            // 坐标是几百×几十像素的小区域：用 CaptureRegion 直接从屏幕拷贝这一块
+            // （比 PrintWindow 全窗口截图快一个数量级）；直采失败时 CaptureRegion 会退回共享缓存帧裁剪。
             var client = _windowManager.GetClientScreenRect(hwnd);
             if (client.Width <= 0 || client.Height <= 0) return result;
 

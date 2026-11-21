@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿
+
 using NG_bear.core.Logging;
 using NG_bear.core.Overlay;
 using NG_bear.core.Window;

@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using NG_bear.core.Map;
 using NG_bear.Views.Assets;
 using System;

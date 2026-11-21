@@ -54,10 +54,6 @@
         <GradientStop Color="#7A000000" Offset="0.45" />
         <GradientStop Color="#00000000" Offset="0.85" />
     </LinearGradientBrush>
-    <RadialGradientBrush x:Key="AppBannerGlowBrush">
-        <GradientStop Color="#4D2BB8FF" Offset="0" />
-        <GradientStop Color="#002BB8FF" Offset="1" />
-    </RadialGradientBrush>
     <!-- 标题栏小徽标 / 品牌渐变 -->
     <LinearGradientBrush x:Key="AppAccentGradientBrush" StartPoint="0,1" EndPoint="1,0">
         <GradientStop Color="#FF2BB8FF" Offset="0" />
@@ -96,8 +92,6 @@
 
     <!-- ===== 尺寸 / 间距 ===== -->
     <sys:Double x:Key="AppControlHeightSmall">28</sys:Double>
-    <sys:Double x:Key="AppControlHeightDefault">34</sys:Double>
-    <sys:Double x:Key="AppControlHeightLarge">50</sys:Double>
 
     <Thickness x:Key="AppBorderThicknessDefault">1</Thickness>
     <Thickness x:Key="AppPagePadding">36,16,36,24</Thickness>

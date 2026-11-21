@@ -28,7 +28,7 @@
                        Appearance="Primary"
                        Click="OnAddClick" />
 
-            <TextBlock Text="切换账号会激活游戏窗口（奶块不支持后台消息输入），但不再锁定鼠标"
+            <TextBlock Text="切换账号走后台消息输入：不激活游戏窗口、不移动鼠标（游戏需运行且未最小化）"
                        Style="{StaticResource AppStatusText}" />
         </StackPanel>
 
@@ -125,7 +125,7 @@
                             <TextBlock Text="切换账号"
                                        Style="{StaticResource AppSectionTitleText}"
                                        Margin="{StaticResource AppSectionMargin}" />
-                            <TextBlock Text="切换时会把游戏窗口切到前台并移动光标输入；不再锁定鼠标，操作不会被拦截。"
+                            <TextBlock Text="切换时通过后台消息把账号 / 密码填进登录界面，不抢焦点、不移动光标；需要游戏窗口未最小化。"
                                        Style="{StaticResource AppCaptionText}"
                                        TextWrapping="Wrap"
                                        Margin="0,0,0,10" />

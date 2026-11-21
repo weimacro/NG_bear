@@ -4,9 +4,7 @@ using System.Windows.Media;
 
 namespace NG_bear.ViewModels
 {
-    /// <summary>
-    /// 标点 HUD 里的一行：地图 HUD 的「最近标点」预览和标点 HUD 列表共用同一份展示模型。
-    /// </summary>
+    /// <summary>标点 HUD 列表里的一行（点击、录制、追踪状态共用同一份展示模型）。</summary>
     public sealed partial class WaypointHudItem : ObservableObject
     {
         public Guid WaypointId { get; init; }

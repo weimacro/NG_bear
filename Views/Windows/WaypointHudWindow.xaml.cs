@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using NG_bear.core.Map;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
@@ -28,7 +28,6 @@ namespace NG_bear.Views.Windows
     /// 它不再挂在地图 HUD 的 Canvas 上，而是一个真正的顶层透明窗口：
     ///   - 位置锁定在地图面板正下方，随地图面板移动 / 缩放、游戏窗口移动；
     ///   - 按 Alt+V 唤出并固定，固定时把鼠标焦点移到 HUD 上（激活窗口 + 必要时移动光标）；
-    ///   - 进入非主世界时仍会弹出附近标点预览（10 秒后自动收起）；
     ///   - 列表是独立窗口里的普通 ListBox，可以直接点击选中；
     ///   - 数据直接来自 WaypointService（读取 waypoints.json，文件变化自动刷新）。
     /// </summary>
@@ -521,7 +520,7 @@ namespace NG_bear.Views.Windows
             _recordingPoints.Add(new WaypointPathPoint { X = x, Y = y, Z = z });
         }
 
-        /// <summary>停止录制 / HUD 关闭时把路径落盘（点太少不保存）</summary>
+        /// <summary>停止录制 / HUD 关闭时把路径落盘（点少于 2 个时由 WaypointPathService 视为清除）</summary>
         private void SaveRecordingIfAny()
         {
             if (_recordingWaypointId is not Guid id) return;

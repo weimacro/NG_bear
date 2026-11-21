@@ -206,7 +206,7 @@ namespace NG_bear.ViewModels
 
             var account = selected.Raw;
             var name = selected.ListDisplayName;
-            StatusMessage = $"正在切换 {name}（会激活游戏窗口，但不再锁定鼠标）…";
+            StatusMessage = $"正在切换 {name}（后台消息输入，不抢焦点）…";
 
             bool ok = await Task.Run(() => _switcher.SwitchTo(account));
             StatusMessage = ok

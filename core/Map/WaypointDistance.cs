@@ -1,7 +1,7 @@
 namespace NG_bear.core.Map
 {
     /// <summary>
-    /// 标点距离计算：HUD 列表排序和「最近标点」预览共用，避免各写一份。
+    /// 标点距离计算：HUD 列表排序与距离文本共用，避免各写一份。
     /// 距离用平面 XY 计算（Z 是高度，不影响「走多远」）。
     /// </summary>
     public static class WaypointDistance

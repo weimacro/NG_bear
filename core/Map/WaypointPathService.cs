@@ -36,14 +36,6 @@ namespace NG_bear.core.Map
                 : Array.Empty<WaypointPathPoint>();
         }
 
-        public bool HasPath(Guid waypointId)
-        {
-            var paths = _store.Value;
-            return paths != null
-                && paths.TryGetValue(waypointId, out var path)
-                && path.Count > 0;
-        }
-
         /// <summary>保存一条路径；点太少（或没有点）时视为清除</summary>
         public void SavePath(Guid waypointId, IEnumerable<WaypointPathPoint> points)
         {

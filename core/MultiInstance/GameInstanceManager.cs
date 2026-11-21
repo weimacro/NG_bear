@@ -18,11 +18,11 @@ namespace NG_bear.core.MultiInstance
     ///
     /// 职责边界：
     ///   - 只做「哪个窗口对应哪个实例」和前后台状态，不碰 HUD 布局与识别逻辑；
-    ///   - 每个实例的数据（MapData / FlowTracker / Preview）都在 GameInstance 内部隔离；
+    ///   - 每个实例的数据（MapData / Preview）都在 GameInstance 内部隔离；
     ///   - 扫描与状态切换都在 UI 线程（创建 MapViewModel、改动绑定属性）。
     ///
     /// 前台判定由扫描定时器周期性执行：
-    ///   任意实例窗口成为系统前台窗口 → 它成为 ActiveInstance，其余实例降级为后台并停止光流。
+    ///   任意实例窗口成为系统前台窗口 → 它成为 ActiveInstance，其余实例降级为后台并停止预览。
     /// </summary>
     public partial class GameInstanceManager : ObservableObject, IDisposable
     {

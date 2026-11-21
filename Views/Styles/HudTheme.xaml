@@ -27,9 +27,6 @@
 
     <!-- ===== 转换器（HUD 通用） ===== -->
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
-    <conv:BoolToOpacityConverter x:Key="BoolToOpacity" />
-    <conv:InverseBoolToOpacityConverter x:Key="InverseBoolToOpacity" />
-    <conv:InverseBoolConverter x:Key="InverseBool" />
     <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
 
     <!-- ===== 面板外框 =====
@@ -43,7 +40,7 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
-    <!-- 带青色强调描边的浮层：标点 HUD、最近标点预览 -->
+    <!-- 带青色强调描边的浮层：标点 HUD、追踪中的标点面板 -->
     <Style x:Key="HudAccentPanelBorder" TargetType="Border" BasedOn="{StaticResource HudOverlayPanelBorder}">
         <Setter Property="BorderBrush" Value="{StaticResource HudOverlayAccentBorderBrush}" />
         <Setter Property="CornerRadius" Value="{StaticResource HudCornerRadiusPanel}" />

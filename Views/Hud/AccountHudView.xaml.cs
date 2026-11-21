@@ -1,4 +1,4 @@
-﻿using NG_bear.core;
+using NG_bear.core;
 using NG_bear.ViewModels;
 using NG_bear.core.Window;
 
@@ -89,12 +89,6 @@ namespace NG_bear.Views.Hud
 
         /// <summary>整块 HUD 的显示 / 收起动画（作用在内部画布上，显隐作用在本控件上）</summary>
         public HudTransition Transition { get; }
-
-        /// <summary>
-        /// 开始展开 / 收起时触发：HudManager 据此在随后几百毫秒内不做隐藏决策，
-        /// 避免 HUD 自己的前台跳动被当成「窗口切换」
-        /// </summary>
-        public event Action? InteractionStarted;
 
         public AccountHudView(HudViewModel viewModel, IWindowManager windowManager)
         {
@@ -324,8 +318,6 @@ namespace NG_bear.Views.Hud
         {
             if (_expanded) return;
 
-            InteractionStarted?.Invoke();
-
             _expanded = true;
 
             // 只摆内部元素，窗口尺寸和位置由 HudManager 用 Win32 驱动
@@ -430,8 +422,6 @@ namespace NG_bear.Views.Hud
         private void Collapse(bool returnFocus)
         {
             if (!_expanded) return;
-
-            InteractionStarted?.Invoke();
 
             CloseMenu();
             EndDrag();
