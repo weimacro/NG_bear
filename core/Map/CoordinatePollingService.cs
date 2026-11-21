@@ -115,7 +115,7 @@ namespace NG_bear.core.Map
                         _visibility.MarkCoordinateFound();
 
                         _logService.Detail("坐标",
-                            $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coordinate.X} Y:{coordinate.Y} Z:{coordinate.Z} | {coordinate.WorldName}-{coordinate.WorldNumber}");
+                            $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coordinate.X} Y:{coordinate.Y} Z:{coordinate.Z} | {coordinate.WorldName}-{coordinate.WorldNumber} | conf:{coordinate.Confidence:F2}");
 
                         if (!_tracker.TryRecord(coordinate, out bool teleport)) continue;
 

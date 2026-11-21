@@ -4,7 +4,7 @@ using Xunit;
 namespace NG_bear.Tests
 {
     /// <summary>
-    /// 坐标去重 / 传送判定：决定「要不要推 UI」与「是不是传送」的纯逻辑。
+    /// 坐标去重 / 传送二次确认：决定「要不要推 UI」、「是不是传送」、「单帧跳变是不是误读」。
     /// </summary>
     public class CoordinateChangeTrackerTests
     {
@@ -49,14 +49,37 @@ namespace NG_bear.Tests
         }
 
         [Fact]
-        public void LargeJump_IsTeleport()
+        public void LargeJump_IsHeldUntilSecondFrameConfirms()
         {
             var tracker = new CoordinateChangeTracker();
             tracker.TryRecord(Coordinate(0, 0, 0), out _);
 
-            Assert.True(tracker.TryRecord(Coordinate(100, 0, 0), out bool teleport));
+            // 第一帧：可疑跳变，挂起不推 UI
+            Assert.False(tracker.TryRecord(Coordinate(100, 0, 0), out bool teleport));
+            Assert.False(teleport);
+            Assert.True(tracker.HasPendingJump);
+
+            // 第二帧仍在附近：确认为真实传送
+            Assert.True(tracker.TryRecord(Coordinate(101, 0, 0), out teleport));
             Assert.True(teleport);
+            Assert.False(tracker.HasPendingJump);
             Assert.Equal(0, tracker.Previous!.X);
+        }
+
+        [Fact]
+        public void SingleJumpThenReturnHome_IsDiscardedAsOcrNoise()
+        {
+            var tracker = new CoordinateChangeTracker();
+            tracker.TryRecord(Coordinate(100, 100, 10), out _);
+
+            // OCR 误读出一帧超远坐标
+            Assert.False(tracker.TryRecord(Coordinate(9000, 9000, 10), out _));
+            Assert.True(tracker.HasPendingJump);
+
+            // 下一帧回到原位置：误读被丢弃，不产生 UI 推送
+            Assert.False(tracker.TryRecord(Coordinate(100, 100, 10), out bool teleport));
+            Assert.False(teleport);
+            Assert.False(tracker.HasPendingJump);
         }
 
         [Fact]
@@ -70,13 +93,14 @@ namespace NG_bear.Tests
         }
 
         [Fact]
-        public void DifferentWorld_IsNotTeleport()
+        public void DifferentWorld_IsAcceptedImmediatelyWithoutTeleport()
         {
             var tracker = new CoordinateChangeTracker();
             tracker.TryRecord(Coordinate(0, 0, 0, world: "主世界"), out _);
 
             Assert.True(tracker.TryRecord(Coordinate(9000, 0, 0, world: "天空之城"), out bool teleport));
             Assert.False(teleport);
+            Assert.False(tracker.HasPendingJump);
         }
 
         [Fact]
@@ -84,8 +108,10 @@ namespace NG_bear.Tests
         {
             var tracker = new CoordinateChangeTracker();
             tracker.TryRecord(Coordinate(1, 2, 3), out _);
+            tracker.TryRecord(Coordinate(9000, 2, 3), out _);   // 挂起一个可疑跳变
             tracker.Reset();
 
+            Assert.False(tracker.HasPendingJump);
             Assert.True(tracker.TryRecord(Coordinate(1, 2, 3), out _));
             Assert.Null(tracker.Previous);
         }

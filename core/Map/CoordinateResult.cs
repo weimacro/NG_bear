@@ -9,5 +9,8 @@ namespace NG_bear.core.Map
         public string WorldName { get; set; } = "";
         public int WorldNumber { get; set; }
         public string RawText { get; set; } = "";
+
+        /// <summary>OCR 行置信度（0~1）；用于日志与过滤，不参与坐标计算。</summary>
+        public double Confidence { get; set; }
     }
 }

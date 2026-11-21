@@ -55,6 +55,10 @@ namespace NG_bear.core.Map
         private const int CropFailLogIntervalMs = 1000;
         private long _lastCropFailLogTick;
 
+        // OCR 行置信度下限：低于它说明这一帧很可能读花了，直接丢弃比带错坐标进地图更安全
+        private const double MinLineConfidence = 0.5;
+        private long _lastLowConfidenceLogTick;
+
         public CoordinateRecognizer(
             IWindowManager windowManager,
             IScreenCapture capture,
@@ -133,6 +137,23 @@ namespace NG_bear.core.Map
             // 耗时拆开记录：截图 / OCR 各自多少，一眼能看出瓶颈在哪一段
             _logService.Detail("坐标耗时",
                 $"截图 {captureMs}ms，OCR {ocrMs}ms，输入 {ocrInput.Width}x{ocrInput.Height}");
+
+            // 1) 置信度闸门：OCR 读花时（数字粘连/漏字）分数会明显偏低，直接丢这一帧，
+            //    不要拿可疑坐标去喂地图和轨迹（后续 CoordinateChangeTracker 还会再做跳变确认）
+            double lineConfidence = ocrResult.Blocks.Count > 0 ? ocrResult.Blocks[0].Confidence : 0;
+            result.Confidence = lineConfidence;
+            if (lineConfidence > 0 && lineConfidence < MinLineConfidence)
+            {
+                long now = Environment.TickCount64;
+                if (now - _lastLowConfidenceLogTick >= CropFailLogIntervalMs)
+                {
+                    _lastLowConfidenceLogTick = now;
+                    _logService.Detail("坐标",
+                        $"OCR 置信度过低（{lineConfidence:F2}），丢弃本帧：\"{string.Join(" ", ocrResult.Blocks.Select(b => b.Text))}\"");
+                }
+
+                return result;
+            }
 
             // OCR 可能把世界名和坐标拆成多个块，先拼成一段文本，再统一找数字串
             string allText = string.Join(" ", ocrResult.Blocks.Select(b => b.Text));
