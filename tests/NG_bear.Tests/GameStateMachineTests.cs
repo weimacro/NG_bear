@@ -155,12 +155,16 @@ namespace NG_bear.Tests
         private static GameStateMachine CreateMachine(
             FakeTemplateMatcher matcher,
             params StateDefinition[] definitions)
-            => new(
+        {
+            var windowManager = new FakeWindowManager();
+            return new(
                 definitions,
-                new FakeWindowManager(),
+                windowManager,
+                new WindowTarget(windowManager),
                 new FakeScreenCapture(),
                 matcher,
                 new NullLogService());
+        }
 
         private static void WaitFor(Func<bool> condition)
             => Assert.True(

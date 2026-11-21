@@ -1,4 +1,4 @@
-﻿using NG_bear.core.Capture;
+using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Recognition;
@@ -34,6 +34,7 @@ namespace NG_bear.core.Account
         private const double PassBoxClickRatio = 0.70;
 
         private readonly IWindowManager _windowManager;
+        private readonly IWindowTarget _windowTarget;
         private readonly IScreenCapture _capture;
         private readonly ITemplateMatcher _matcher;
         private readonly IOcrEngine _ocrEngine;
@@ -54,6 +55,7 @@ namespace NG_bear.core.Account
 
         public AccountSwitcher(
             IWindowManager windowManager,
+            IWindowTarget windowTarget,
             IScreenCapture capture,
             ITemplateMatcher matcher,
             IOcrEngine ocrEngine,
@@ -63,6 +65,7 @@ namespace NG_bear.core.Account
             string passwordTemplatePath)
         {
             _windowManager = windowManager;
+            _windowTarget = windowTarget;
             _capture = capture;
             _matcher = matcher;
             _ocrEngine = ocrEngine;
@@ -101,7 +104,8 @@ namespace NG_bear.core.Account
             {
                 // 1. 只找窗口，不激活：切号改走消息级输入，不抢焦点、不移动真实鼠标。
                 //    最小化时 PrintWindow 拿不到画面，直接拒绝并提示还原。
-                var hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
+                //    用 IWindowTarget.Active 而不是按进程名找第一个窗口：多开时切号要打在前台实例上。
+                var hwnd = _windowTarget.Active;
                 if (hwnd == IntPtr.Zero)
                     return Fail(name, "未找到游戏进程 (netcraft.exe)");
 

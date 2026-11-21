@@ -61,6 +61,8 @@ public partial class App : Application
         builder.Services.AddSingleton<ITemplateMatcher, OpenCvTemplateMatcher>();//注册模板匹配服务
         builder.Services.AddSingleton<IOcrEngine, PaddleOcrEngine>();//注册 OCR 引擎服务
         builder.Services.AddSingleton<IWindowManager, WindowManager>();//注册窗口管理服务
+        // 「现在操作哪个游戏窗口」的唯一出口：跟踪窗口 → 前台实例 → 按进程名兜底
+        builder.Services.AddSingleton<IWindowTarget, WindowTarget>();
         builder.Services.AddSingleton<IInputSimulator, InputSimulator>();//注册输入模拟服务
 
         // 日志服务：单例。日志既给 HUD 显示，也按天落到 %AppData%\NG_bear\logs\，
@@ -93,6 +95,7 @@ public partial class App : Application
         builder.Services.AddSingleton<IAccountSwitcher>(sp =>
             new AccountSwitcher(
                 sp.GetRequiredService<IWindowManager>(),
+                sp.GetRequiredService<IWindowTarget>(),
                 sp.GetRequiredService<IScreenCapture>(),
                 sp.GetRequiredService<ITemplateMatcher>(),
                 sp.GetRequiredService<IOcrEngine>(),

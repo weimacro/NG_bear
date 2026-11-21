@@ -23,6 +23,7 @@ namespace NG_bear.core.StateMachine
         private readonly IReadOnlyList<StateDefinition> _definitions;
         private readonly IReadOnlyDictionary<GameState, StateDefinition> _definitionsByState;
         private readonly IWindowManager _windowManager;
+        private readonly IWindowTarget _windowTarget;
         private readonly IScreenCapture _capture;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
@@ -36,6 +37,7 @@ namespace NG_bear.core.StateMachine
         public GameStateMachine(
             IEnumerable<StateDefinition> definitions,
             IWindowManager windowManager,
+            IWindowTarget windowTarget,
             IScreenCapture capture,
             ITemplateMatcher matcher,
             ILogService logService)
@@ -48,6 +50,7 @@ namespace NG_bear.core.StateMachine
 
             _definitionsByState = _definitions.ToDictionary(d => d.State);
             _windowManager = windowManager;
+            _windowTarget = windowTarget;
             _capture = capture;
             _matcher = matcher;
             _logService = logService;
@@ -124,7 +127,7 @@ namespace NG_bear.core.StateMachine
                         continue;
                     }
 
-                    IntPtr hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
+                    IntPtr hwnd = _windowTarget.Current;
                     if (hwnd == IntPtr.Zero
                         || _windowManager.IsWindowMinimized(hwnd)
                         || !_windowManager.IsForeground(hwnd))

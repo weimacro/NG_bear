@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using NG_bear.core.Logging;
+﻿﻿﻿﻿﻿﻿﻿using NG_bear.core.Logging;
 using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
@@ -47,6 +47,7 @@ namespace NG_bear.core
         private readonly HudViewModel _viewModel;
         private readonly MapViewModel _mapViewModel;
         private readonly IWindowManager _windowManager;
+        private readonly IWindowTarget _windowTarget;
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
         private readonly CoordinateRecognizer _coordRecognizer;
@@ -120,6 +121,7 @@ namespace NG_bear.core
             HudViewModel viewModel,
             MapViewModel mapViewModel,
             IWindowManager windowManager,
+            IWindowTarget windowTarget,
             ILogService logService,
             OverlayLayoutStore overlayLayoutStore,
             CoordinateRecognizer coordRecognizer,
@@ -134,6 +136,7 @@ namespace NG_bear.core
             _mapViewModel = mapViewModel;
             _activeMap = mapViewModel;
             _windowManager = windowManager;
+            _windowTarget = windowTarget;
             _logService = logService;
             _overlayLayoutStore = overlayLayoutStore;
             _coordRecognizer = coordRecognizer;
@@ -164,6 +167,13 @@ namespace NG_bear.core
 
         /// <summary>当前已被 WinEventHook 跟踪的游戏窗口；句柄变了（游戏重启）要重挂</summary>
         private IntPtr TrackedHwnd => _follower.TrackedHwnd;
+
+        /// <summary>把 HUD 与「当前游戏窗口」同时绑到新句柄上</summary>
+        private void TrackGameWindow(IntPtr gameHwnd)
+        {
+            _follower.Track(gameHwnd);
+            _windowTarget.SetTracked(gameHwnd);
+        }
 
         private IntPtr GetHudWindowHandle()
             => _hudWindow == null ? IntPtr.Zero : new WindowInteropHelper(_hudWindow).Handle;
@@ -247,17 +257,13 @@ namespace NG_bear.core
             _gameStateMachine.Start();
 
             // 登录界面识别：HUD 自己拥有，状态机只限制它在非登录状态下不运行
-            _loginScreenMonitor.WindowProvider = () => TrackedHwnd != IntPtr.Zero
-                ? TrackedHwnd
-                : _windowManager.FindWindow(GameProcessName);
+            _loginScreenMonitor.WindowProvider = () => _windowTarget.Current;
             _loginScreenMonitor.Changed -= OnLoginScreenChanged;
             _loginScreenMonitor.Changed += OnLoginScreenChanged;
             _loginScreenMonitor.Start();
 
             // 日志 HUD 的聊天识别与状态机分离，只共享当前窗口和主状态门控。
-            _chatWindowMonitor.WindowProvider = () => TrackedHwnd != IntPtr.Zero
-                ? TrackedHwnd
-                : _windowManager.FindWindow(GameProcessName);
+            _chatWindowMonitor.WindowProvider = () => _windowTarget.Current;
             _chatWindowMonitor.Changed -= OnChatWindowChanged;
             _chatWindowMonitor.Changed += OnChatWindowChanged;
             _chatWindowMonitor.Start();
@@ -310,6 +316,7 @@ namespace NG_bear.core
             if (e.PropertyName != nameof(GameInstanceManager.ActiveInstance)) return;
 
             GameInstance? active = _instanceManager.ActiveInstance;
+            _windowTarget.SetActive(active?.Hwnd ?? IntPtr.Zero);
             MapViewModel target = active?.MapData ?? _mapViewModel;
             if (ReferenceEquals(target, _activeMap)) return;
 
@@ -377,9 +384,7 @@ namespace NG_bear.core
         private void ShowHud()
         {
             // 游戏窗口没了就不用显示（多开时以被跟踪的那个实例为准）
-            IntPtr gameHwnd = TrackedHwnd != IntPtr.Zero
-                ? TrackedHwnd
-                : _windowManager.FindWindow(GameProcessName);
+            IntPtr gameHwnd = _windowTarget.Current;
             if (gameHwnd == IntPtr.Zero) return;
 
             if (_hudWindow == null)
@@ -680,12 +685,13 @@ namespace NG_bear.core
             // 之后统一以「当前前台实例」为 HUD 的对齐目标，而不是第一个游戏窗口
             _instanceManager.SyncForegroundState();
 
-            var gameHwnd = _instanceManager.ActiveInstance?.Hwnd
-                           ?? _windowManager.FindWindow(GameProcessName);
+            // 多开：前台实例优先；没有前台实例时用跟踪窗口 / 按进程名兜底
+            _windowTarget.SetActive(_instanceManager.ActiveInstance?.Hwnd ?? IntPtr.Zero);
+            var gameHwnd = _windowTarget.Active;
 
             // 句柄变了（游戏刚启动 / 游戏重启）就重新挂钩子，否则收不到任何位置事件
             if (gameHwnd != TrackedHwnd)
-                _follower.Track(gameHwnd);
+                TrackGameWindow(gameHwnd);
 
             if (_hudWindow == null) return;
 
@@ -899,10 +905,9 @@ namespace NG_bear.core
             // 多开：先刷新前台实例归属，避免在 A/B 两个游戏窗口之间切换被当成「切走」
             _instanceManager.SyncForegroundState();
 
+            _windowTarget.SetActive(_instanceManager.ActiveInstance?.Hwnd ?? IntPtr.Zero);
             IntPtr activeHwnd = _instanceManager.ActiveInstance?.Hwnd ?? IntPtr.Zero;
-            IntPtr trackedHwnd = TrackedHwnd != IntPtr.Zero
-                ? TrackedHwnd
-                : _windowManager.FindWindow(GameProcessName);
+            IntPtr trackedHwnd = _windowTarget.Current;
 
             bool gameForeground =
                 (activeHwnd != IntPtr.Zero && _windowManager.IsForeground(activeHwnd))
@@ -1074,9 +1079,7 @@ namespace NG_bear.core
         {
             if (_hudWindow == null) return HudEdge.Center;
 
-            var gameHwnd = TrackedHwnd != IntPtr.Zero
-                ? TrackedHwnd
-                : _windowManager.FindWindow(GameProcessName);
+            var gameHwnd = _windowTarget.Current;
             if (gameHwnd == IntPtr.Zero) return HudEdge.Center;
 
             var client = _windowManager.GetClientScreenRect(gameHwnd);
@@ -1096,9 +1099,7 @@ namespace NG_bear.core
         /// </summary>
         private bool IsGameWindowActive()
         {
-            var gameHwnd = TrackedHwnd != IntPtr.Zero
-                ? TrackedHwnd
-                : _windowManager.FindWindow(GameProcessName);
+            var gameHwnd = _windowTarget.Current;
             if (gameHwnd == IntPtr.Zero) return false;
             if (_windowManager.IsWindowMinimized(gameHwnd)) return false;
 
