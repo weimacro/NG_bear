@@ -20,7 +20,7 @@ core/
  │              WindowTarget（操作哪个窗口）  FrameHub / IFrameProvider（单帧总线，唯一截图处）
  │              HotkeyService（全局热键唯一轮询）  VirtualKeys（虚拟键码）
  │              （待迁移：HUD 控制台的 F6 轮询与低层键盘钩子耦合）
- ├─ Vision/     TemplateStore（一图一解码）  TemplateProbe（匹配+ROI+多尺度+去抖）
+ ├─ Vision/     TemplateStore（一图一解码）  TemplateProbe（匹配+ROI+多尺度+去抖）  RoiMatcher（比例 ROI 裁剪匹配）
  ├─ StateMachine/ GameStateMachine（状态+能力中心）+ StateConfirmation（状态去抖/迟滞）+ IGameStateGate
  ├─ Automation/  ActionKit（原子动作） Verifier（回读/像素断言） Recipe + StepRunner（配方执行）
  │              Steps/FillInputBoxStep（填输入框并校验，账号切换是第一个 Recipe）

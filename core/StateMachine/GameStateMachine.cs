@@ -1,9 +1,8 @@
 using NG_bear.core.Logging;
 using NG_bear.core.Platform;
 using NG_bear.core.Recognition;
+using NG_bear.core.Vision;
 using OpenCvSharp;
-using System.Drawing;
-using Rect = OpenCvSharp.Rect;
 
 namespace NG_bear.core.StateMachine
 {
@@ -242,21 +241,7 @@ namespace NG_bear.core.StateMachine
         }
 
         private MatchResult Find(Mat frame, StateTemplate template)
-        {
-            if (template.Roi == null)
-                return _matcher.Find(frame, template.Image, template.Threshold);
-
-            RectangleF roi = template.Roi.Value;
-            int x = Math.Clamp((int)(frame.Width * roi.X), 0, frame.Width);
-            int y = Math.Clamp((int)(frame.Height * roi.Y), 0, frame.Height);
-            int width = Math.Clamp((int)(frame.Width * roi.Width), 0, frame.Width - x);
-            int height = Math.Clamp((int)(frame.Height * roi.Height), 0, frame.Height - y);
-            if (width <= 0 || height <= 0)
-                return new MatchResult { IsFound = false };
-
-            using var sub = new Mat(frame, new Rect(x, y, width, height));
-            return _matcher.Find(sub, template.Image, template.Threshold);
-        }
+            => RoiMatcher.Find(frame, template.Image, template.Roi, template.Threshold, _matcher);
 
         public void Dispose()
         {

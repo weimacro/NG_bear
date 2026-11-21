@@ -1,9 +1,9 @@
 using NG_bear.core.Logging;
 using NG_bear.core.Platform;
 using NG_bear.core.StateMachine;
+using NG_bear.core.Vision;
 using OpenCvSharp;
 using System.Drawing;
-using Rect = OpenCvSharp.Rect;
 
 namespace NG_bear.core.Recognition
 {
@@ -177,14 +177,10 @@ namespace NG_bear.core.Recognition
             if (template.Roi is not RectangleF relative)
                 return FindAtScale(frame, template, scale);
 
-            int x = Math.Clamp((int)(frame.Width * relative.X), 0, frame.Width);
-            int y = Math.Clamp((int)(frame.Height * relative.Y), 0, frame.Height);
-            int width = Math.Clamp((int)(frame.Width * relative.Width), 0, frame.Width - x);
-            int height = Math.Clamp((int)(frame.Height * relative.Height), 0, frame.Height - y);
-            if (width <= 0 || height <= 0)
+            using Mat? search = RoiMatcher.Crop(frame, relative, out _, out _);
+            if (search == null || search.Empty())
                 return new MatchResult();
 
-            using var search = new Mat(frame, new Rect(x, y, width, height));
             return FindAtScale(search, template, scale);
         }
 

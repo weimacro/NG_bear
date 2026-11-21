@@ -3,6 +3,7 @@ using NG_bear.core.Automation.Steps;
 using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.Recognition;
+using NG_bear.core.Vision;
 using NG_bear.core.Window;
 using OpenCvSharp;
 using System;
@@ -185,19 +186,12 @@ namespace NG_bear.core.Account
         /// </summary>
         private InputBox? LocateInputBox(Mat bigImage, Mat template, string label, double clickYRatio)
         {
-            int roiX = (int)(bigImage.Width * 0.3);
-            int roiY = (int)(bigImage.Height * 0.3);
-            int roiW = (int)(bigImage.Width * 0.4);
-            int roiH = (int)(bigImage.Height * 0.4);
-
-            roiX = Math.Max(0, roiX);
-            roiY = Math.Max(0, roiY);
-            roiW = Math.Min(bigImage.Width - roiX, roiW);
-            roiH = Math.Min(bigImage.Height - roiY, roiH);
-            if (roiW <= 0 || roiH <= 0)
+            // 输入框只在画面中间偏上区域找：用统一的比例 ROI 裁剪，避免各处手写 clamp
+            using Mat? roi = RoiMatcher.Crop(
+                bigImage, new System.Drawing.RectangleF(0.3f, 0.3f, 0.4f, 0.4f),
+                out _, out int roiY);
+            if (roi == null || roi.Empty())
                 return null;
-
-            using var roi = new Mat(bigImage, new Rect(roiX, roiY, roiW, roiH));
 
             // 模板匹配：找到输入框右端的竖条，纵向位置按比例换算到目标输入框内部。
             // 原尺寸模板没命中时，再用缩放模板兜底（窗口尺寸变过的情况）
