@@ -168,6 +168,13 @@ namespace NG_bear.core.Window
 
         public bool Activate(IntPtr hwnd)
         {
+            if (hwnd == IntPtr.Zero) return false;
+
+            // 最小化的窗口要先还原：只 SetForegroundWindow 不会把它从任务栏放出来，
+            // 启动工具时用户看到的就是「工具起来了但游戏窗口没打开」
+            if (IsWindowMinimized(hwnd))
+                ShowWindow(hwnd, SW_RESTORE);
+
             return SetForegroundWindow(hwnd);
         }
 

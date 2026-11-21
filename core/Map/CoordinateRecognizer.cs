@@ -159,25 +159,9 @@ namespace NG_bear.core.Map
             string allText = string.Join(" ", ocrResult.Blocks.Select(b => b.Text));
             result.RawText = allText;
 
-            // 3. 解析：OCR 可能漏逗号、把世界编号和坐标粘在一起，
-            // 所以不再依赖分隔符，直接取文本里最后 3 个数字串作为 (X, Z, Y)。
-            // 世界编号排在坐标前面，会被自然跳过。
-            var numbers = Regex.Matches(allText, @"[-−]?\d+");
-
-            int x = 0, z = 0, y = 0;
-            bool parsed = numbers.Count >= 3
-                && TryParseInt(numbers[numbers.Count - 3].Value, out x)
-                && TryParseInt(numbers[numbers.Count - 2].Value, out z)
-                && TryParseInt(numbers[numbers.Count - 1].Value, out y);
-
-            // 4. 越界拦截：X/Y 是平面坐标（0~9999），Z 是高度（最多三位），
-            // 任何一项超范围都说明数字粘连或漏读，整帧丢弃
-            bool inRange = parsed
-                && x >= 0 && x <= 9999
-                && y >= 0 && y <= 9999
-                && Math.Abs(z) <= 999;
-
-            if (!inRange)
+            // 3. 解析：优先按括号结构解析，并对 OCR 丢逗号（如 "4676,42412"）做粘连修复，
+            //    详见 core/Map/CoordinateTextParser.cs（有独立单测覆盖）。
+            if (!CoordinateTextParser.TryParse(allText, out int x, out int z, out int y))
             {
                 // 只有失败时才额外取一张整帧做调试（正常识别只拷 ROI，不复制整屏）
                 using var full = _capture.Capture(hwnd);
@@ -343,7 +327,5 @@ namespace NG_bear.core.Map
 
         // 用 TryParse 而不是 Parse：OCR 万一给出超长数字串，Parse 会抛 OverflowException，
         // 这里直接当成「本帧没识别到」，交给下一轮
-        private static bool TryParseInt(string val, out int value)
-            => int.TryParse(val.Replace('−', '-'), out value);
     }
 }

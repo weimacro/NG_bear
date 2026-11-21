@@ -17,6 +17,12 @@ namespace NG_bear.core.Map
     {
         public const int DefaultIntervalMs = 150;
 
+        // 登录界面不识别坐标（那里没有坐标条）：放慢轮询，等进世界后的第一帧坐标
+        private const int LoginRetryIntervalMs = 1000;
+
+        // 被门控挡住时每 5 秒写一条日志：以前完全静默，用户只能感觉「坐标识别没启用」
+        private const int GateLogIntervalMs = 5000;
+
         private readonly CoordinateRecognizer _recognizer;
         private readonly GameInstanceManager _instanceManager;
         private readonly GameStateMachine _stateMachine;
@@ -28,6 +34,9 @@ namespace NG_bear.core.Map
         private CancellationTokenSource? _cts;
         private Task? _loopTask;
         private bool _disposed;
+
+        private long _lastGateLogTick;
+        private bool _firstSuccessLogged;
 
         /// <param name="isPaused">布局编辑等需要暂停识别的状态。</param>
         public CoordinatePollingService(
@@ -62,6 +71,9 @@ namespace NG_bear.core.Map
 
             var cts = new CancellationTokenSource();
             _cts = cts;
+            _firstSuccessLogged = false;
+            _lastGateLogTick = 0;
+            _logService.Info("坐标", $"识别已启动：间隔 {IntervalMs}ms，登录界面暂停，其余状态都会尝试");
             _loopTask = Task.Run(() => LoopAsync(cts));
         }
 
@@ -94,10 +106,23 @@ namespace NG_bear.core.Map
                 {
                     try
                     {
-                        // 登录 / Unknown 状态不截图、不 OCR；布局编辑时同样暂停
-                        if (!_stateMachine.CanExecute(GameCapability.Coordinates) || _isPaused())
+                        // 能力门控从「必须 InWorld」降级为「排除登录界面」：
+                        // 状态机模板一旦失效（历史 bug：聊天按钮 ROI 配错）坐标也不会被彻底关掉，
+                        // 不会再出现「状态永远 Unknown → 坐标识别静默不工作」。
+                        bool atLogin = _stateMachine.CurrentState == GameState.Login;
+                        if (atLogin || _isPaused())
                         {
-                            await Task.Delay(IntervalMs, token).ConfigureAwait(false);
+                            long gateNow = Environment.TickCount64;
+                            if (gateNow - _lastGateLogTick >= GateLogIntervalMs)
+                            {
+                                _lastGateLogTick = gateNow;
+                                _logService.Info("坐标", atLogin
+                                    ? "坐标识别暂停：当前在登录界面，等待进入世界"
+                                    : "坐标识别暂停：布局编辑中");
+                            }
+
+                            await Task.Delay(atLogin ? LoginRetryIntervalMs : IntervalMs, token)
+                                .ConfigureAwait(false);
                             continue;
                         }
 
@@ -113,6 +138,13 @@ namespace NG_bear.core.Map
 
                         // 记录识别成功时间：地图显隐按它判断坐标是否新鲜
                         _visibility.MarkCoordinateFound();
+
+                        if (!_firstSuccessLogged)
+                        {
+                            _firstSuccessLogged = true;
+                            _logService.Info("坐标",
+                                $"首次识别到坐标：({coordinate.X},{coordinate.Y},{coordinate.Z}) {coordinate.WorldName}-{coordinate.WorldNumber}");
+                        }
 
                         _logService.Detail("坐标",
                             $"hwnd=0x{instance.Hwnd.ToInt64():X} X:{coordinate.X} Y:{coordinate.Y} Z:{coordinate.Z} | {coordinate.WorldName}-{coordinate.WorldNumber} | conf:{coordinate.Confidence:F2}");

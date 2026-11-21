@@ -47,6 +47,12 @@ namespace NG_bear.core.Platform
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        // 显示 / 还原窗口：启动时把「已打开但最小化」的游戏窗口直接还原到前台
+        [DllImport("user32.dll")]
+        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        public const int SW_RESTORE = 9;
+
         [DllImport("user32.dll")]
         public static extern IntPtr SetFocus(IntPtr hWnd);
 

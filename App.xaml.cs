@@ -49,9 +49,11 @@ public partial class App : Application
         string serverSelectTemplatePath = System.IO.Path.Combine(loginFlowTemplateDir, "server_select_template.png");
         string characterLoginTemplatePath = System.IO.Path.Combine(loginFlowTemplateDir, "character_login_template.png");
 
-        // 世界内长线锚点：聊天窗口打开态 / 关闭态各一张，任一命中即可确定世界内状态
+        // 世界内长线锚点：聊天窗口打开态 / 关闭态各一张，任一命中即可确定世界内状态；
+        // world_hud 是右下角快捷栏图标的稳定模板，作为聊天按钮失效时的冗余证据（世界内必现、登录界面不出现）
         string chatOpenTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "chat_open_template.png");
         string chatClosedTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "chat_closed_template.png");
+        string worldHudTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "world_hud_template.png");
         // 世界内状态内部细节：地图 / 背包 / 容器（储物箱 / 熔炉靠标题文字区分）
         string mapOpenTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "map_open_template.png");
         string bagOpenTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "bag_open_template.png");
@@ -132,12 +134,18 @@ public partial class App : Application
             "character_login", templateStore.Get(characterLoginTemplatePath),
             new System.Drawing.RectangleF(0.25f, 0.05f, 0.50f, 0.25f));
 
+        // 聊天按钮在游戏客户区「左下角」（F3 图标），旧配置写在右下角导致世界内状态永远识别不到。
+        // 左下 35% 宽 × 底部 20% 高，覆盖不同分辨率下的聊天按钮位置。
+        var chatRoi = new System.Drawing.RectangleF(0f, 0.80f, 0.35f, 0.20f);
+
         var chatOpen = new StateTemplate(
-            "chat_open", templateStore.Get(chatOpenTemplatePath),
-            new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f));
+            "chat_open", templateStore.Get(chatOpenTemplatePath), chatRoi);
         var chatClosed = new StateTemplate(
-            "chat_closed", templateStore.Get(chatClosedTemplatePath),
-            new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f));
+            "chat_closed", templateStore.Get(chatClosedTemplatePath), chatRoi);
+        // 右下快捷栏图标（地图 M 按钮）：世界内稳定存在，作为聊天模板失效时的冗余世界里证据
+        var worldHud = new StateTemplate(
+            "world_hud", templateStore.Get(worldHudTemplatePath),
+            new System.Drawing.RectangleF(0.90f, 0.78f, 0.10f, 0.20f), threshold: 0.85);
         var mapOpen = new StateTemplate(
             "map_open", templateStore.Get(mapOpenTemplatePath), threshold: 0.7);
         var bagOpen = new StateTemplate(
@@ -155,7 +163,7 @@ public partial class App : Application
             shortLine: new[] { accountLogin, serverSelect, characterLogin }));
         builder.Services.AddSingleton(new StateDefinition(
             GameState.InWorld,
-            longLine: new[] { chatOpen, chatClosed },
+            longLine: new[] { chatOpen, chatClosed, worldHud },
             shortLine: new[] { chatOpen, chatClosed, mapOpen, bagOpen, chestOpen, furnaceOpen },
             GameCapability.Coordinates));
 
@@ -263,6 +271,13 @@ public partial class App : Application
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
             mainWindow.Show();
 
+            // 游戏已经开着时，启动工具后直接把游戏窗口切到前台；
+            // 多开时选最近打开的窗口（拿不到启动时间则任意一个）。
+            // 放到 ApplicationIdle：等主窗口真正显示完再切前台，避免被系统前台锁拒绝。
+            _ = mainWindow.Dispatcher.BeginInvoke(
+                new Action(ActivateExistingGameWindow),
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
             // 热键轮询是 UI 线程定时器：主窗口建好之后再启动
             _host.Services.GetRequiredService<HotkeyService>().Start();
 
@@ -274,6 +289,35 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
+    }
+
+    /// <summary>
+    /// 启动时把「已经打开的游戏窗口」拉到前台：
+    /// 单开直接打开；多开选最近打开的；一个都没开（或拿不到窗口信息）就只记日志，不打扰用户。
+    /// </summary>
+    private void ActivateExistingGameWindow()
+    {
+        try
+        {
+            var windowManager = _host!.Services.GetRequiredService<IWindowManager>();
+            var log = _host!.Services.GetRequiredService<ILogService>();
+
+            IntPtr hwnd = GameWindowSelector.FindMostRecentOpenWindow(windowManager);
+            if (hwnd == IntPtr.Zero)
+            {
+                log.Info("窗口", "启动时未发现已打开的游戏窗口");
+                return;
+            }
+
+            bool activated = windowManager.Activate(hwnd);
+            log.Info("窗口", $"启动时打开游戏窗口 0x{hwnd.ToInt64():X}" +
+                             (activated ? "（已切到前台）" : "（切换失败，可能被系统前台锁拒绝）"));
+        }
+        catch (Exception ex)
+        {
+            _host?.Services.GetService<ILogService>()
+                ?.Warning("窗口", $"启动时打开游戏窗口失败：{ex.Message}");
+        }
     }
 
     protected override async void OnExit(ExitEventArgs e)
