@@ -1,3 +1,4 @@
+using NG_bear.core.Platform;
 using NG_bear.core.Window;
 using NG_bear.Views.Hud;
 using System;
@@ -8,7 +9,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 
 namespace NG_bear.Views.Windows
 {
@@ -47,24 +47,19 @@ namespace NG_bear.Views.Windows
         private const int VkLWin = 0x5B;
         private const int VkRWin = 0x5C;
 
-        private const int HotkeyPollMs = 100;
-
         // 控制台面板占游戏客户区的比例（宽、高都是 70%）
         private const double PanelRatio = 0.7;
 
         private readonly IWindowManager _windowManager;
         private readonly Func<IntPtr> _trackedHwnd;
+        private readonly HotkeyService _hotkeyService;
+        private IDisposable? _f6Hotkey;
 
-        private DispatcherTimer? _hotkeyTimer;
         private bool _keyDown;
         private bool _escapeDown;
 
         private IntPtr _keyboardHook;
         private LowLevelKeyboardProc? _keyboardProc;
-
-        // 钩子吞掉 F6 抬起后异步键状态可能还残留「按下」，
-        // 卸载后先忽略一次「按下」，等看到抬起再恢复正常轮询
-        private bool _ignoreHotkeyUntilRelease;
 
         private bool _visible;
 
@@ -91,11 +86,13 @@ namespace NG_bear.Views.Windows
         /// </summary>
         public Func<(bool Account, bool Log, bool Map, bool EditMode, RadarSizePreset RadarSize)>? StateProvider { get; set; }
 
-        public HudConsoleWindow(IWindowManager windowManager, Func<IntPtr> trackedHwnd)
+        public HudConsoleWindow(IWindowManager windowManager, HotkeyService hotkeyService,
+            Func<IntPtr> trackedHwnd)
         {
             InitializeComponent();
 
             _windowManager = windowManager;
+            _hotkeyService = hotkeyService;
             _trackedHwnd = trackedHwnd;
 
             // 窗口尺寸由 Win32 SetWindowPos 驱动，WPF 的 Width/Height 不会自动跟着变；
@@ -117,7 +114,9 @@ namespace NG_bear.Views.Windows
                 HideAnimated();
             };
 
-            StartHotkeyWatcher();
+            // F6 统一由 HotkeyService 轮询；控制台打开期间钩子也会处理 F6 并调用 SuppressUntilRelease 防止双触发
+            _f6Hotkey = _hotkeyService.Register(
+                new[] { VirtualKeys.F6 }, OnHotkeyPressed, () => CanHandleHotkey?.Invoke() != false);
         }
 
         /// <summary>当前是否处于打开状态（Overlay 层面；动画中仍算打开）</summary>
@@ -277,54 +276,15 @@ namespace NG_bear.Views.Windows
 
         // ===== F6 =====
 
-        private void StartHotkeyWatcher()
+        /// <summary>
+        /// F6 按下（HotkeyService 在 UI 线程轮询）。控制台打开期间 F6 由低层键盘钩子处理，
+        /// 轮询这条路径直接跳过，避免同一次按键触发两次。
+        /// </summary>
+        private void OnHotkeyPressed()
         {
-            if (_hotkeyTimer != null) return;
-
-            _hotkeyTimer = new DispatcherTimer(DispatcherPriority.Normal)
-            {
-                Interval = TimeSpan.FromMilliseconds(HotkeyPollMs)
-            };
-            _hotkeyTimer.Tick += (_, _) => PollHotkey();
-            _hotkeyTimer.Start();
-        }
-
-        private void StopHotkeyWatcher()
-        {
-            if (_hotkeyTimer == null) return;
-
-            _hotkeyTimer.Stop();
-            _hotkeyTimer = null;
-        }
-
-        private void PollHotkey()
-        {
-            // 钩子装着（控制台打开中）时 F6 完全交给钩子处理，轮询不读键状态。
-            // 否则钩子吞掉 F6 抬起后 GetAsyncKeyState 可能仍报「按下」，
-            // 轮询会把同一次按键再判一遍 → 刚打开的控制台又立刻被切回去
             if (_keyboardHook != IntPtr.Zero) return;
-
-            bool down = (GetAsyncKeyState(Vk_F6) & 0x8000) != 0;
-
-            if (_ignoreHotkeyUntilRelease)
-            {
-                if (!down)
-                {
-                    _ignoreHotkeyUntilRelease = false;
-                    _keyDown = false;
-                }
-                return;
-            }
-
-            bool pressed = down && !_keyDown;
-            _keyDown = down;
-
-            if (!pressed) return;
-            if (CanHandleHotkey?.Invoke() == false) return;
-
             Toggle();
         }
-
         private void Toggle()
         {
             if (_visible) HideAnimated();
@@ -360,7 +320,7 @@ namespace NG_bear.Views.Windows
 
             // 关闭控制台的那次 F6 抬起被钩子吞了，异步键状态可能还没复位：
             // 先等一次抬起，避免轮询把这次按键再当成「新按下」重新打开
-            _ignoreHotkeyUntilRelease = true;
+            _hotkeyService.SuppressUntilRelease(VirtualKeys.F6);
 
             UnhookWindowsHookEx(hook);
         }
@@ -414,6 +374,8 @@ namespace NG_bear.Views.Windows
                 if (down && !_keyDown)
                 {
                     _keyDown = true;
+                    // 这次 F6 由钩子处理：告诉轮询跳过，避免同一次按键再触发一次
+                    _hotkeyService.SuppressUntilRelease(VirtualKeys.F6);
                     Dispatcher.BeginInvoke(new Action(Toggle));
                 }
                 else if (!down)
@@ -623,8 +585,9 @@ namespace NG_bear.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
-            StopHotkeyWatcher();
             UninstallKeyboardHook();
+            _f6Hotkey?.Dispose();
+            _f6Hotkey = null;
             base.OnClosed(e);
         }
     }

@@ -429,7 +429,7 @@ namespace NG_bear.core
         {
             if (_console != null) return;
 
-            var console = new HudConsoleWindow(_windowManager, () => TrackedHwnd)
+            var console = new HudConsoleWindow(_windowManager, _hotkeyService, () => TrackedHwnd)
             {
                 ShowActivated = false
             };

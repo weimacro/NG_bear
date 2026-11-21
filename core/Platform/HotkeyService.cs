@@ -78,6 +78,22 @@ namespace NG_bear.core.Platform
             }
         }
 
+        /// <summary>
+        /// 告诉服务「这次按键已被别的路径处理过」（例如低层键盘钩子已经吞掉并处理了 F6），
+        /// 把对应绑定标成「按住中」，必须松开再按才会再次触发。
+        /// 用于轮询 + 钩子双通道共存时避免同一次按键触发两次。
+        /// </summary>
+        public void SuppressUntilRelease(int virtualKey)
+        {
+            if (_disposed) return;
+
+            foreach (Binding binding in _bindings)
+            {
+                if (binding.Keys.Contains(virtualKey))
+                    binding.WasDown = true;
+            }
+        }
+
         private bool IsKeyDown(int virtualKey) => _isKeyDown(virtualKey);
 
         private void Unregister(Binding binding) => _bindings.Remove(binding);

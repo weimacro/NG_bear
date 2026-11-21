@@ -107,6 +107,46 @@ namespace NG_bear.Tests
         }
 
         [Fact]
+        public void SuppressUntilRelease_BlocksCurrentPress()
+        {
+            // 低层键盘钩子先处理了这次按键时，轮询通道必须跳过同一次按下
+            var keyboard = new FakeKeyboard();
+            using var service = new HotkeyService(keyboard.IsDown);
+            int presses = 0;
+            service.Register(new[] { VirtualKeys.F6 }, () => presses++);
+
+            keyboard.Press(VirtualKeys.F6);
+            service.SuppressUntilRelease(VirtualKeys.F6);
+            service.PollOnce();
+            Assert.Equal(0, presses);
+
+            // 按住不放也不会补触发
+            service.PollOnce();
+            Assert.Equal(0, presses);
+
+            keyboard.Release(VirtualKeys.F6);
+            service.PollOnce();
+            keyboard.Press(VirtualKeys.F6);
+            service.PollOnce();
+            Assert.Equal(1, presses);
+        }
+
+        [Fact]
+        public void SuppressUntilRelease_DoesNotAffectOtherBindings()
+        {
+            var keyboard = new FakeKeyboard();
+            using var service = new HotkeyService(keyboard.IsDown);
+            int f9Presses = 0;
+            service.Register(new[] { VirtualKeys.F9 }, () => f9Presses++);
+
+            keyboard.Press(VirtualKeys.F9);
+            service.SuppressUntilRelease(VirtualKeys.F6);   // 只压 F6
+            service.PollOnce();
+
+            Assert.Equal(1, f9Presses);
+        }
+
+        [Fact]
         public void CallbackException_DoesNotBreakOtherHotkeys()
         {
             var keyboard = new FakeKeyboard();
