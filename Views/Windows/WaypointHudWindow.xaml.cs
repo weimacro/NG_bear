@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using CommunityToolkit.Mvvm.ComponentModel;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NG_bear.core.Map;
 using NG_bear.core.Window;
 using NG_bear.ViewModels;
@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
+using static NG_bear.core.Platform.NativeMethods;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -38,57 +39,6 @@ namespace NG_bear.Views.Windows
         private const int Vk_V = 0x56;
         private const int Vk_Menu = 0x12;   // Alt
         private const int HotkeyPollMs = 100;
-
-        private const uint SwpNoSize = 0x0001;
-        private const uint SwpNoZOrder = 0x0004;
-        private const uint SwpNoActivate = 0x0010;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativePoint
-        {
-            public int X;
-            public int Y;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativeRect
-        {
-            public int Left;
-            public int Top;
-            public int Right;
-            public int Bottom;
-        }
-
-        [DllImport("user32.dll")]
-        private static extern short GetAsyncKeyState(int vKey);
-
-        [DllImport("user32.dll")]
-        private static extern bool GetCursorPos(out NativePoint point);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetCursorPos(int x, int y);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll")]
-        private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
-
-        [DllImport("user32.dll")]
-        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
-
-        [DllImport("kernel32.dll")]
-        private static extern uint GetCurrentThreadId();
-
-        [DllImport("user32.dll")]
-        private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(
-            IntPtr hWnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
         private readonly IWindowManager _windowManager;
         private readonly WaypointService _waypointService;
@@ -211,7 +161,7 @@ namespace NG_bear.Views.Windows
             _lastPlacementY = y;
 
             SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0,
-                SwpNoSize | SwpNoZOrder | SwpNoActivate);
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
 
         /// <summary>标点面板当前是否处于固定显示状态（切窗口时用来存快照）</summary>
@@ -696,10 +646,10 @@ namespace NG_bear.Views.Windows
         /// <summary>鼠标不在 HUD 上时移进来；已经在上面就不动，避免每次都拽走鼠标</summary>
         private void MoveCursorIntoWindow(IntPtr hwnd)
         {
-            if (!GetWindowRect(hwnd, out NativeRect rect)) return;
+            if (!GetWindowRectNative(hwnd, out RECT rect)) return;
             if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
 
-            if (GetCursorPos(out NativePoint cursor))
+            if (GetCursorPos(out POINT cursor))
             {
                 bool inside = cursor.X >= rect.Left && cursor.X <= rect.Right
                            && cursor.Y >= rect.Top && cursor.Y <= rect.Bottom;

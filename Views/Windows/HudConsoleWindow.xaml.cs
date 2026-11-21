@@ -2,6 +2,7 @@ using NG_bear.core.Window;
 using NG_bear.Views.Hud;
 using System;
 using System.Runtime.InteropServices;
+using static NG_bear.core.Platform.NativeMethods;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -48,79 +49,8 @@ namespace NG_bear.Views.Windows
 
         private const int HotkeyPollMs = 100;
 
-        // 低层键盘钩子：控制台打开期间拦截游戏按键
-        private const int WH_KEYBOARD_LL = 13;
-        private const int WM_KEYDOWN = 0x0100;
-        private const int WM_KEYUP = 0x0101;
-        private const int WM_SYSKEYDOWN = 0x0104;
-        private const int WM_SYSKEYUP = 0x0105;
-
         // 控制台面板占游戏客户区的比例（宽、高都是 70%）
         private const double PanelRatio = 0.7;
-
-        private const uint SwpNoZOrder = 0x0004;
-        private const uint SwpNoActivate = 0x0010;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativePoint
-        {
-            public int X;
-            public int Y;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct KeyboardHookData
-        {
-            public int VkCode;
-            public int ScanCode;
-            public int Flags;
-            public int Time;
-            public IntPtr ExtraInfo;
-        }
-
-        private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        private static extern short GetAsyncKeyState(int vKey);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr SetWindowsHookEx(
-            int idHook, LowLevelKeyboardProc callback, IntPtr module, uint threadId);
-
-        [DllImport("user32.dll")]
-        private static extern bool UnhookWindowsHookEx(IntPtr hook);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr CallNextHookEx(
-            IntPtr hook, int nCode, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("kernel32.dll")]
-        private static extern IntPtr GetModuleHandle(string? moduleName);
-
-        [DllImport("user32.dll")]
-        private static extern bool GetCursorPos(out NativePoint point);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetCursorPos(int x, int y);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll")]
-        private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
-
-        [DllImport("user32.dll")]
-        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
-
-        [DllImport("kernel32.dll")]
-        private static extern uint GetCurrentThreadId();
-
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(
-            IntPtr hWnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
         private readonly IWindowManager _windowManager;
         private readonly Func<IntPtr> _trackedHwnd;
@@ -296,7 +226,7 @@ namespace NG_bear.Views.Windows
 
             SetWindowPos(hwnd, IntPtr.Zero,
                 client.X, client.Y, client.Width, client.Height,
-                SwpNoZOrder | SwpNoActivate);
+                SWP_NOZORDER | SWP_NOACTIVATE);
         }
 
         /// <summary>
@@ -672,7 +602,7 @@ namespace NG_bear.Views.Windows
             Point bottomRight = PanelRoot.PointToScreen(
                 new Point(PanelRoot.ActualWidth, PanelRoot.ActualHeight));
 
-            if (GetCursorPos(out NativePoint cursor))
+            if (GetCursorPos(out POINT cursor))
             {
                 bool inside = cursor.X >= topLeft.X && cursor.X <= bottomRight.X
                            && cursor.Y >= topLeft.Y && cursor.Y <= bottomRight.Y;

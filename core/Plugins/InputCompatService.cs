@@ -2,6 +2,7 @@ using NG_bear.core.Logging;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using static NG_bear.core.Platform.NativeMethods;
 
 namespace NG_bear.core.Plugins
 {
@@ -15,9 +16,6 @@ namespace NG_bear.core.Plugins
     /// </summary>
     public sealed class InputCompatService
     {
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-
         private readonly IInputCompatPlugin? _plugin;
         private readonly ILogService _logService;
         private readonly string _statePath;

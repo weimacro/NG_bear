@@ -1,80 +1,12 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using static NG_bear.core.Platform.NativeMethods;
 
 namespace NG_bear.core.Input
 {
     public class InputSimulator : IInputSimulator
     {
-        // ===== P/Invoke 声明 =====
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
-
-        [DllImport("user32.dll")]
-        private static extern int GetSystemMetrics(int nIndex);
-
-        // ===== 常量 =====
-        private const uint MOUSEEVENTF_MOVE = 0x0001;
-        private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
-        private const uint MOUSEEVENTF_LEFTUP = 0x0004;
-        private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
-        private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
-        private const uint KEYEVENTF_UNICODE = 0x0004;
-        private const uint KEYEVENTF_KEYUP = 0x0002;
-        private const int INPUT_MOUSE = 0;
-        private const int INPUT_KEYBOARD = 1;
-
-        // 虚拟桌面范围（多显示器下也能覆盖）
-        private const int SM_XVIRTUALSCREEN = 76;
-        private const int SM_YVIRTUALSCREEN = 77;
-        private const int SM_CXVIRTUALSCREEN = 78;
-        private const int SM_CYVIRTUALSCREEN = 79;
-
-        // ===== 结构体定义 =====
-        [StructLayout(LayoutKind.Sequential)]
-        private struct INPUT
-        {
-            public int type;
-            public InputUnion U;
-        }
-
-        [StructLayout(LayoutKind.Explicit)]
-        private struct InputUnion
-        {
-            [FieldOffset(0)] public MOUSEINPUT mi;
-            [FieldOffset(0)] public KEYBDINPUT ki;
-            [FieldOffset(0)] public HARDWAREINPUT hi;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MOUSEINPUT
-        {
-            public int dx;
-            public int dy;
-            public uint mouseData;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct KEYBDINPUT
-        {
-            public ushort wVk;
-            public ushort wScan;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct HARDWAREINPUT
-        {
-            public uint uMsg;
-            public ushort wParamL;
-            public ushort wParamH;
-        }
-
         // ===== 接口实现 =====
         public void MoveMouseTo(int screenX, int screenY)
         {

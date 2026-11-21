@@ -3,7 +3,7 @@ using OpenCvSharp.Extensions;
 using NG_bear.core.Window;
 using System;
 using System.Drawing;
-using System.Runtime.InteropServices;
+using static NG_bear.core.Platform.NativeMethods;
 
 namespace NG_bear.core.Capture
 {
@@ -21,21 +21,6 @@ namespace NG_bear.core.Capture
         private long _cachedAt;
         private IntPtr _cachedHwnd;
 
-        // 引入 PrintWindow API：强制向窗口索要画面，
-        // 能拿到 DirectComposition / 硬件加速（DirectX）渲染的最新结果，
-        // 不再依赖屏幕合成，窗口被遮挡时也能截到内容
-        [DllImport("user32.dll")]
-        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
-
-        // PW_RENDERFULLCONTENT = 0x00000002，专用于截取 DirectComposition / 硬件加速窗口
-        private const uint PW_RENDERFULLCONTENT = 0x00000002;
-
-        // 主屏尺寸：GetSystemMetrics(0/1) 返回物理像素，和 CopyFromScreen 的坐标一致
-        [DllImport("user32.dll")]
-        private static extern int GetSystemMetrics(int nIndex);
-
-        private const int SM_CXSCREEN = 0;
-        private const int SM_CYSCREEN = 1;
 
         public BitBltScreenCapture(IWindowManager windowManager)
         {

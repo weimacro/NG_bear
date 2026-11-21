@@ -4,6 +4,7 @@ using NG_bear.core.Window;
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using static NG_bear.core.Platform.NativeMethods;
 
 namespace NG_bear.core.MultiInstance
 {
@@ -16,13 +17,6 @@ namespace NG_bear.core.MultiInstance
     /// </summary>
     public sealed class GameInputService : IGameInputService
     {
-        private const uint WM_KEYDOWN = 0x0100;
-        private const uint WM_KEYUP = 0x0101;
-        private const uint WM_CHAR = 0x0102;
-        private const uint WM_MOUSEMOVE = 0x0200;
-        private const uint WM_LBUTTONDOWN = 0x0201;
-        private const uint WM_LBUTTONUP = 0x0202;
-
         // 鼠标消息的 wParam：左键按下时带上 MK_LBUTTON，游戏据此判断拖拽/点击
         private const int MK_LBUTTON = 0x0001;
 
@@ -32,15 +26,6 @@ namespace NG_bear.core.MultiInstance
         private const uint VK_SHIFT = 0x10;
         private const uint VK_RETURN = 0x0D;
         private const uint SHIFT_SCANCODE = 0x2A;
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern short VkKeyScanW(char ch);
 
         private readonly IInputSimulator _input;
         private readonly IWindowManager _windowManager;
@@ -161,7 +146,7 @@ namespace NG_bear.core.MultiInstance
                 lParam |= 0xC0000000u;   // 抬起：前一次状态 + 转换位
 
             PostMessage(hwnd,
-                keyUp ? WM_KEYUP : WM_KEYDOWN,
+                (uint)(keyUp ? WM_KEYUP : WM_KEYDOWN),
                 new IntPtr((int)vk),
                 new IntPtr((int)lParam));
         }

@@ -10,6 +10,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using static NG_bear.core.Platform.NativeMethods;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
@@ -29,9 +30,6 @@ namespace NG_bear
         private const int VkControl = 0x11;
         private const int VkShift = 0x10;
         private const int VkD = 0x44;
-
-        [DllImport("user32.dll")]
-        private static extern short GetAsyncKeyState(int vKey);
 
         // 游戏路径的持久化位置：与账号文件同目录（%AppData%\NG_bear\）
         private static readonly string SettingsDirectory = Path.Combine(
