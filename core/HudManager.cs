@@ -57,14 +57,8 @@ namespace NG_bear.core
         // 独立标点 HUD 窗口的创建、贴靠、收放
         private readonly WaypointHudCoordinator _waypointHud;
 
-        // 独立的 HUD 控制台窗口（F6 唤出，居中显示，跟随主 HUD 一起收放）
-        private HudConsoleWindow? _console;
-
-        // 控制台里的分块开关都是总闸：账号 HUD 跟随登录界面，
-        // 日志 HUD 在世界内跟随聊天窗口、非世界内默认显示，地图由坐标新鲜度决定。
-        private bool _accountHudEnabled = true;
-        private bool _logHudEnabled = true;
-        private bool _mapHudEnabled = true;
+        // 独立的 HUD 控制台（F6 唤出，居中显示，跟随主 HUD 一起收放）
+        private readonly HudConsoleCoordinator _consoleCoordinator;
 
         // 主状态调度：只用于判断坐标等能力能否执行
         private readonly GameStateMachine _gameStateMachine;
@@ -90,8 +84,6 @@ namespace NG_bear.core
         // 所以要单独记一下，返回游戏时按原样重新打开
         private bool _waypointOpenAtSwitch;
 
-        // 控制台同样是独立窗口：切走时记下它开着，返回游戏时按快照恢复（不抢焦点）
-        private bool _consoleOpenAtSwitch;
 
         private DispatcherTimer? _trackWatchdog;
 
@@ -148,6 +140,14 @@ namespace NG_bear.core
                 windowManager, waypointService, waypointPathService, hotkeyService,
                 () => _follower.TrackedHwnd);
 
+            // 控制台协调器：窗口、区块开关、雷达档位请求、布局编辑入口都归它管
+            _consoleCoordinator = new HudConsoleCoordinator(
+                windowManager, hotkeyService, logService,
+                () => TrackedHwnd, () => IsLogEditMode, CurrentRadarSize);
+            _consoleCoordinator.SectionEnabledChanged += OnConsoleSectionEnabledChanged;
+            _consoleCoordinator.RadarSizeRequested += OnConsoleRadarSizeRequested;
+            _consoleCoordinator.LayoutEditRequested += OnConsoleLayoutEditRequested;
+
             _follower.Moved += OnHudWindowMoved;
             // 前台切换：立即整窗隐藏 / 按快照恢复，不等状态机重新识别
             _follower.ForegroundChanged += OnForegroundChanged;
@@ -196,7 +196,7 @@ namespace NG_bear.core
             _hudWindow.SetEditHintVisible(enabled);
 
             // 控制台按钮文案跟着切换（从右键「完成调整」退出时也能同步）
-            _console?.SetEditModeState(enabled);
+            _consoleCoordinator.SetEditModeState(enabled);
 
             // 调整地图面板时先收起标点 HUD，避免挡在面板下方妨碍拖动
             if (enabled)
@@ -408,101 +408,40 @@ namespace NG_bear.core
             _waypointHud.Create(_activeMap, _hudWindow.MapHud);
 
             // 独立的 HUD 控制台：和主 HUD 同一生命周期，初始隐藏
-            CreateConsole();
+            _consoleCoordinator.Create();
 
             // 位置 / 尺寸立刻对齐客户区
             _follower.Follow();
             _waypointHud.UpdatePlacement();
-            UpdateConsolePlacement();
+            _consoleCoordinator.UpdatePlacement();
 
             // 两个 HUD 初始都是隐藏的，由 UpdateHudPositions 决定何时出现
             _hudWindow.AccountHud.Transition.ResetToHidden();
             _hudWindow.LogHud.Transition.ResetToHidden();
         }
 
-        /// <summary>
-        /// 创建 HUD 控制台：独立顶层窗口，居中在游戏客户区，F6 呼出。
-        /// 和标点 HUD 一样先 Show 一次拿句柄、设样式并登记前台豁免，
-        /// 这样它被激活时状态机不会把主 HUD 当成「游戏切走了」。
-        /// </summary>
-        private void CreateConsole()
-        {
-            if (_console != null) return;
-
-            var console = new HudConsoleWindow(_windowManager, _hotkeyService, () => TrackedHwnd)
-            {
-                ShowActivated = false
-            };
-
-            // F6 只在游戏前台（或前台是本程序 HUD）时响应，主界面输入时不会误触
-            console.CanHandleHotkey = () =>
-            {
-                IntPtr hwnd = TrackedHwnd;
-                return hwnd != IntPtr.Zero
-                    && (_windowManager.IsForeground(hwnd) || _windowManager.IsForegroundExempt());
-            };
-
-            console.StateProvider = () =>
-                (_accountHudEnabled, _logHudEnabled, _mapHudEnabled, IsLogEditMode,
-                 CurrentRadarSize());
-
-            console.SectionEnabledChanged += OnConsoleSectionEnabledChanged;
-            console.RadarSizeRequested += OnConsoleRadarSizeRequested;
-
-            // 进入布局编辑时先收起控制台：它是铺满客户区的遮罩，
-            // 不收起就挡住要拖动的日志 / 地图面板；编辑结束再按 F6 唤出
-            console.LayoutEditRequested += () =>
-            {
-                if (!IsLogEditMode)
-                {
-                    _console?.HideImmediate();
-
-                    // 收起遮罩后把前台交还游戏，用户可以直接拖动 HUD 面板
-                    IntPtr gameHwnd = TrackedHwnd;
-                    if (gameHwnd != IntPtr.Zero)
-                        _windowManager.Activate(gameHwnd);
-                }
-
-                SetLogEditMode(!IsLogEditMode);
-            };
-
-            console.InitializeHidden();
-
-            IntPtr consoleHwnd = new WindowInteropHelper(console).Handle;
-            if (consoleHwnd != IntPtr.Zero)
-            {
-                _windowManager.SetHudStyles(consoleHwnd);
-                _windowManager.RegisterForegroundExempt(consoleHwnd);
-            }
-
-            _console = console;
-            console.SyncState(_accountHudEnabled, _logHudEnabled, _mapHudEnabled, IsLogEditMode,
-                CurrentRadarSize());
-            UpdateConsolePlacement();
-        }
-
-        /// <summary>控制台开关：只改对应 HUD 的显示判定，然后立刻重算一次显隐</summary>
+        /// <summary>控制台区块开关已由协调器更新状态，这里只重算显隐并写日志</summary>
         private void OnConsoleSectionEnabledChanged(HudConsoleSection section, bool enabled)
         {
-            switch (section)
-            {
-                case HudConsoleSection.Account:
-                    _accountHudEnabled = enabled;
-                    break;
-                case HudConsoleSection.Log:
-                    _logHudEnabled = enabled;
-                    break;
-                case HudConsoleSection.Map:
-                    _mapHudEnabled = enabled;
-                    break;
-                default:
-                    return;
-            }
-
             UpdateHudPositions();
             _logService.Info("控制台", $"{GetSectionName(section)}：{(enabled ? "显示" : "隐藏")}");
         }
 
+        /// <summary>控制台请求进入/退出布局编辑：先算好前台与遮罩，再切编辑态</summary>
+        private void OnConsoleLayoutEditRequested()
+        {
+            if (!IsLogEditMode)
+            {
+                _consoleCoordinator.HideImmediate();
+
+                // 收起遮罩后把前台交还游戏，用户可以直接拖动 HUD 面板
+                IntPtr gameHwnd = TrackedHwnd;
+                if (gameHwnd != IntPtr.Zero)
+                    _windowManager.Activate(gameHwnd);
+            }
+
+            SetLogEditMode(!IsLogEditMode);
+        }
         /// <summary>控制台的雷达尺寸档位</summary>
         private void OnConsoleRadarSizeRequested(RadarSizePreset size)
         {
@@ -581,13 +520,6 @@ namespace NG_bear.core
             _ => "HUD"
         };
 
-        /// <summary>控制台只在打开时跟随游戏窗口重新居中；隐藏时不用每像素重排</summary>
-        private void UpdateConsolePlacement()
-        {
-            if (_console == null || !_console.IsOpen) return;
-            _console.UpdatePlacement();
-        }
-
         private void HideHud(string reason)
         {
             if (_hudWindow == null) return;
@@ -614,15 +546,7 @@ namespace NG_bear.core
         private void CloseHud()
         {
             // 控制台先关：先注销前台豁免，再销毁窗口
-            if (_console != null)
-            {
-                var consoleHwnd = new WindowInteropHelper(_console).Handle;
-                if (consoleHwnd != IntPtr.Zero)
-                    _windowManager.UnregisterForegroundExempt(consoleHwnd);
-
-                _console.Close();
-                _console = null;
-            }
+            _consoleCoordinator.Close();
 
             // 标点 HUD 引用着地图控件，必须先关，否则 MapHud 销毁后它还在监听
             _waypointHud.Close();
@@ -644,7 +568,7 @@ namespace NG_bear.core
             _clickThroughApplied = false;
             _hiddenByWindowSwitch = false;
             _waypointOpenAtSwitch = false;
-            _consoleOpenAtSwitch = false;
+
         }
 
         /// <summary>
@@ -708,17 +632,17 @@ namespace NG_bear.core
             _follower.Follow(client);
 
             // 控制台打开时跟着游戏窗口重新居中
-            UpdateConsolePlacement();
+            _consoleCoordinator.UpdatePlacement();
 
             // ===== 组件层：窗口已可见，各 HUD 只管自己的业务 =====
             // 账号 HUD：控制台总开关 + 识别到登录界面，两条都满足才出现。
             // 识别器 50ms 自己刷新，状态机只决定它是否运行
-            bool accountHudActive = _accountHudEnabled
+            bool accountHudActive = _consoleCoordinator.AccountHudEnabled
                 && gameForeground
                 && _loginScreenMonitor.IsVisible
                 && _loginScreenMonitor.AnchorRect != System.Drawing.Rectangle.Empty;
             bool logVisible = _visibility.ShouldShowLog(
-                _logHudEnabled,
+                _consoleCoordinator.LogHudEnabled,
                 _gameStateMachine.CurrentState,
                 _chatWindowMonitor.CurrentState,
                 IsLogEditMode);
@@ -757,7 +681,7 @@ namespace NG_bear.core
             else if (!accountHudActive
                      && accountTransition.IsVisible && !accountTransition.IsHiding)
             {
-                HideHud(_accountHudEnabled ? "登录界面不可见" : "控制台关闭账号 HUD");
+                HideHud(_consoleCoordinator.AccountHudEnabled ? "登录界面不可见" : "控制台关闭账号 HUD");
             }
 
             // 所有子 HUD 的显隐 / 位置都算好了，最后一步才让主 HUD 变不透明。
@@ -799,7 +723,6 @@ namespace NG_bear.core
             if (_hudWindow.Opacity > 0)
             {
                 _waypointOpenAtSwitch = _waypointHud.IsOpen;
-                _consoleOpenAtSwitch = _console?.IsOpen == true;
             }
 
             _hiddenByWindowSwitch = true;
@@ -817,7 +740,7 @@ namespace NG_bear.core
             _waypointHud.HideImmediate();
 
             // 控制台同样跟随主 HUD 一起收起（下次按 F6 再唤出）
-            _console?.HideImmediate();
+            _consoleCoordinator.HideImmediate();
 
             _logService.Info("HUD", $"隐藏（{reason}）");
         }
@@ -832,15 +755,13 @@ namespace NG_bear.core
             {
                 _hiddenByWindowSwitch = false;
                 _waypointOpenAtSwitch = false;
-                _consoleOpenAtSwitch = false;
                 return;
             }
 
             bool waypointWasOpen = _waypointOpenAtSwitch;
-            bool consoleWasOpen = _consoleOpenAtSwitch;
+            bool consoleWasOpen = _consoleCoordinator.IsOpen;
             _hiddenByWindowSwitch = false;
             _waypointOpenAtSwitch = false;
-            _consoleOpenAtSwitch = false;
 
             // 后台不跑坐标识别，先重置新鲜度：否则 UpdateHudPositions 会按
             // 「坐标超过 1 秒没更新」把地图收掉，等识别循环第一帧回来再显示 → 一次闪烁
@@ -857,7 +778,7 @@ namespace NG_bear.core
 
             // 切走前开着的控制台恢复显示，但不抢焦点
             if (consoleWasOpen)
-                _console?.RestoreOpen();
+                _consoleCoordinator.RestoreOpen();
         }
 
         /// <summary>
@@ -933,7 +854,7 @@ namespace NG_bear.core
             }
 
             _waypointHud.UpdatePlacement();
-            UpdateConsolePlacement();
+            _consoleCoordinator.UpdatePlacement();
         }
 
         /// <summary>
@@ -995,7 +916,7 @@ namespace NG_bear.core
                 && _windowManager.IsForeground(TrackedHwnd);
 
             // 布局编辑时不论控制台开关都显示地图面板，编辑结束再按开关状态收起
-            var target = (_mapHudEnabled || IsLogEditMode)
+            var target = (_consoleCoordinator.MapHudEnabled || IsLogEditMode)
                          && _visibility.ShouldShowMap(_activeMap.HasData, gameForeground, IsLogEditMode)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
