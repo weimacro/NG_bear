@@ -178,16 +178,13 @@ public partial class App : Application
                     new LoginScreenTemplate("character_login", characterLoginTemplatePath),
                 }));
 
-        // 日志 HUD 的独立聊天识别器：模板实例与状态机分开持有，释放时互不影响。
+        // 日志 HUD 的独立聊天识别器：复用状态机里的同一份聊天模板配置（同一张图、同一套 ROI/阈值），
+        // 不再单独 new 一套 StateTemplate；状态门控通过 IGameStateGate 只读访问。
         builder.Services.AddSingleton(sp =>
             new ChatWindowMonitor(
-                new StateTemplate(
-                    "chat_open_hud", templateStore.Get(chatOpenTemplatePath),
-                    new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f)),
-                new StateTemplate(
-                    "chat_closed_hud", templateStore.Get(chatClosedTemplatePath),
-                    new System.Drawing.RectangleF(0.68f, 0.81f, 0.32f, 0.19f)),
-                () => sp.GetRequiredService<GameStateMachine>().CurrentState,
+                chatOpen,
+                chatClosed,
+                sp.GetRequiredService<GameStateMachine>(),
                 sp.GetRequiredService<IFrameProvider>(),
                 sp.GetRequiredService<ITemplateMatcher>(),
                 sp.GetRequiredService<ILogService>()));

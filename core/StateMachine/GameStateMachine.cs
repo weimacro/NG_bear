@@ -14,7 +14,7 @@ namespace NG_bear.core.StateMachine
     /// 状态确定后，短线以 50ms 周期只运行该状态配置的模板。
     /// 本类不订阅或控制任何功能模块，只提供状态与 CanExecute 查询。
     /// </summary>
-    public sealed class GameStateMachine : IDisposable
+    public sealed class GameStateMachine : IGameStateGate, IDisposable
     {
         public const int LongLineIntervalMs = 300;
         public const int ShortLineIntervalMs = 50;

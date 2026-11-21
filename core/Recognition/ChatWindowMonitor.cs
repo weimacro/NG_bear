@@ -27,7 +27,7 @@ namespace NG_bear.core.Recognition
 
         private readonly StateTemplate _chatOpen;
         private readonly StateTemplate _chatClosed;
-        private readonly Func<GameState> _gameStateProvider;
+        private readonly IGameStateGate _gameStateGate;
         private readonly IFrameProvider _frames;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
@@ -43,7 +43,7 @@ namespace NG_bear.core.Recognition
         public ChatWindowMonitor(
             StateTemplate chatOpen,
             StateTemplate chatClosed,
-            Func<GameState> gameStateProvider,
+            IGameStateGate gameStateGate,
             IFrameProvider frames,
             ITemplateMatcher matcher,
             ILogService logService,
@@ -51,7 +51,7 @@ namespace NG_bear.core.Recognition
         {
             _chatOpen = chatOpen;
             _chatClosed = chatClosed;
-            _gameStateProvider = gameStateProvider;
+            _gameStateGate = gameStateGate;
             _frames = frames;
             _matcher = matcher;
             _logService = logService;
@@ -114,7 +114,7 @@ namespace NG_bear.core.Recognition
 
         private void Tick()
         {
-            if (_gameStateProvider() != GameState.InWorld)
+            if (_gameStateGate.CurrentState != GameState.InWorld)
             {
                 Apply(ChatWindowState.Unknown);
                 return;

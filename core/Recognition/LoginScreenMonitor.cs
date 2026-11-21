@@ -42,7 +42,7 @@ namespace NG_bear.core.Recognition
         private readonly IFrameProvider _frames;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
-        private readonly GameStateMachine _stateMachine;
+        private readonly IGameStateGate _stateGate;
         private readonly List<Entry> _templates;
 
         private readonly object _sync = new();
@@ -59,14 +59,14 @@ namespace NG_bear.core.Recognition
             IFrameProvider frames,
             ITemplateMatcher matcher,
             ILogService logService,
-            GameStateMachine stateMachine,
+            IGameStateGate stateGate,
             TemplateStore templateStore,
             IEnumerable<LoginScreenTemplate> templates)
         {
             _frames = frames;
             _matcher = matcher;
             _logService = logService;
-            _stateMachine = stateMachine;
+            _stateGate = stateGate;
 
             _templates = templates.Select(t => new Entry(t, templateStore)).ToList();
             if (_templates.Count == 0)
@@ -157,7 +157,7 @@ namespace NG_bear.core.Recognition
         private void Tick()
         {
             // 状态机已确定不处于登录状态：本识别器完全不跑，不截图不匹配
-            if (_stateMachine.CurrentState != GameState.Login)
+            if (_stateGate.CurrentState != GameState.Login)
             {
                 Apply(found: false, Rectangle.Empty);
                 return;

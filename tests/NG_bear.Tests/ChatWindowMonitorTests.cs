@@ -172,17 +172,23 @@ namespace NG_bear.Tests
                 Hub = new FrameHub(new FakeWindowTarget(), WindowManager, Capture, LogService);
                 Hub.Start();
 
+                Gate = new FakeGate();
                 Monitor = new ChatWindowMonitor(
                     OpenTemplate,
                     ClosedTemplate,
-                    () => GameState,
+                    Gate,
                     Hub,
                     Matcher,
                     LogService,
                     TimeProvider);
             }
 
-            public GameState GameState { get; set; } = GameState.InWorld;
+            public FakeGate Gate { get; }
+            public GameState GameState
+            {
+                get => Gate.CurrentState;
+                set => Gate.CurrentState = value;
+            }
             public StateTemplate OpenTemplate { get; }
             public StateTemplate ClosedTemplate { get; }
             public ChatWindowMonitor Monitor { get; }
@@ -198,6 +204,11 @@ namespace NG_bear.Tests
                 Monitor.Dispose();
                 Hub.Dispose();
             }
+        }
+
+        private sealed class FakeGate : IGameStateGate
+        {
+            public GameState CurrentState { get; set; } = GameState.InWorld;
         }
 
         private sealed class FakeWindowTarget : IWindowTarget
