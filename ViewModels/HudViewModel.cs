@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NG_bear.core.Account;
+using NG_bear.core.Hud;
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -24,14 +25,16 @@ namespace NG_bear.ViewModels
     {
         private readonly AccountStore _accountStore;
         private readonly IAccountSwitcher _accountSwitcher;
+        private readonly NotificationService _notificationService;
 
         // 标记：本次编辑是否重置过密码（用于 HasUnsavedChanges 判断）
         private bool _passwordReset;
 
-        public HudViewModel(AccountStore accountStore, IAccountSwitcher switcher)
+        public HudViewModel(AccountStore accountStore, IAccountSwitcher switcher, NotificationService notificationService)
         {
             _accountStore = accountStore;
             _accountSwitcher = switcher;
+            _notificationService = notificationService;
 
             // 主界面「账号管理」页改了账号，HUD 这边自动跟着刷新（以前要重启 HUD 才看得到）
             _accountStore.Changed += OnAccountStoreChanged;
@@ -262,10 +265,31 @@ namespace NG_bear.ViewModels
         }
 
         // 列表行要求切换账号（点击已选中行 / 切换按钮）时触发的切换
-        private void OnSwitchRequested(Account account)
+        private async void OnSwitchRequested(Account account)
         {
+            string name = string.IsNullOrWhiteSpace(account.DisplayName) ? "账号" : account.DisplayName;
+
             // 放到后台线程执行，避免阻塞 UI
-            Task.Run(() => _accountSwitcher.SwitchTo(account));
+            bool ok = await Task.Run(() => _accountSwitcher.SwitchTo(account));
+            string message = ok
+                ? $"已填写 {name}，请在游戏里点击登录"
+                : BuildSwitchFailure(name);
+
+            // 切号结果统一走主 HUD 顶部的提示 HUD（HUD 未启动时是无操作）
+            _notificationService.Show(message);
+        }
+
+        /// <summary>把切换失败原因转成用户能直接照做的提示</summary>
+        private string BuildSwitchFailure(string name)
+        {
+            var reason = _accountSwitcher.LastFailureReason;
+            if (string.IsNullOrWhiteSpace(reason))
+                return $"填写 {name} 失败，详见日志";
+
+            if (reason.Contains("输入框", StringComparison.Ordinal))
+                return $"填写 {name} 失败：请先停在游戏登录界面";
+
+            return $"填写 {name} 失败：{reason}";
         }
 
         // ========== 私有方法 ==========

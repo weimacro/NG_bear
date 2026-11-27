@@ -30,7 +30,7 @@
                     <TextBlock x:Name="StatusText"
                                Style="{StaticResource AppStatusText}"
                                Margin="0,8,0,0"
-                               Text="启动辅助时注入"
+                               Text="已开启：下次启动辅助时注入"
                                TextWrapping="Wrap" />
                 </StackPanel>
 

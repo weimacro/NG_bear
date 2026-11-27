@@ -41,6 +41,7 @@ namespace NG_bear.core
         private readonly GameInstanceManager _instanceManager;
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
+        private readonly NotificationService _notificationService;
 
         // 登录界面识别：状态机只决定它能否运行，显隐由它自己 50ms 刷新
         private readonly LoginScreenMonitor _loginScreenMonitor;
@@ -108,7 +109,8 @@ namespace NG_bear.core
             WaypointPathService waypointPathService,
             GameStateMachine gameStateMachine,
             LoginScreenMonitor loginScreenMonitor,
-            ChatWindowMonitor chatWindowMonitor)
+            ChatWindowMonitor chatWindowMonitor,
+            NotificationService notificationService)
         {
             _viewModel = viewModel;
             _mapViewModel = mapViewModel;
@@ -124,6 +126,7 @@ namespace NG_bear.core
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
             _gameStateMachine = gameStateMachine;
+            _notificationService = notificationService;
             _loginScreenMonitor = loginScreenMonitor;
             _chatWindowMonitor = chatWindowMonitor;
 
@@ -138,7 +141,11 @@ namespace NG_bear.core
             _follower = new HudWindowFollower(windowManager, logService, GetHudWindowHandle);
             _waypointHud = new WaypointHudCoordinator(
                 windowManager, waypointService, waypointPathService, hotkeyService,
-                () => _follower.TrackedHwnd);
+                () => _follower.TrackedHwnd, notificationService);
+
+            // 功能运行提示统一走主 HUD 顶部的 NotificationHud：
+            // HUD 未启动时 _hudWindow 为空，这条订阅是无操作，不会抛异常
+            _notificationService.Shown += text => _hudWindow?.NotificationHud.Show(text);
 
             // 控制台协调器：窗口、区块开关、雷达档位请求、布局编辑入口都归它管
             _consoleCoordinator = new HudConsoleCoordinator(
@@ -382,7 +389,7 @@ namespace NG_bear.core
             if (_hudWindow != null) return;
 
             _hudWindow = new UnifiedHudWindow(_viewModel, _mapViewModel, _windowManager, _logService,
-                _overlayLayoutStore, _waypointService);
+                _overlayLayoutStore, _waypointService, _notificationService);
             // 显示时不激活：减少「Show 的瞬间抢走游戏前台」的机会
             _hudWindow.ShowActivated = false;
             // 布局编辑模式里右键「完成调整」，日志和地图面板都交给总调度器统一收口
@@ -896,9 +903,9 @@ namespace NG_bear.core
         }
 
         /// <summary>
-        /// 地图 HUD 的显隐只看「有没有坐标」这一条业务规则：
-        /// 有坐标就显示，没有（登录界面 / 还没进世界）就收起。
-        /// 布局编辑时强制显示，否则没坐标时没法调地图面板的位置和大小。
+        /// 地图 HUD 绑定游戏主界面状态：只有状态机确认处于世界内，且坐标新鲜时才显示。
+        /// 登录界面 / 账号 HUD 展开时即使还留着上一次的坐标数据也一律收起。
+        /// 布局编辑时同样要求主界面状态（登录界面不显示地图面板）。
         /// 游戏在不在前台由容器层统一处理，这里不再重复判断。
         /// </summary>
         private void SyncMapVisibility()
@@ -915,10 +922,13 @@ namespace NG_bear.core
             bool gameForeground = TrackedHwnd != IntPtr.Zero
                 && _windowManager.IsForeground(TrackedHwnd);
 
+            // 状态机未确认世界内（登录界面 / 未知）时，旧坐标数据不允许再把地图带出来
+            bool inWorld = _gameStateMachine.CurrentState == GameState.InWorld;
+
             // 布局编辑时不论控制台开关都显示地图面板，编辑结束再按开关状态收起。
-            // 地图显隐只看坐标新鲜度（坐标识别器在登录界面不产出坐标，地图自然不会出现）
             var target = (_consoleCoordinator.MapHudEnabled || IsLogEditMode)
                          && _visibility.ShouldShowMap(
+                             inWorld,
                              _activeMap.HasData,
                              gameForeground,
                              IsLogEditMode)

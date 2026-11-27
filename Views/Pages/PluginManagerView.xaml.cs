@@ -29,7 +29,7 @@ namespace NG_bear.Views.Pages
             _initializing = false;
 
             StatusText.Text = string.IsNullOrWhiteSpace(compatService.LastStatus)
-                ? (compatService.UserEnabled ? "启动辅助时注入" : "插件已停用")
+                ? (compatService.UserEnabled ? "已开启：下次启动辅助时注入" : "已关闭：下次启动辅助时不再注入")
                 : compatService.LastStatus;
 
             compatService.StatusChanged += OnStatusChanged;

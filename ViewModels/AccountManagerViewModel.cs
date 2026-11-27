@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NG_bear.core.Account;
+using NG_bear.core.Hud;
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -18,11 +19,13 @@ namespace NG_bear.ViewModels
     {
         private readonly AccountStore _accountStore;
         private readonly IAccountSwitcher _switcher;
+        private readonly NotificationService _notificationService;
 
-        public AccountManagerViewModel(AccountStore accountStore, IAccountSwitcher switcher)
+        public AccountManagerViewModel(AccountStore accountStore, IAccountSwitcher switcher, NotificationService notificationService)
         {
             _accountStore = accountStore;
             _switcher = switcher;
+            _notificationService = notificationService;
 
             _accountStore.Changed += OnAccountStoreChanged;
             ReloadAccounts();
@@ -180,12 +183,29 @@ namespace NG_bear.ViewModels
 
             var account = selected.Raw;
             var name = selected.ListDisplayName;
-            StatusMessage = $"正在切换 {name}（后台消息输入，不抢焦点）…";
+            StatusMessage = $"正在填写 {name}（后台消息输入，不抢焦点）…";
 
             bool ok = await Task.Run(() => _switcher.SwitchTo(account));
             StatusMessage = ok
-                ? $"已切换到 {name}"
-                : $"切换 {name} 失败，详见日志";
+                ? $"已填写 {name}，请在游戏里点击登录"
+                : BuildSwitchFailure(name);
+
+            // 切号结果同步推到主 HUD 顶部提示（HUD 未启动时是无操作）
+            _notificationService.Show(StatusMessage);
+        }
+
+        /// <summary>把切换失败原因转成用户能直接照做的提示</summary>
+        private string BuildSwitchFailure(string name)
+        {
+            var reason = _switcher.LastFailureReason;
+            if (string.IsNullOrWhiteSpace(reason))
+                return $"填写 {name} 失败，详见日志";
+
+            // 模板没命中通常意味着当前不在登录界面，直接告诉用户先停在哪里
+            if (reason.Contains("输入框", StringComparison.Ordinal))
+                return $"填写 {name} 失败：请先停在游戏登录界面";
+
+            return $"填写 {name} 失败：{reason}";
         }
 
         // ========== 私有方法 ==========

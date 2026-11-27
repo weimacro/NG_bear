@@ -35,6 +35,9 @@ namespace NG_bear.Views.Windows
         /// <summary>地图 HUD（可拖动 / 缩放，默认在坐标文字下方）</summary>
         public MapHudView MapHud { get; }
 
+        /// <summary>顶部功能运行提示 HUD（默认在主 HUD 顶部居中）</summary>
+        public NotificationHudView NotificationHud { get; }
+
         /// <summary>用户在编辑提示条上右键，请求退出编辑模式</summary>
         public event Action? EditExitRequested;
 
@@ -44,18 +47,23 @@ namespace NG_bear.Views.Windows
             IWindowManager windowManager,
             ILogService logService,
             OverlayLayoutStore layoutStore,
-            NG_bear.core.Map.WaypointService waypointService)
+            NG_bear.core.Map.WaypointService waypointService,
+            NG_bear.core.Hud.NotificationService notificationService)
         {
             InitializeComponent();
 
             LogHud = new LogHudView(logService, layoutStore);
             MapHud = new MapHudView(mapViewModel, layoutStore, waypointService);
             AccountHud = new AccountHudView(viewModel, windowManager);
+            NotificationHud = new NotificationHudView(notificationService);
 
-            // Canvas 子元素不会自动拉伸，这里按画布尺寸手动铺满
+            // Canvas 子元素不会自动拉伸，这里按画布尺寸手动铺满。
+            // 后添加的在上层：提示 HUD 放在账号之后，压在所有业务 HUD 之上；
+            // 编辑提示条在 XAML 里声明且 ZIndex=600，仍保持最上层。
             HudCanvas.Children.Add(LogHud);
             HudCanvas.Children.Add(MapHud);
             HudCanvas.Children.Add(AccountHud);
+            HudCanvas.Children.Add(NotificationHud);
 
             HudCanvas.SizeChanged += (_, _) => SyncChildSizes();
             SyncChildSizes();
@@ -91,6 +99,9 @@ namespace NG_bear.Views.Windows
             // 这样拖动 / 缩放 / 换分辨率都由 OverlayPanel 自己处理，不再写死右下角
             MapHud.Width = width;
             MapHud.Height = height;
+
+            // 提示 HUD 不拉伸：宽度随文字自适应，只需在新画布尺寸下重新顶部居中
+            NotificationHud.Center();
 
             CenterEditHint();
         }

@@ -5,10 +5,10 @@ using Xunit;
 namespace NG_bear.Tests
 {
     /// <summary>
-    /// HUD 显隐规则（不经过状态机）：
+    /// HUD 显隐规则：
     ///   - 日志 HUD 只跟随聊天识别结果：聊天打开就隐藏，关闭就显示；
-    ///   - 地图 HUD 只跟随坐标识别新鲜度：有坐标就显示，超时收起；
-    ///   - 布局编辑时都强制显示。
+    ///   - 地图 HUD 必须处于游戏主界面状态，且跟随坐标识别新鲜度：有坐标就显示，超时收起；
+    ///   - 布局编辑时强制显示（地图仍要求主界面状态）。
     /// </summary>
     public class HudVisibilityPolicyTests
     {
@@ -34,11 +34,14 @@ namespace NG_bear.Tests
         }
 
         [Theory]
-        [InlineData(true, true, false, true)]    // 有数据 + 坐标新鲜
-        [InlineData(false, true, false, false)]  // 没数据
-        [InlineData(false, true, true, true)]    // 布局编辑强制显示
-        [InlineData(true, false, false, true)]   // 非前台时不算过期（整窗切走会隐藏）
-        public void ShouldShowMap_FollowsCoordinateFreshness(
+        [InlineData(true, true, true, false, true)]     // 世界内 + 有数据 + 坐标新鲜
+        [InlineData(true, false, true, false, false)]   // 世界内但没数据
+        [InlineData(true, false, true, true, true)]     // 世界内布局编辑强制显示
+        [InlineData(true, true, false, false, true)]    // 非前台时不算过期（整窗切走会隐藏）
+        [InlineData(false, true, true, false, false)]   // 登录界面：有旧坐标也隐藏
+        [InlineData(false, true, true, true, false)]    // 登录界面：布局编辑也不显示地图
+        public void ShouldShowMap_RequiresInWorldAndCoordinateFreshness(
+            bool inWorld,
             bool hasData,
             bool gameForeground,
             bool editMode,
@@ -47,7 +50,7 @@ namespace NG_bear.Tests
             var policy = new HudVisibilityPolicy();
             policy.MarkCoordinateFound();   // 坐标刚识别到（新鲜）
 
-            Assert.Equal(expected, policy.ShouldShowMap(hasData, gameForeground, editMode));
+            Assert.Equal(expected, policy.ShouldShowMap(inWorld, hasData, gameForeground, editMode));
         }
 
         [Fact]
@@ -55,8 +58,8 @@ namespace NG_bear.Tests
         {
             var policy = new HudVisibilityPolicy();
 
-            // 从没识别过坐标：过期
-            Assert.False(policy.ShouldShowMap(true, true, false));
+            // 世界内，但从没识别过坐标：过期
+            Assert.False(policy.ShouldShowMap(true, true, true, false));
         }
     }
 }

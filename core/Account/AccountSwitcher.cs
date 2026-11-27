@@ -48,6 +48,9 @@ namespace NG_bear.core.Account
         private int _switching;
         private long _deadline;
 
+        /// <summary>最近一次切换失败的界面可读原因；成功时清空</summary>
+        public string LastFailureReason { get; private set; } = string.Empty;
+
         public AccountSwitcher(
             IWindowManager windowManager,
             IWindowTarget windowTarget,
@@ -89,10 +92,12 @@ namespace NG_bear.core.Account
             // 不排队：正在切换时直接拒绝，避免两条线程互相覆盖坐标
             if (Interlocked.CompareExchange(ref _switching, 1, 0) != 0)
             {
+                LastFailureReason = "上一次切换还没结束，请稍后再试";
                 _logService.Warning("账号切换", "上一次切换还没结束，已忽略本次请求");
                 return false;
             }
 
+            LastFailureReason = string.Empty;
             string name = DisplayNameOf(account);
             var stopwatch = Stopwatch.StartNew();
             _deadline = Environment.TickCount64 + SwitchTimeoutMs;
@@ -162,7 +167,7 @@ namespace NG_bear.core.Account
                 }
 
                 stopwatch.Stop();
-                _logService.Action("账号切换", $"{name} 成功切换（耗时 {stopwatch.ElapsedMilliseconds} ms）");
+                _logService.Action("账号切换", $"{name} 成功填写，请在游戏里点击登录（耗时 {stopwatch.ElapsedMilliseconds} ms）");
                 return true;
             }
             catch (Exception ex)
@@ -252,6 +257,7 @@ namespace NG_bear.core.Account
         /// <summary>切换失败：只写一条最终结果日志（带失败原因）</summary>
         private bool Fail(string name, string reason)
         {
+            LastFailureReason = reason;
             _logService.Error("账号切换", $"{name} 切换失败：{reason}");
             return false;
         }

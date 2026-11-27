@@ -116,9 +116,6 @@ namespace NG_bear.core.Platform
         public static extern int GetSystemMetrics(int nIndex);
 
         [DllImport("user32.dll", SetLastError = true)]
-        public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
-
-        [DllImport("user32.dll", SetLastError = true)]
         public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
@@ -160,17 +157,6 @@ namespace NG_bear.core.Platform
         // ===== PrintWindow =====
         public const uint PW_RENDERFULLCONTENT = 0x00000002;
 
-        // ===== 鼠标 / 键盘输入 =====
-        public const uint MOUSEEVENTF_MOVE = 0x0001;
-        public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
-        public const uint MOUSEEVENTF_LEFTUP = 0x0004;
-        public const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
-        public const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
-        public const uint KEYEVENTF_UNICODE = 0x0004;
-        public const uint KEYEVENTF_KEYUP = 0x0002;
-        public const int INPUT_MOUSE = 0;
-        public const int INPUT_KEYBOARD = 1;
-
         // ===== 窗口消息 =====
         public const int WM_KEYDOWN = 0x0100;
         public const int WM_KEYUP = 0x0101;
@@ -209,50 +195,6 @@ namespace NG_bear.core.Platform
             public int Flags;
             public int Time;
             public IntPtr ExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct INPUT
-        {
-            public int type;
-            public InputUnion U;
-        }
-
-        [StructLayout(LayoutKind.Explicit)]
-        public struct InputUnion
-        {
-            [FieldOffset(0)] public MOUSEINPUT mi;
-            [FieldOffset(0)] public KEYBDINPUT ki;
-            [FieldOffset(0)] public HARDWAREINPUT hi;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct MOUSEINPUT
-        {
-            public int dx;
-            public int dy;
-            public uint mouseData;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct KEYBDINPUT
-        {
-            public ushort wVk;
-            public ushort wScan;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct HARDWAREINPUT
-        {
-            public uint uMsg;
-            public ushort wParamL;
-            public ushort wParamH;
         }
     }
 }

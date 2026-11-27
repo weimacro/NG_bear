@@ -59,6 +59,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
                                 <Grid Grid.Column="0" Width="16" Height="16"
@@ -85,6 +86,12 @@
                                            Margin="6,0,0,0" />
 
                                 <TextBlock Grid.Column="3"
+                                           Text="{Binding Bearing}"
+                                           Style="{StaticResource HudOverlayCaptionText}"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0" />
+
+                                <TextBlock Grid.Column="4"
                                            Text="{Binding Distance}"
                                            Style="{StaticResource HudOverlayCaptionText}"
                                            VerticalAlignment="Center"
@@ -119,7 +126,7 @@
                         Style="{StaticResource HudOverlayButton}"
                         Click="OnRecordClick" />
                 <Button x:Name="TrackButton"
-                        Content="追踪"
+                        Content="指引"
                         Style="{StaticResource HudOverlayButton}"
                         Margin="4,0,0,0"
                         Click="OnTrackClick" />

@@ -18,5 +18,6 @@ namespace NG_bear.ViewModels
 
         // 随玩家移动实时刷新
         [ObservableProperty] private string distance = "";
+        [ObservableProperty] private string bearing = "";
     }
 }

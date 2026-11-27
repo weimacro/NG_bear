@@ -163,7 +163,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- 顶部导航栏：左边功能 / 脚本 / 设置，右上角关闭 -->
+                <!-- 顶部导航栏：左边功能 / 脚本，右上角关闭 -->
                 <Grid Grid.Row="0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -183,10 +183,6 @@
                                 Content="脚本"
                                 Style="{StaticResource HudConsoleNavButton}"
                                 Click="OnNavScriptsClick" />
-                        <Button x:Name="NavSettingsButton"
-                                Content="设置"
-                                Style="{StaticResource HudConsoleNavButton}"
-                                Click="OnNavSettingsClick" />
                     </StackPanel>
 
                     <Button Grid.Column="1"
@@ -203,13 +199,8 @@
                 <Grid Grid.Row="2">
                     <!-- ===== 功能页：现有的 HUD 操作 ===== -->
                     <Grid x:Name="PageFeatures">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.15*" />
-                            <ColumnDefinition Width="0.85*" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- 左列：HUD 显隐 + 布局 -->
-                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                        <!-- HUD 显隐 + 布局 -->
+                        <StackPanel>
                             <TextBlock Text="HUD 显隐" Style="{StaticResource HudConsoleSectionTitle}" />
                             <CheckBox x:Name="AccountHudToggle"
                                       Content="账号 HUD"
@@ -235,7 +226,7 @@
                                     Margin="0,4,0,0"
                                     Click="OnLayoutEditClick" />
                             <TextBlock x:Name="LayoutHint"
-                                       Text="可调整日志、雷达与日志入口图标的位置 / 大小"
+                                       Text="可调整日志与雷达的位置 / 大小"
                                        Style="{StaticResource HudOverlayCaptionText}"
                                        TextWrapping="Wrap"
                                        Margin="0,6,0,0" />
@@ -258,35 +249,6 @@
                                         Click="OnRadarSizeClick" />
                             </StackPanel>
                         </StackPanel>
-
-                        <!-- 右列：任务（占位，后续版本接入） -->
-                        <Border Grid.Column="1"
-                                Background="{StaticResource HudOverlayButtonBackground}"
-                                BorderBrush="{StaticResource HudOverlayButtonBorderBrush}"
-                                BorderThickness="{StaticResource HudBorderThicknessDefault}"
-                                CornerRadius="{StaticResource HudCornerRadiusControl}"
-                                Padding="14,12">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-
-                                <TextBlock Grid.Row="0" Text="任务" Style="{StaticResource HudConsoleSectionTitle}" />
-
-                                <StackPanel Grid.Row="1"
-                                            HorizontalAlignment="Center"
-                                            VerticalAlignment="Center">
-                                    <TextBlock Text="暂无任务"
-                                               Style="{StaticResource HudOverlayBodyText}"
-                                               HorizontalAlignment="Center" />
-                                    <TextBlock Text="任务功能将在后续版本接入"
-                                               Style="{StaticResource HudOverlayCaptionText}"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,4,0,0" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
                     </Grid>
 
                     <!-- ===== 脚本页：为后续自编辑脚本预留 ===== -->
@@ -295,14 +257,6 @@
                             <TextBlock Text="脚本" Style="{StaticResource HudConsolePlaceholderTitle}" />
                             <TextBlock Text="预留区域：后续开放自编辑脚本" Style="{StaticResource HudConsolePlaceholderText}" />
                             <TextBlock Text="可用组件待定" Style="{StaticResource HudConsolePlaceholderText}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- ===== 设置页：设置项尚未确定 ===== -->
-                    <Grid x:Name="PageSettings" Visibility="Collapsed">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="设置" Style="{StaticResource HudConsolePlaceholderTitle}" />
-                            <TextBlock Text="预留区域：设置项尚未确定" Style="{StaticResource HudConsolePlaceholderText}" />
                         </StackPanel>
                     </Grid>
                 </Grid>

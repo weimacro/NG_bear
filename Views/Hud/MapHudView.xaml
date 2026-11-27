@@ -34,7 +34,14 @@
                 <Viewbox Stretch="Uniform">
                     <Grid Width="400" Height="400" Background="Transparent">
 
-                        <!-- 1. 雷达边界：细线圆环，不填充任何背景 -->
+                        <!-- 0. 透明底盘：低不透明度圆形背景，标出雷达范围；
+                             布局调整时整个面板都可通过透明背景抓取拖动 -->
+                        <Ellipse Width="372" Height="372"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Fill="{StaticResource HudRadarBackdropBrush}"
+                                 IsHitTestVisible="False" />
+
+                        <!-- 1. 雷达边界：细线圆环 -->
                         <Ellipse Width="372" Height="372"
                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                  Fill="Transparent"

@@ -19,5 +19,21 @@ namespace NG_bear.core.Map
         {
             return $"{System.Math.Round(System.Math.Sqrt(SquaredTo(x, y, playerX, playerY))):0} 格";
         }
+
+        /// <summary>目标相对玩家的世界方位，例如「东北 45°」；0° 为 +Y，顺时针增大</summary>
+        public static string FormatBearing(int x, int y, int playerX, int playerY)
+        {
+            double dx = x - playerX;
+            double dy = y - playerY;
+            if (System.Math.Abs(dx) < 0.5 && System.Math.Abs(dy) < 0.5)
+                return "—";
+
+            double bearing = System.Math.Atan2(dx, dy) * 180 / System.Math.PI;
+            if (bearing < 0) bearing += 360;
+
+            string[] directions = { "北", "东北", "东", "东南", "南", "西南", "西", "西北" };
+            int index = (int)System.Math.Round(bearing / 45) % 8;
+            return $"{directions[index]} {bearing:0}°";
+        }
     }
 }

@@ -51,11 +51,11 @@ public partial class App : Application
         string characterLoginTemplatePath = System.IO.Path.Combine(loginFlowTemplateDir, "character_login_template.png");
 
         // 世界内长线锚点：聊天窗口打开态 / 关闭态各一张，任一命中即可确定世界内状态；
-        // world_hud 是右下角快捷栏图标的稳定模板，作为聊天按钮失效时的冗余证据（世界内必现、登录界面不出现）
+        // world_hud 是右下角快捷栏（游戏快捷按钮）的稳定模板，世界内必现、登录界面不出现
         string chatOpenTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "chat_open_template.png");
         string chatClosedTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "chat_closed_template.png");
         string worldHudTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "world_hud_template.png");
-        // 世界内状态内部细节：地图 / 背包 / 容器（储物箱 / 熔炉靠标题文字区分）
+        // 世界内状态内部界面：地图 / 背包 / 容器（储物箱 / 熔炉靠标题文字区分）
         string mapOpenTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "map_open_template.png");
         string bagOpenTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "bag_open_template.png");
         string chestTemplatePath = System.IO.Path.Combine(inWorldTemplateDir, "chest_template.png");
@@ -125,6 +125,15 @@ public partial class App : Application
         // 长线从全部状态模板定位状态；短线复用这些模板并附加当前状态需要快速跟踪的界面。
         var accountLogin = new StateTemplate(
             "account_login", templateStore.Get(loginButtonTemplatePath));
+        // 账号 / 密码输入框模板：登录界面稳定存在，作为长线识别登录状态的补充证据。
+        // ROI 与 AccountSwitcher 定位输入框的区域保持一致（画面中间偏上的 40% × 40%）；
+        // 模板只有 17px 宽的竖条，长线判定用更高阈值避免误命中世界内 UI
+        var usernameBox = new StateTemplate(
+            "username_box", templateStore.Get(usernameTemplatePath),
+            new System.Drawing.RectangleF(0.30f, 0.30f, 0.40f, 0.40f), threshold: 0.9);
+        var passwordBox = new StateTemplate(
+            "password_box", templateStore.Get(passwordTemplatePath),
+            new System.Drawing.RectangleF(0.30f, 0.30f, 0.40f, 0.40f), threshold: 0.9);
         var loginAnchor = new StateTemplate(
             "login_anchor", templateStore.Get(loginAnchorTemplatePath),
             new System.Drawing.RectangleF(0f, 0f, 0.20f, 0.15f));
@@ -158,13 +167,16 @@ public partial class App : Application
             "furnace_open", templateStore.Get(furnaceTemplatePath),
             new System.Drawing.RectangleF(0.30f, 0.04f, 0.40f, 0.22f));
 
+        // 长线包含每个状态的「全部」界面模板：任一模板命中并稳定确认后即可切换状态，
+        // 避免只认识部分界面时状态在 Unknown 与已知状态之间抖动。
+        // 稳定确认由状态机内部的连续帧确认器完成（2 × 300ms）。
         builder.Services.AddSingleton(new StateDefinition(
             GameState.Login,
-            longLine: new[] { accountLogin, loginAnchor, serverSelect, characterLogin },
+            longLine: new[] { accountLogin, loginAnchor, serverSelect, characterLogin, usernameBox, passwordBox },
             shortLine: new[] { accountLogin, serverSelect, characterLogin }));
         builder.Services.AddSingleton(new StateDefinition(
             GameState.InWorld,
-            longLine: new[] { chatOpen, chatClosed, worldHud },
+            longLine: new[] { chatOpen, chatClosed, worldHud, mapOpen, bagOpen, chestOpen, furnaceOpen },
             shortLine: new[] { chatOpen, chatClosed, mapOpen, bagOpen, chestOpen, furnaceOpen },
             GameCapability.Coordinates));
 
@@ -252,6 +264,14 @@ public partial class App : Application
                     "plugin_enabled.txt")));
 
         builder.Services.AddSingleton<GameInstanceManager>();
+
+        // 顶部功能运行提示 HUD：显示时长持久化到 %AppData%\NG_bear\notification_duration.txt，
+        // 默认 3 秒，设置里可调 1~30 秒；各功能模块通过它的 Show() 把提示推到主 HUD 顶部
+        builder.Services.AddSingleton(sp =>
+            new NG_bear.core.Hud.NotificationService(System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "NG_bear",
+                "notification_duration.txt")));
 
         // HUD 总调度器：接管 HUD 生命周期；功能模块自行查询状态能力
         builder.Services.AddSingleton<HudManager>();

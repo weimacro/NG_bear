@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.Platform;
 using NG_bear.core.Window;
@@ -40,6 +41,7 @@ namespace NG_bear.Views.Windows
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _pathService;
         private readonly HotkeyService _hotkeyService;
+        private readonly NotificationService _notificationService;
         private IDisposable? _hotkey;
 
         private MapViewModel? _viewModel;
@@ -52,6 +54,7 @@ namespace NG_bear.Views.Windows
 
         private Guid? _recordingWaypointId;
         private Guid? _trackingWaypointId;
+        private bool _arrivalNotified;
         private readonly List<WaypointPathPoint> _recordingPoints = new();
         private int _lastRecordX, _lastRecordY, _lastRecordZ;
         private bool _hasRecordPoint;
@@ -72,7 +75,8 @@ namespace NG_bear.Views.Windows
             IWindowManager windowManager,
             WaypointService waypointService,
             WaypointPathService pathService,
-            HotkeyService hotkeyService)
+            HotkeyService hotkeyService,
+            NotificationService notificationService)
         {
             InitializeComponent();
 
@@ -80,6 +84,7 @@ namespace NG_bear.Views.Windows
             _waypointService = waypointService;
             _pathService = pathService;
             _hotkeyService = hotkeyService;
+            _notificationService = notificationService;
             _waypointService.Changed += OnWaypointDataChanged;
 
             // 热键不依赖窗口是否可见：窗口创建后就开始监听 Alt+V（IsTextInputFocused 在轮询时再判断）
@@ -297,7 +302,8 @@ namespace NG_bear.Views.Windows
                     IconText = isImage ? "" : w.Icon,
                     IconImage = isImage ? WaypointIcons.LoadImage(w.Icon) : null,
                     Status = BuildWaypointStatus(w.Id),
-                    Distance = hasPlayer ? WaypointDistance.Format(w.X, w.Y, playerX, playerY) : ""
+                    Distance = hasPlayer ? WaypointDistance.Format(w.X, w.Y, playerX, playerY) : "",
+                    Bearing = hasPlayer ? WaypointDistance.FormatBearing(w.X, w.Y, playerX, playerY) : ""
                 };
             }).ToList();
 
@@ -317,7 +323,7 @@ namespace NG_bear.Views.Windows
         {
             var parts = new List<string>(2);
             if (_recordingWaypointId == waypointId) parts.Add("路径录制中");
-            if (_trackingWaypointId == waypointId) parts.Add("标点追踪中");
+            if (_trackingWaypointId == waypointId) parts.Add("标点指引中");
             return string.Join(" · ", parts);
         }
 
@@ -331,7 +337,34 @@ namespace NG_bear.Views.Windows
             int playerY = _viewModel.PlayerY;
 
             foreach (WaypointHudItem item in items)
+            {
                 item.Distance = WaypointDistance.Format(item.X, item.Y, playerX, playerY);
+                item.Bearing = WaypointDistance.FormatBearing(item.X, item.Y, playerX, playerY);
+            }
+
+            // 指引目标进入到达半径时提醒一次；离开后重新武装
+            if (_trackingWaypointId is Guid trackedId)
+            {
+                WaypointHudItem? tracked = items.FirstOrDefault(i => i.WaypointId == trackedId);
+                if (tracked != null)
+                {
+                    double squared = WaypointDistance.SquaredTo(tracked.X, tracked.Y, playerX, playerY);
+                    const double arrivalRadius = 5;
+                    if (squared <= arrivalRadius * arrivalRadius)
+                    {
+                        if (!_arrivalNotified)
+                        {
+                            _arrivalNotified = true;
+                            // 到达提示统一走主 HUD 顶部的提示 HUD，不再在地图面板里单独画
+                            _notificationService.Show($"已到达：{tracked.Name}");
+                        }
+                    }
+                    else if (squared > arrivalRadius * arrivalRadius * 4)
+                    {
+                        _arrivalNotified = false;
+                    }
+                }
+            }
         }
 
         private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -362,6 +395,7 @@ namespace NG_bear.Views.Windows
             if (world == _lastWorldName) return;
 
             _lastWorldName = world;
+            _arrivalNotified = false;
 
             // 录制跨世界没有意义：直接落盘并停止
             if (_recordingWaypointId != null)
@@ -401,6 +435,7 @@ namespace NG_bear.Views.Windows
                     all.All(w => w.Id != trackingId))
                 {
                     _trackingWaypointId = null;
+                    _arrivalNotified = false;
                     _mapHud?.SetTrackingWaypoint(null);
                 }
 
@@ -428,7 +463,7 @@ namespace NG_bear.Views.Windows
             RecordButton.Content = _recordingWaypointId != null ? "停止录制" : "录制路径";
             RecordButton.IsEnabled = _recordingWaypointId != null || hasSelection;
 
-            TrackButton.Content = _trackingWaypointId != null ? "停止追踪" : "追踪";
+            TrackButton.Content = _trackingWaypointId != null ? "停止指引" : "指引";
             TrackButton.IsEnabled = _trackingWaypointId != null || hasSelection;
         }
 
@@ -494,6 +529,7 @@ namespace NG_bear.Views.Windows
             if (_trackingWaypointId != null)
             {
                 _trackingWaypointId = null;
+                _arrivalNotified = false;
                 _mapHud?.SetTrackingWaypoint(null);
                 BuildRows();
                 return;
@@ -502,6 +538,7 @@ namespace NG_bear.Views.Windows
             if (WaypointHudList.SelectedItem is not WaypointHudItem row) return;
 
             _trackingWaypointId = row.WaypointId;
+            _arrivalNotified = false;
             _mapHud?.SetTrackingWaypoint(row.WaypointId);
             BuildRows();
         }

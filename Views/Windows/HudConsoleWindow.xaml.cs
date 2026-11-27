@@ -183,7 +183,7 @@ namespace NG_bear.Views.Windows
             LayoutEditButton.Content = enabled ? "完成调整" : "调整布局";
             LayoutHint.Text = enabled
                 ? "编辑中：拖动 / 缩放面板，右键完成"
-                : "可调整日志、雷达与日志入口图标的位置 / 大小";
+                : "可调整日志与雷达的位置 / 大小";
         }
 
         /// <summary>按窗口实际尺寸把面板撑到 70%</summary>
@@ -425,18 +425,14 @@ namespace NG_bear.Views.Windows
         private void OnNavScriptsClick(object sender, RoutedEventArgs e)
             => ShowPage(NavScriptsButton, PageScripts);
 
-        private void OnNavSettingsClick(object sender, RoutedEventArgs e)
-            => ShowPage(NavSettingsButton, PageSettings);
-
         /// <summary>切换导航页：只切换可见性，页面内容互不影响</summary>
         private void ShowPage(Button activeButton, Grid activePage)
         {
-            foreach (Button button in new[] { NavFeaturesButton, NavScriptsButton, NavSettingsButton })
+            foreach (Button button in new[] { NavFeaturesButton, NavScriptsButton })
                 button.Tag = button == activeButton ? "active" : null;
 
             PageFeatures.Visibility = PageFeatures == activePage ? Visibility.Visible : Visibility.Collapsed;
             PageScripts.Visibility = PageScripts == activePage ? Visibility.Visible : Visibility.Collapsed;
-            PageSettings.Visibility = PageSettings == activePage ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnAccountHudClick(object sender, RoutedEventArgs e)

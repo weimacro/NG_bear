@@ -58,6 +58,8 @@
     <SolidColorBrush x:Key="HudResizeHandleBackground" Color="#33000000" />
 
     <!-- ===== 圆形雷达（透明背景，只保留位置与方向信息） ===== -->
+    <!-- 雷达底盘：极低不透明度的圆形背景，标出可拖动范围，方便布局调整时抓取面板 -->
+    <SolidColorBrush x:Key="HudRadarBackdropBrush" Color="#33101010" />
     <!-- 雷达边界：细线，不能形成大面积边框 -->
     <SolidColorBrush x:Key="HudRadarRingBrush" Color="#66FFFFFF" />
     <SolidColorBrush x:Key="HudRadarTickBrush" Color="#44FFFFFF" />

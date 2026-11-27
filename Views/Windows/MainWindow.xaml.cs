@@ -1,4 +1,5 @@
 using NG_bear.core;
+using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Platform;
@@ -39,6 +40,7 @@ namespace NG_bear.Views.Windows
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
         private readonly AccountManagerViewModel _accountViewModel;
+        private readonly NotificationService _notificationService;
 
         // 标点页按需创建：没点过「地图标点」就不必先建一遍控件
         private WaypointManagerView? _waypointPage;
@@ -52,8 +54,17 @@ namespace NG_bear.Views.Windows
         // 插件页同样按需创建
         private PluginManagerView? _pluginPage;
 
+        // 设置页同样按需创建
+        private SettingsView? _settingsPage;
+
         // 运行中检测插件目录是否出现
         private DispatcherTimer? _pluginWatchTimer;
+
+        // 游戏进程退出检测：辅助运行期间每秒检查一次，连续 5 秒检测不到进程才自动停止，
+        // 避免游戏重启 / 闪退重开的瞬间被误判为「已关闭」
+        private const int GameExitGraceSeconds = 5;
+        private DispatcherTimer? _gameExitWatchTimer;
+        private int _gameMissingSeconds;
 
         // 热键统一由 HotkeyService 轮询（F9 主控台 / Ctrl+Shift+D 样式目录）
         private readonly HotkeyService _hotkeyService;
@@ -72,7 +83,8 @@ namespace NG_bear.Views.Windows
             WaypointService waypointService,
             WaypointPathService waypointPathService,
             AccountManagerViewModel accountViewModel,
-            HotkeyService hotkeyService)
+            HotkeyService hotkeyService,
+            NotificationService notificationService)
         {
             InitializeComponent();
             _hudManager = hudManager;
@@ -81,6 +93,7 @@ namespace NG_bear.Views.Windows
             _pluginHost = pluginHost;
             _inputCompatService = inputCompatService;
             _hotkeyService = hotkeyService;
+            _notificationService = notificationService;
 
             // 插件页只在用户安装了可选插件后出现：默认不显示，首页不再挂任何插件入口
             NavPlugins.Visibility = Directory.Exists(_pluginHost.InstallDirectory)
@@ -120,6 +133,7 @@ namespace NG_bear.Views.Windows
                 _consoleHotkey = null;
                 _catalogHotkey?.Dispose();
                 _catalogHotkey = null;
+                StopGameExitWatch();
                 _instanceManager.SetPreviewAll(false);
 
                 // 退出时关掉拦截面，别把游戏留在“假装激活”的状态
@@ -157,6 +171,9 @@ namespace NG_bear.Views.Windows
 
         /// <summary>导航：插件页（只有安装插件后才会出现）</summary>
         private void OnNavPluginsClick(object sender, RoutedEventArgs e) => ShowPlugins();
+
+        /// <summary>导航：设置页</summary>
+        private void OnNavSettingsClick(object sender, RoutedEventArgs e) => ShowSettings();
 
         private void ShowDashboard()
         {
@@ -196,6 +213,17 @@ namespace NG_bear.Views.Windows
 
             _pluginPage ??= new PluginManagerView(_pluginHost, _inputCompatService);
             PageHost.Content = _pluginPage;
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+        }
+
+        private void ShowSettings()
+        {
+            SetActiveNav(NavSettings);
+
+            _settingsPage ??= new SettingsView(_notificationService);
+            PageHost.Content = _settingsPage;
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;
@@ -288,6 +316,7 @@ namespace NG_bear.Views.Windows
             NavAccounts.IsActive = ReferenceEquals(active, NavAccounts);
             NavWaypoints.IsActive = ReferenceEquals(active, NavWaypoints);
             NavPlugins.IsActive = ReferenceEquals(active, NavPlugins);
+            NavSettings.IsActive = ReferenceEquals(active, NavSettings);
         }
 
         /// <summary>加载首页横幅；文件缺失或解码失败时保留设计变量里的渐变兜底</summary>
@@ -431,6 +460,7 @@ namespace NG_bear.Views.Windows
             if (_isRunning)
             {
                 // 停止辅助
+                StopGameExitWatch();
                 _hudManager.Stop();
                 _inputCompatService.Disable();
                 _isRunning = false;
@@ -503,7 +533,89 @@ namespace NG_bear.Views.Windows
             _inputCompatService.InjectForGame(gameHwnd);
             _hudManager.Start();
             _isRunning = true;
+            StartGameExitWatch();
             UpdateUI(true, statusText);
+            UpdateResetLayoutVisibility();
+        }
+
+        /// <summary>
+        /// 辅助运行期间监听游戏进程：每秒检查一次，连续 5 秒都检测不到
+        /// netcraft.exe 才判定游戏已关闭，自动停止 HUD / 识别 / 后台服务。
+        /// 主窗口保留，状态栏提示后用户可以直接重新启动辅助或拉起游戏。
+        /// </summary>
+        private void StartGameExitWatch()
+        {
+            _gameMissingSeconds = 0;
+            if (_gameExitWatchTimer != null) return;
+
+            _gameExitWatchTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromSeconds(1)
+            };
+            _gameExitWatchTimer.Tick += OnGameExitWatchTick;
+            _gameExitWatchTimer.Start();
+        }
+
+        private void StopGameExitWatch()
+        {
+            _gameMissingSeconds = 0;
+
+            if (_gameExitWatchTimer == null) return;
+
+            _gameExitWatchTimer.Stop();
+            _gameExitWatchTimer.Tick -= OnGameExitWatchTick;
+            _gameExitWatchTimer = null;
+        }
+
+        private void OnGameExitWatchTick(object? sender, EventArgs e)
+        {
+            if (!_isRunning)
+            {
+                StopGameExitWatch();
+                return;
+            }
+
+            if (IsGameProcessRunning())
+            {
+                _gameMissingSeconds = 0;
+                return;
+            }
+
+            _gameMissingSeconds++;
+            if (_gameMissingSeconds < GameExitGraceSeconds) return;
+
+            StopHelperAfterGameExit();
+        }
+
+        /// <summary>游戏进程是否还在（按进程名判断，最小化 / 隐藏窗口不影响结论）</summary>
+        private static bool IsGameProcessRunning()
+        {
+            string name = GameProfile.ProcessName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? GameProfile.ProcessName[..^4]
+                : GameProfile.ProcessName;
+
+            Process[] processes = Process.GetProcessesByName(name);
+            try
+            {
+                return processes.Length > 0;
+            }
+            finally
+            {
+                // 每次轮询都会新建 Process 对象，必须立刻释放句柄
+                foreach (Process process in processes)
+                    process.Dispose();
+            }
+        }
+
+        /// <summary>游戏已关闭：停止辅助（HUD 与识别全部退出），主窗口保留并更新状态</summary>
+        private void StopHelperAfterGameExit()
+        {
+            // 先复位运行标记再 Stop：Stop 会清空实例集合，避免再次进入停止流程
+            _isRunning = false;
+            StopGameExitWatch();
+            _hudManager.Stop();
+            _inputCompatService.Disable();
+            UpdateUI(false, "游戏已关闭，辅助已停止");
             UpdateResetLayoutVisibility();
         }
 

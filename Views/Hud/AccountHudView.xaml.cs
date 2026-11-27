@@ -12,6 +12,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace NG_bear.Views.Hud
 {
@@ -116,6 +117,9 @@ namespace NG_bear.Views.Hud
             _viewModel = viewModel;
             _windowManager = windowManager;
             DataContext = viewModel;
+
+            // 切号结果现在统一走主 HUD 顶部的提示 HUD（NotificationHud），
+            // 账号面板不再自己弹局部 toast，避免两处重复提示
 
             // 动画作用在画布上（按钮和面板一起进出），Visibility 收在本控件上
             Transition = new HudTransition(OverlayCanvas, this);

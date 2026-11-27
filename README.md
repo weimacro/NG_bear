@@ -32,7 +32,6 @@ core/
 Views/       XAML 与 code-behind（Windows/Pages/Hud/Dialogs/Controls/Converters/Styles/Assets/Dev，见 Views/README.md）
 ViewModels/  页面与 HUD 的数据管家
 tests/       单元测试（不含实机验证）
-.trae/documents/  历史设计稿（已标注，仅作参考）
 ```
 
 ## 扩展规则（新增功能必须遵守）
@@ -64,8 +63,8 @@ tests/       单元测试（不含实机验证）
 
 ## 文档
 
-- [docs/重构修改文档.md](docs/重构修改文档.md)：本次重构的逐批修改明细、新增模块、行为变化、删除清单与回滚方式
-- [docs/测试清单.md](docs/测试清单.md)：自动化测试明细（114 例）+ 实机验收测试表格（26 项）
+- [docs/开发交接文档.md](docs/开发交接文档.md)：项目全貌、数据获取 / 处理 / 操作三条链路、开发历史与交接清单
+- [docs/AI开发日志.md](docs/AI开发日志.md)：AI 协作上下文、可复用工具箱、常量速查与变更日志
 
 ## 重构记录（2026-11）
 
@@ -80,7 +79,7 @@ tests/       单元测试（不含实机验证）
 | E 清理 | `AccountStore` 统一两套账号读写、坐标轮询/控制台抽成协调器、删除死代码（前台输入链路等）、首页横幅 3MB→79KB、BOM 归一 |
 
 结果：生产代码净删重复实现约 2,050 行（模块化新增约 3,200 行，含注释与契约），
-单元测试 25 → 114 个，构建 0 警告；`scripts/run-tests.ps1` 全绿。
+单元测试 25 → 116 个（当前），构建 0 警告；`scripts/run-tests.ps1` 全绿。
 
 ## 风险声明
 

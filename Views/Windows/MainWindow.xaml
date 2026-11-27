@@ -84,7 +84,7 @@
                                IsPaneToggleVisible="True"
                                IsBackButtonVisible="Collapsed"
                                IsTopSeparatorVisible="False"
-                               IsFooterSeparatorVisible="False"
+                               IsFooterSeparatorVisible="True"
                                Background="Transparent"
                                Foreground="{StaticResource AppTextPrimaryBrush}">
                 <ui:NavigationView.MenuItems>
@@ -127,6 +127,18 @@
                         </ui:NavigationViewItem.Icon>
                     </ui:NavigationViewItem>
                 </ui:NavigationView.MenuItems>
+
+                <!-- 设置固定在导航栏底部，用分隔线与其它功能导航区分 -->
+                <ui:NavigationView.FooterMenuItems>
+                    <ui:NavigationViewItem x:Name="NavSettings"
+                                           Content="设置"
+                                           Tag="settings"
+                                           Click="OnNavSettingsClick">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:SymbolIcon Symbol="Settings24" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
+                </ui:NavigationView.FooterMenuItems>
             </ui:NavigationView>
 
             <!-- ===== 内容区：页面宿主与首页二选一 ===== -->
@@ -154,7 +166,7 @@
                                                    FontSize="30"
                                                    FontWeight="Bold"
                                                    Foreground="White" />
-                                        <TextBlock Text="奶块助手 · 自动登录、地图标点与多开控制"
+                                        <TextBlock Text="奶块助手 · 账号填写、地图标点与多开控制"
                                                    FontSize="13"
                                                    Foreground="#D9FFFFFF"
                                                    Margin="0,5,0,0" />

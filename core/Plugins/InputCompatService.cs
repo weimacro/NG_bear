@@ -65,9 +65,17 @@ namespace NG_bear.core.Plugins
             }
 
             if (!enabled)
-                Disable();
+            {
+                // 开关不负责运行中注入 / 卸载：已注入的立即关闭拦截，其余情况只影响下次启动
+                if (_plugin != null && _plugin.IsInjected)
+                    Disable();
+                else
+                    Report("已关闭：下次启动辅助时不再注入");
+            }
             else
-                Report("启动辅助时注入");
+            {
+                Report("已开启：下次启动辅助时注入");
+            }
         }
 
         /// <summary>
