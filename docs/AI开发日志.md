@@ -1,9 +1,9 @@
 # NG_bear AI 开发日志
 
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
-> 最后更新：2026-11-29
+> 最后更新：2026-12-02
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 120 / 120 通过（2026-11-29）
+> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 131 / 131 通过（2026-12-02）
 
 ---
 
@@ -15,6 +15,16 @@
 - 用户提示目标不明确，或信息过短不足以判断目标/范围/验收条件：**停止执行**，请用户补充或休息，不靠猜测开工。
 - 不主动接细枝末节体验优化；主线优先（先补齐现有功能 → 钓鱼 → 找怪 → 脚本编辑器）。
 - 只做用户要求的事；不顺手重构稳定、时序敏感的代码。
+
+### 0.1 硬性交付规则（不得遗漏）
+
+1. **改代码必须记日志**：任何代码修改（功能、修复、测试、配置、重构）完成后，必须同步更新第 9 节「变更日志」，写清日期、动机、改动文件/API、行为变化、验证结果、回滚方式。没有变更日志视为任务未完成。
+2. **严格按批准范围执行**：只改用户明确允许的文件与阶段，不提前进入下一阶段；禁止清单内的文件不得改动。若必须越界，先停止并说明原因，等用户确认，不得擅自扩大范围。
+3. **完成即验证**：修改后必须 `dotnet build` 0 警告，并运行全量测试；交付报告给出真实测试数量与结果。
+4. **数据必须真实**：日志与报告不得伪造分数、状态或测试结果；未执行的匹配明确写「未执行」，不能写 0 分。
+5. **测试验证行为**：新增/修改测试要断言实际行为（模板尺寸、匹配分数、状态、日志内容等），不能只断言方法被调用。
+6. **日志可观察但不刷屏**：正常运行时只在状态变化时记录关键分数/尺度；需要逐帧诊断时使用显式开关，开关打开后必须能看到每轮匹配结果。
+7. **阶段结束即停**：用户要求“完成后停止/等待审核”时，不得自动进入下一阶段；先交付报告并等待确认。
 
 ---
 
@@ -49,7 +59,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 - 主工程：`net8.0-windows`、x64、WPF、可空开启；DI 用 `Microsoft.Extensions.Hosting`。
 - 关键包：WPF-UI、CommunityToolkit.Mvvm、OpenCvSharp4、Sdcb.PaddleOCR（CPU + MKL）。
-- 测试：`tests/NG_bear.Tests`（xUnit，116 例）；报告 `tests/reports/latest.md`。
+- 测试：`tests/NG_bear.Tests`（xUnit，131 例）；报告 `tests/reports/latest.md`。
 - 本地数据：`%AppData%\NG_bear\`（见第 7 节）；不写程序目录。
 
 ---
@@ -215,6 +225,17 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2026-12-02 阶段 1A：聊天识别动态尺度修复
+
+- 背景：朋友客户端 1771×993（ScaleX=0.930147、ScaleY=0.930647）；`chat_closed` 固定 1.0 匹配实测仅 0.7079，低于 0.8 阈值，聊天关闭状态识别失败。阶段 0 调查确认根因：模板按 1904×1067 参考客户区采集，运行时未按实际捕获帧缩放。
+- 新增 `core/Vision/ViewportMetrics.cs`：参考尺寸 1904×1067；保留原始 `ScaleX` / `ScaleY`；`RawPrimaryScale = min(ScaleX, ScaleY)`；`PrimaryScale` 夹到 [0.50, 2.50]；`IsClamped` + `Describe()` 保留原始异常值；`FromFrame(Mat)` 只读实际捕获帧宽高，不承担模板缓存 / DPI / 模板元数据职责。
+- 修改 `core/Recognition/ChatWindowMonitor.cs`：`Tick` 每帧从 `FrameLease.Image` 计算 `ViewportMetrics`，`chat_closed` / `chat_open` 主匹配由固定 1.0 改为 `PrimaryScale`；保留全图首扫、局部 ROI、连续 3 次失败回全图、6 帧 Unknown、50ms 周期、`ResolveState`、多尺度兜底与 ROI 配置不变。
+- 日志：状态变化时固定输出 `state / closed 分数 / open 分数 / scaleX / scaleY / PrimaryScale`；新增 `DiagnosticLogging` 开关，开启后每 Tick 输出；未执行的模板写「未执行」，不伪造 0；尺度超范围时每个异常周期只告警一次，并保留 raw 值。
+- 测试：新增 `ViewportMetricsTests` 6 例（1904×1067、1771×993、1280×720、2560×1440、上下限 clamp）；`ChatWindowMonitorTests` 新增 5 例（参考尺寸 40×32 原尺寸、1771×993 动态尺寸 37×30、真实 `OpenCvTemplateMatcher` 命中、状态变化日志、逐 Tick 诊断日志）。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 131 / 131 通过；真实 1904×1067 帧 `chat_closed=1.0000`；1771×993 模拟帧固定 1.0 为 `0.7079`（未命中），动态 `0.930147` 为 `0.9218`（命中，≥0.8）；`chat_open` 在 1904×1067 下尺度仍为 1.0，行为不变，其他尺寸按主尺度缩放。
+- 回滚：删除 `core/Vision/ViewportMetrics.cs` 与 `tests/NG_bear.Tests/ViewportMetricsTests.cs`；`ChatWindowMonitor.Tick` 恢复固定 1.0 匹配；`Apply` 恢复旧签名与仅状态变化日志；撤销 `DiagnosticLogging` 与新增日志方法；`ChatWindowMonitorTests` 删除新增用例并恢复局部搜索宽度断言。
+- 范围：阶段 1A 仅修复尺度与诊断；聊天 ROI、状态机、钓鱼识别、控制器、账号切换、TemplateProbe、CoordinateRecognizer、HUD、DPI manifest 与其他模板阈值均未修改。阶段 1B（ROI / 参考空间匹配）等待人工审核后再开始。
+
 ### 2026-12-01 Windows 发布体系与 Inno Setup 安装程序（v0.1.0）
 
 - 版本唯一来源：`NG_bear.csproj` 的 `<Version>0.1.0</Version>`，同步 AssemblyVersion / FileVersion / InformationalVersion、安装程序版本与安装包文件名；关闭 `IncludeSourceRevisionInInformationalVersion`，避免版本号带 git hash。
@@ -377,7 +398,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ### 当前状态
 
 - 基线：`5cc6bf5`（2026-11-21 13:06）；11-21 晚 ~ 11-22 的功能改动与本次文档清理一并提交推送。
-- 测试：116 / 116 通过；构建通过（清理后验证）。
+- 测试：131 / 131 通过；构建 0 警告（2026-12-02 阶段 1A 后验证）。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。
 - 钓鱼初版（2026-11-27）已实现：单轮托管 + 自动重抛 3 次；实机验收时按日志指标校准阈值。

@@ -58,6 +58,7 @@ namespace NG_bear.core.Recognition
         private long _lastScaleFallbackAt;
         private long _lastErrorLogAt;
         private bool _disposed;
+        private bool _scaleWarningActive;
 
         // chat_open 上次命中的位置（整帧像素坐标）；null 表示下次要全图扫描
         private Rectangle? _chatOpenBounds;
@@ -81,6 +82,12 @@ namespace NG_bear.core.Recognition
 
         /// <summary>最后一次有效状态；短时无匹配保持，连续多帧无匹配才复位 Unknown。</summary>
         public ChatWindowState CurrentState => (ChatWindowState)Volatile.Read(ref _currentState);
+
+        /// <summary>
+        /// 诊断开关：为 true 时每个 Tick 都输出一次匹配详情；正常运行时只在状态变化时输出。
+        /// 只用于排查尺度/ROI/模板问题，默认关闭，避免 50ms 日志刷屏。
+        /// </summary>
+        public bool DiagnosticLogging { get; set; }
 
         /// <summary>有效状态改变时触发，运行在识别线程；HUD 显隐据此实时刷新。</summary>
         public event Action<ChatWindowState>? Changed;
@@ -149,26 +156,29 @@ namespace NG_bear.core.Recognition
 
             Mat frame = lease.Image;
             long now = _timeProvider.GetTimestamp();
+            ViewportMetrics viewport = ViewportMetrics.FromFrame(frame);
+            double scale = viewport.PrimaryScale;
+            LogScaleIfClamped(viewport);
 
             // 1) 先找关闭图标（固定左下 ROI，成本最低）
-            MatchResult closed = Find(frame, _chatClosed, 1.0);
+            MatchResult closed = Find(frame, _chatClosed, scale);
             if (closed.IsFound)
             {
                 // 聊天窗关闭：不执行 chat_open 扫描（无效识别限制），也重置无匹配计数
                 _missStreak = 0;
                 _chatOpenMisses = 0;
                 _lastScaleFallbackAt = now;
-                Apply(ChatWindowState.Closed, null, closed.Confidence);
+                Apply(ChatWindowState.Closed, open: null, closed: closed, viewport: viewport);
                 return;
             }
 
             // 2) 关闭图标没命中：才去找 chat_open（全图首扫 / 命中后局部 ROI / 连续 3 次失败回退全图）
-            MatchResult open = FindChatOpen(frame, 1.0);
+            MatchResult open = FindChatOpen(frame, scale);
             if (open.IsFound)
             {
                 _missStreak = 0;
                 _lastScaleFallbackAt = now;
-                Apply(ChatWindowState.Open, open.Confidence, null);
+                Apply(ChatWindowState.Open, open: open, closed: closed, viewport: viewport);
                 return;
             }
 
@@ -176,10 +186,10 @@ namespace NG_bear.core.Recognition
             if (_timeProvider.GetElapsedTime(_lastScaleFallbackAt, now).TotalMilliseconds >= MultiScaleFallbackMs)
             {
                 _lastScaleFallbackAt = now;
-                foreach (double scale in FallbackScales)
+                foreach (double fallbackScale in FallbackScales)
                 {
-                    closed = Better(closed, Find(frame, _chatClosed, scale));
-                    open = Better(open, FindChatOpen(frame, scale));
+                    closed = Better(closed, Find(frame, _chatClosed, fallbackScale));
+                    open = Better(open, FindChatOpen(frame, fallbackScale));
                 }
             }
 
@@ -187,14 +197,16 @@ namespace NG_bear.core.Recognition
             if (next != ChatWindowState.Unknown)
             {
                 _missStreak = 0;
-                Apply(next, open.Confidence, closed.Confidence);
+                Apply(next, open, closed, viewport);
                 return;
             }
 
             // 两模板都没命中：短时间遮挡保持原状态；连续多帧无匹配才复位（HUD 随之隐藏）
             _missStreak++;
             if (_missStreak >= UnknownAfterMisses)
-                Apply(ChatWindowState.Unknown);
+                Apply(ChatWindowState.Unknown, open, closed, viewport);
+            else
+                LogMatchIfDiagnostic(CurrentState, open, closed, viewport);
         }
 
         /// <summary>
@@ -206,22 +218,26 @@ namespace NG_bear.core.Recognition
             {
                 Rectangle searchRect = ExpandSearchRect(frame, bounds);
                 using Mat? search = RoiMatcher.CropPixels(frame, searchRect, out int offsetX, out int offsetY);
+                MatchResult? localHit = null;
                 if (search != null && !search.Empty())
                 {
-                    MatchResult hit = FindScaled(search, _chatOpen, scale);
-                    if (hit.IsFound)
+                    localHit = FindScaled(search, _chatOpen, scale);
+                    if (localHit.IsFound)
                     {
-                        _chatOpenBounds = GetBounds(frame, hit, scale, offsetX, offsetY);
+                        _chatOpenBounds = GetBounds(frame, localHit, scale, offsetX, offsetY);
                         _chatOpenMisses = 0;
-                        hit.X += offsetX;
-                        hit.Y += offsetY;
-                        return hit;
+                        localHit.X += offsetX;
+                        localHit.Y += offsetY;
+                        return localHit;
                     }
                 }
 
                 _chatOpenMisses++;
                 if (_chatOpenMisses < OpenRoiMissesBeforeFullScan)
-                    return new MatchResult();
+                {
+                    // 保留本帧最佳分数用于诊断；IsFound=false，不影响状态判定
+                    return localHit ?? new MatchResult();
+                }
 
                 // 连续 3 次局部没找到：丢弃旧位置，本帧直接回退全图扫描（少等一帧）
                 _chatOpenBounds = null;
@@ -311,19 +327,65 @@ namespace NG_bear.core.Recognition
 
         private void Apply(
             ChatWindowState next,
-            double? openConfidence = null,
-            double? closedConfidence = null)
+            MatchResult? open = null,
+            MatchResult? closed = null,
+            ViewportMetrics? viewport = null)
         {
             ChatWindowState previous = CurrentState;
             if (previous == next)
+            {
+                LogMatchIfDiagnostic(next, open, closed, viewport);
                 return;
+            }
 
             Volatile.Write(ref _currentState, (int)next);
-            string confidences = openConfidence.HasValue && closedConfidence.HasValue
-                ? $" open={openConfidence.Value:0.000} closed={closedConfidence.Value:0.000}"
-                : "";
-            _logService.Detail("聊天检测", $"state={next}{confidences}");
+            LogMatch(next, open, closed, viewport);
             Changed?.Invoke(next);
+        }
+
+        private void LogMatchIfDiagnostic(
+            ChatWindowState state,
+            MatchResult? open,
+            MatchResult? closed,
+            ViewportMetrics? viewport)
+        {
+            if (DiagnosticLogging)
+                LogMatch(state, open, closed, viewport);
+        }
+
+        private void LogMatch(
+            ChatWindowState state,
+            MatchResult? open,
+            MatchResult? closed,
+            ViewportMetrics? viewport)
+        {
+            string openText = FormatMatch(open);
+            string closedText = FormatMatch(closed);
+            string scaleText = viewport is ViewportMetrics metrics
+                ? $"scaleX={metrics.ScaleX:0.0000} scaleY={metrics.ScaleY:0.0000} scale={metrics.PrimaryScale:0.0000}"
+                : "scale=未执行";
+
+            _logService.Detail("聊天检测", $"state={state} closed={closedText} open={openText} {scaleText}");
+        }
+
+        private static string FormatMatch(MatchResult? result)
+            => result is null
+                ? "未执行"
+                : $"{result.Confidence:0.000}({(result.IsFound ? "命中" : "未命中")})";
+
+        private void LogScaleIfClamped(ViewportMetrics viewport)
+        {
+            if (!viewport.IsClamped)
+            {
+                _scaleWarningActive = false;
+                return;
+            }
+
+            if (_scaleWarningActive)
+                return;
+
+            _scaleWarningActive = true;
+            _logService.Warning("聊天检测", $"尺度异常：{viewport.Describe()}");
         }
 
         public void Dispose()
