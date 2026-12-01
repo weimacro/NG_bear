@@ -24,16 +24,18 @@ namespace NG_bear.core.StateMachine
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
 
-        // 状态确认：连续 2 轮长线（2 × 300ms ≈ 600ms）看到同一新状态才切换，避免单帧抖动
-        private readonly StateConfirmation _confirmation = new(enterFrames: 2);
+        // 状态确认：进入新状态连续 3 轮（900ms），退出到 Unknown 连续 5 轮（1.5s），避免抖动
+        private readonly StateConfirmation _confirmation = new(enterFrames: 3, exitFrames: 5);
 
         // 画面允许的最大陈旧度：FrameHub 每 50ms 产一帧，200ms 足够覆盖调度抖动
         private const int FrameMaxAgeMs = 200;
+
 
         private CancellationTokenSource? _cts;
         private Task? _loopTask;
         private int _currentState;
         private string? _currentDetail;
+        private long _lastPixelLogAt;
         private bool _disposed;
 
         public GameStateMachine(
@@ -183,7 +185,7 @@ namespace NG_bear.core.StateMachine
         private void RunLongLine(Mat frame)
         {
             StateDefinition? bestDefinition = null;
-            StateTemplate? bestTemplate = null;
+            string? bestDetailId = null;
             double bestConfidence = double.MinValue;
 
             foreach (StateDefinition definition in _definitions)
@@ -194,8 +196,30 @@ namespace NG_bear.core.StateMachine
                     if (!match.IsFound || match.Confidence <= bestConfidence) continue;
 
                     bestDefinition = definition;
-                    bestTemplate = template;
+                    bestDetailId = template.Id;
                     bestConfidence = match.Confidence;
+                }
+
+                foreach (StatePixelProbe probe in definition.LongLinePixels)
+                {
+                    double ratio = BrightRatio(frame, probe);
+                    if (ratio < probe.MinBrightRatio) continue;
+
+                    // 像素证据不依赖模板文件，给固定高置信度
+                    const double pixelConfidence = 0.95;
+                    if (pixelConfidence <= bestConfidence) continue;
+
+                    bestDefinition = definition;
+                    bestDetailId = probe.Id;
+                    bestConfidence = pixelConfidence;
+
+                    long now = Environment.TickCount64;
+                    if (now - _lastPixelLogAt >= 1000)
+                    {
+                        _lastPixelLogAt = now;
+                        _logService.Detail("状态机",
+                            $"像素探针 {probe.Id}：亮像素 {ratio:P1}（阈值 {probe.MinBrightRatio:P1}）");
+                    }
                 }
             }
 
@@ -204,7 +228,7 @@ namespace NG_bear.core.StateMachine
             // 单帧观察值不能直接改状态：经确认器去抖后，只有稳定切换才发布
             GameState? stable = _confirmation.Observe(resolved);
             if (stable.HasValue)
-                PublishState(stable.Value, bestTemplate?.Id);
+                PublishState(stable.Value, bestDetailId);
         }
 
         /// <summary>短线只评估当前状态；它只更新细节，不反向修改长线状态。</summary>
@@ -242,6 +266,25 @@ namespace NG_bear.core.StateMachine
 
         private MatchResult Find(Mat frame, StateTemplate template)
             => RoiMatcher.Find(frame, template.Image, template.Roi, template.Threshold, _matcher);
+
+        /// <summary>固定 ROI 内亮度 ≥ 阈值的像素占比（fps/ping 白色文字）。</summary>
+        private static double BrightRatio(Mat frame, StatePixelProbe probe)
+        {
+            var roi = probe.Roi;
+            int x = Math.Clamp((int)(roi.X * frame.Width), 0, frame.Width - 1);
+            int y = Math.Clamp((int)(roi.Y * frame.Height), 0, frame.Height - 1);
+            int w = Math.Min(Math.Max(1, (int)(roi.Width * frame.Width)), frame.Width - x);
+            int h = Math.Min(Math.Max(1, (int)(roi.Height * frame.Height)), frame.Height - y);
+
+            using var sub = new Mat(frame, new Rect(x, y, w, h));
+            using var gray = new Mat();
+            Cv2.CvtColor(sub, gray, ColorConversionCodes.BGR2GRAY);
+            using var mask = new Mat();
+            Cv2.Threshold(gray, mask, probe.Brightness, 255, ThresholdTypes.Binary);
+
+            return Cv2.CountNonZero(mask) / (double)(w * h);
+        }
+
 
         public void Dispose()
         {

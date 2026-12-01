@@ -9,7 +9,7 @@ namespace NG_bear.core.Hud
     ///
     /// 显隐由「该 HUD 对应的识别结果」决定：
     ///   - 账号 HUD：登录界面识别器是否可见（由 HudManager 直接用 AnchorRect 判断）；
-    ///   - 日志 HUD：聊天识别器的实时结果（聊天打开就隐藏）；
+    ///   - 日志 HUD：聊天识别器的实时结果（聊天打开就隐藏；钓鱼界面 HUD 被游戏隐藏时保持显示）；
     ///   - 地图 HUD：必须处于游戏主界面状态，且坐标新鲜（超时自动收起）。
     /// 状态机只用于判断「功能是否可用」（如自动化 / 坐标识别能否执行），
     /// 其中地图 HUD 额外要求主界面状态，避免登录界面残留旧坐标时仍然显示。
@@ -34,11 +34,17 @@ namespace NG_bear.core.Hud
             => inWorld && (editMode || (hasData && IsCoordinateFresh(gameForeground)));
 
         /// <summary>
-        /// 日志 HUD：聊天窗口关闭（且总开关开启）时显示；聊天打开/未知时隐藏；
+        /// 日志 HUD：聊天窗口关闭（且总开关开启）时显示；聊天打开时隐藏；
         /// 布局编辑时强制显示。聊天识别器 50ms 出结果，显隐实时跟随。
+        ///
+        /// 钓鱼界面例外：钓鱼时游戏会把快捷栏/聊天按钮一起隐藏，聊天识别会变成 Unknown，
+        /// 但这不是玩家打开了聊天。此时只要没检测到聊天打开，就继续显示日志 HUD；
+        /// 真正打开聊天（Open）仍然隐藏，保持“跟随聊天窗口显隐”的语义。
         /// </summary>
-        public bool ShouldShowLog(bool enabled, ChatWindowState chatState, bool editMode)
-            => editMode || (enabled && chatState == ChatWindowState.Closed);
+        public bool ShouldShowLog(bool enabled, ChatWindowState chatState, bool editMode, bool fishing)
+            => editMode
+               || (enabled && (chatState == ChatWindowState.Closed
+                               || (fishing && chatState == ChatWindowState.Unknown)));
 
         private bool IsCoordinateFresh(bool gameForeground)
             => !gameForeground

@@ -202,7 +202,7 @@
                                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                             <TextBlock Text="NG_bear 助手，启动！"
                                                        Style="{StaticResource AppSectionTitleText}" />
-                                            <TextBlock Text="启动后自动监听登录界面，并在游戏内挂载日志与地图 HUD。"
+                                            <TextBlock Text="请先通过官方启动器进入游戏，再点「挂载辅助」；挂载后自动监听登录界面，并在游戏内显示日志与地图 HUD。"
                                                        Style="{StaticResource AppCaptionText}"
                                                        Margin="0,3,0,0"
                                                        TextWrapping="Wrap" />
@@ -224,7 +224,7 @@
                                                                VerticalAlignment="Center"
                                                                Margin="0,0,8,0" />
                                                 <TextBlock x:Name="RunButtonText"
-                                                           Text="启动游戏并挂载辅助"
+                                                           Text="挂载辅助"
                                                            VerticalAlignment="Center" />
                                             </StackPanel>
                                         </ui:Button>
@@ -232,37 +232,6 @@
                                 </ui:CardExpander.Header>
 
                                 <StackPanel>
-                                    <Border Style="{StaticResource AppDividerBorder}" />
-
-                                    <!-- 游戏路径 -->
-                                    <Grid Margin="20,14">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                            <TextBlock Text="游戏启动路径"
-                                                       Style="{StaticResource AppBodyText}"
-                                                       FontWeight="SemiBold" />
-                                            <TextBlock Text="选择 netcraft.exe 的完整路径，仅保存在本机配置目录。"
-                                                       Style="{StaticResource AppCaptionText}"
-                                                       Margin="0,3,0,0" />
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="1"
-                                                    Orientation="Horizontal"
-                                                    VerticalAlignment="Center">
-                                            <ui:TextBox x:Name="GamePathTextBox"
-                                                        Width="300"
-                                                        PlaceholderText="请选择游戏路径..."
-                                                        IsReadOnly="True" />
-                                            <ui:Button Content="浏览"
-                                                       Margin="8,0,0,0"
-                                                       Click="OnBrowseClick" />
-                                        </StackPanel>
-                                    </Grid>
-
                                     <Border Style="{StaticResource AppDividerBorder}" />
 
                                     <!-- 当前状态 -->

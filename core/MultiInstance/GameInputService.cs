@@ -15,8 +15,9 @@ namespace NG_bear.core.MultiInstance
     /// </summary>
     public sealed class GameInputService : IGameInputService
     {
-        // 鼠标消息的 wParam：左键按下时带上 MK_LBUTTON，游戏据此判断拖拽/点击
+        // 鼠标消息的 wParam：按下时带上对应按键位，游戏据此判断拖拽/点击/长按
         private const int MK_LBUTTON = 0x0001;
+        private const int MK_RBUTTON = 0x0002;
 
         // MapVirtualKey 的转换类型：虚拟键码 → scancode
         private const uint MAPVK_VK_TO_VSC = 0;
@@ -147,6 +148,119 @@ namespace NG_bear.core.MultiInstance
             StructuredLog.Detail(_logService, "input_bg_click",
                 ("hwnd", hwnd), ("x", clientX), ("y", clientY),
                 ("fg", _windowManager.IsForeground(hwnd)));
+        }
+
+        public void SendBackgroundMouseDown(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY)
+        {
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            int lParam = (clientY << 16) | (clientX & 0xFFFF);
+            bool right = button == BackgroundMouseButton.Right;
+            uint downMessage = (uint)(right ? WM_RBUTTONDOWN : WM_LBUTTONDOWN);
+            int flag = right ? MK_RBUTTON : MK_LBUTTON;
+
+            // 按下前先发一条带按键位的 MOUSEMOVE：自绘界面依赖 hover 状态才接收按下
+            PostMessage(hwnd, WM_MOUSEMOVE, new IntPtr(flag), new IntPtr(lParam));
+            Thread.Sleep(15);
+            PostMessage(hwnd, downMessage, new IntPtr(flag), new IntPtr(lParam));
+
+            StructuredLog.Detail(_logService, "input_bg_mouse_down",
+                ("hwnd", hwnd), ("button", button), ("x", clientX), ("y", clientY),
+                ("fg", _windowManager.IsForeground(hwnd)));
+        }
+
+        public void SendBackgroundMouseUp(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY)
+        {
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            int lParam = (clientY << 16) | (clientX & 0xFFFF);
+            bool right = button == BackgroundMouseButton.Right;
+            uint upMessage = (uint)(right ? WM_RBUTTONUP : WM_LBUTTONUP);
+
+            PostMessage(hwnd, upMessage, IntPtr.Zero, new IntPtr(lParam));
+
+            StructuredLog.Detail(_logService, "input_bg_mouse_up",
+                ("hwnd", hwnd), ("button", button), ("x", clientX), ("y", clientY),
+                ("fg", _windowManager.IsForeground(hwnd)));
+        }
+
+        public void SendBackgroundMouseMove(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY)
+        {
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            // 长按心跳：不写 Detail 日志，否则每秒十几条会刷爆日志
+            int lParam = (clientY << 16) | (clientX & 0xFFFF);
+            int flag = button == BackgroundMouseButton.Right ? MK_RBUTTON : MK_LBUTTON;
+
+            PostMessage(hwnd, WM_MOUSEMOVE, new IntPtr(flag), new IntPtr(lParam));
+        }
+
+        public bool SendSystemMouseDown(IntPtr hwnd, BackgroundMouseButton button)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+
+            // 安全门：非前台绝对不按，否则真实鼠标事件会落到别的窗口上
+            if (!_windowManager.IsForeground(hwnd))
+            {
+                StructuredLog.Detail(_logService, "input_sys_mouse_skip",
+                    ("hwnd", hwnd), ("reason", "not_foreground"));
+                return false;
+            }
+
+            uint flag = button == BackgroundMouseButton.Right
+                ? MOUSEEVENTF_RIGHTDOWN
+                : MOUSEEVENTF_LEFTDOWN;
+
+            bool ok = SendMouseInput(flag);
+
+            if (!ok)
+            {
+                _logService.Warning("输入",
+                    "系统鼠标按下失败：游戏可能以管理员运行，请用管理员身份启动辅助");
+            }
+
+            StructuredLog.Detail(_logService, "input_sys_mouse_down",
+                ("hwnd", hwnd), ("button", button), ("ok", ok));
+
+            return ok;
+        }
+
+        public void SendSystemMouseUp(IntPtr hwnd, BackgroundMouseButton button)
+        {
+            uint flag = button == BackgroundMouseButton.Right
+                ? MOUSEEVENTF_RIGHTUP
+                : MOUSEEVENTF_LEFTUP;
+
+            // 抬起不判前台：游戏刚失去前台也要释放，否则系统右键会一直卡在按下状态
+            bool ok = SendMouseInput(flag);
+
+            StructuredLog.Detail(_logService, "input_sys_mouse_up",
+                ("hwnd", hwnd), ("button", button), ("ok", ok));
+        }
+
+        private static bool SendMouseInput(uint flag)
+        {
+            var input = new INPUT
+            {
+                type = INPUT_MOUSE,
+                u = new INPUTUNION
+                {
+                    mi = new MOUSEINPUT
+                    {
+                        dx = 0,
+                        dy = 0,
+                        mouseData = 0,
+                        dwFlags = flag,
+                        time = 0,
+                        dwExtraInfo = IntPtr.Zero,
+                    },
+                },
+            };
+
+            return SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>()) == 1;
         }
     }
 }

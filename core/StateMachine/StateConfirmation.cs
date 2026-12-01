@@ -11,14 +11,17 @@ namespace NG_bear.core.StateMachine
     public sealed class StateConfirmation
     {
         private readonly int _enterFrames;
+        private readonly int _exitFrames;
         private GameState _current;
         private GameState _candidate;
         private int _candidateFrames;
 
         /// <param name="enterFrames">连续观察到多少次同一个新状态才切换（至少 2）。</param>
-        public StateConfirmation(int enterFrames = 2)
+        /// <param name="exitFrames">退出到 Unknown 需要多少轮（默认与进入相同）。</param>
+        public StateConfirmation(int enterFrames = 2, int? exitFrames = null)
         {
             _enterFrames = Math.Max(2, enterFrames);
+            _exitFrames = Math.Max(_enterFrames, exitFrames ?? enterFrames);
             _current = GameState.Unknown;
             _candidate = GameState.Unknown;
         }
@@ -50,7 +53,12 @@ namespace NG_bear.core.StateMachine
                 _candidateFrames++;
             }
 
-            if (_candidateFrames < _enterFrames)
+            // 退出到 Unknown 给更长宽限，避免界面切换/短暂遮挡把状态打掉
+            int requiredFrames = observed == GameState.Unknown && _current != GameState.Unknown
+                ? _exitFrames
+                : _enterFrames;
+
+            if (_candidateFrames < requiredFrames)
                 return null;
 
             _current = observed;

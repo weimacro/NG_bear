@@ -14,7 +14,7 @@ namespace NG_bear.core.Platform
     /// </summary>
     public sealed class HotkeyService : IDisposable
     {
-        public const int PollIntervalMs = 100;
+        public const int PollIntervalMs = 40;
 
         private readonly DispatcherTimer _timer;
         private readonly List<Binding> _bindings = new();
@@ -24,7 +24,13 @@ namespace NG_bear.core.Platform
         /// <param name="isKeyDown">按键状态来源；测试可注入假实现，运行期用 GetAsyncKeyState。</param>
         public HotkeyService(Func<int, bool>? isKeyDown = null)
         {
-            _isKeyDown = isKeyDown ?? (vk => (NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0);
+            _isKeyDown = isKeyDown ?? (vk =>
+            {
+                short state = NativeMethods.GetAsyncKeyState(vk);
+                // 高位 = 当前按住；低位 = 自上次查询以来按下过。
+                // 40ms 轮询下，低位可以捕获两帧之间完成的短按，避免漏热键。
+                return (state & 0x8000) != 0 || (state & 0x0001) != 0;
+            });
             _timer = new DispatcherTimer(DispatcherPriority.Input)
             {
                 Interval = TimeSpan.FromMilliseconds(PollIntervalMs),
@@ -57,10 +63,29 @@ namespace NG_bear.core.Platform
         public void PollOnce()
         {
             if (_disposed) return;
+            // 同一轮里每个键只查询一次：GetAsyncKeyState 的低位查询即清除，
+            // 多个绑定共用 Ctrl/Shift 时重复查询会丢掉短按锁存。
+            var states = new Dictionary<int, bool>();
+
             // 快照：回调里可能注销自己 / 注册新热键
             foreach (Binding binding in _bindings.ToArray())
             {
-                bool down = binding.Keys.All(IsKeyDown);
+                bool down = true;
+                foreach (int key in binding.Keys)
+                {
+                    if (!states.TryGetValue(key, out bool keyDown))
+                    {
+                        keyDown = IsKeyDown(key);
+                        states[key] = keyDown;
+                    }
+
+                    if (!keyDown)
+                    {
+                        down = false;
+                        break;
+                    }
+                }
+
                 bool pressed = down && !binding.WasDown;
                 binding.WasDown = down;
 

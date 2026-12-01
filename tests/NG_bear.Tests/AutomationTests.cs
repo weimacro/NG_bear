@@ -253,6 +253,23 @@ namespace NG_bear.Tests
                 Calls++;
                 LastClick = (clientX, clientY);
             }
+
+            public void SendBackgroundMouseDown(IntPtr hwnd, BackgroundMouseButton button,
+                int clientX, int clientY) => Calls++;
+
+            public void SendBackgroundMouseUp(IntPtr hwnd, BackgroundMouseButton button,
+                int clientX, int clientY) => Calls++;
+
+            public void SendBackgroundMouseMove(IntPtr hwnd, BackgroundMouseButton button,
+                int clientX, int clientY) => Calls++;
+
+            public bool SendSystemMouseDown(IntPtr hwnd, BackgroundMouseButton button)
+            {
+                Calls++;
+                return true;
+            }
+
+            public void SendSystemMouseUp(IntPtr hwnd, BackgroundMouseButton button) => Calls++;
         }
 
         private sealed class FakeCapture : IScreenCapture

@@ -10,8 +10,9 @@ namespace NG_bear.core
         public const string ProcessName = "netcraft.exe";
 
         /// <summary>
-        /// 游戏主窗口的类名。同一个进程里还有启动器的 CEF 界面（Chrome_WidgetWin_0），
-        /// 只有认这个类名才不会把辅助绑到启动器上。
+        /// 游戏主窗口的类名。官方启动器（NetcraftLauncher / updater.exe）现在是独立进程，
+        /// 旧版本的启动器界面则与游戏同进程（CEF）。只有认游戏主窗口类名，
+        /// 才不会把启动器、更新器或 CEF 弹窗当成游戏窗口。
         /// </summary>
         public const string MainWindowClass = "CIrrDeviceWin32";
     }

@@ -66,6 +66,38 @@ namespace NG_bear.core.Automation
             Sleep(settleMs);
         }
 
+        /// <summary>
+        /// 按下鼠标键并保持（长按类操作：抛竿 / 收杆）。
+        /// 按住时长由调用方按视觉结果控制，这里不做任何等待。
+        /// </summary>
+        public void MouseDown(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            _input.SendBackgroundMouseDown(hwnd, button, clientX, clientY);
+        }
+
+        /// <summary>释放之前按下的鼠标键。</summary>
+        public void MouseUp(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            _input.SendBackgroundMouseUp(hwnd, button, clientX, clientY);
+        }
+
+        /// <summary>按住期间的心跳：补发带按键位的鼠标移动，维持游戏的按下判定。</summary>
+        public void MouseMoveHold(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            _input.SendBackgroundMouseMove(hwnd, button, clientX, clientY);
+        }
+
+        /// <summary>系统级鼠标按下（真实按键状态，游戏世界内的长按必须用它）。</summary>
+        public bool SystemMouseDown(IntPtr hwnd, BackgroundMouseButton button)
+            => _input.SendSystemMouseDown(hwnd, button);
+
+        /// <summary>系统级鼠标抬起，无条件释放。</summary>
+        public void SystemMouseUp(IntPtr hwnd, BackgroundMouseButton button)
+            => _input.SendSystemMouseUp(hwnd, button);
+
         private static void Sleep(int milliseconds)
         {
             if (milliseconds > 0) Thread.Sleep(milliseconds);

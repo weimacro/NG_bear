@@ -12,6 +12,7 @@ using NG_bear.core.Map;//注册坐标识别器
 using NG_bear.core.MultiInstance;//注册多开实例与统一输入服务
 using NG_bear.core.Plugins;//可选插件宿主（主程序自身不注入游戏进程）
 using NG_bear.core.Platform;//单帧总线与窗口目标等基础设施
+using NG_bear.core.Fishing;//钓鱼单轮托管
 using NG_bear.core.Vision;//模板图仓库与通用探测器
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.Views.Windows;//主窗口
@@ -152,10 +153,13 @@ public partial class App : Application
             "chat_open", templateStore.Get(chatOpenTemplatePath), chatRoi);
         var chatClosed = new StateTemplate(
             "chat_closed", templateStore.Get(chatClosedTemplatePath), chatRoi);
-        // 右下快捷栏图标（地图 M 按钮）：世界内稳定存在，作为聊天模板失效时的冗余世界里证据
+        // 右下快捷栏图标（地图 M 按钮）：世界内稳定存在，作为 fps/ping 失效时的备用证据
         var worldHud = new StateTemplate(
             "world_hud", templateStore.Get(worldHudTemplatePath),
             new System.Drawing.RectangleF(0.90f, 0.78f, 0.10f, 0.20f), threshold: 0.85);
+
+
+
         var mapOpen = new StateTemplate(
             "map_open", templateStore.Get(mapOpenTemplatePath), threshold: 0.7);
         var bagOpen = new StateTemplate(
@@ -167,8 +171,8 @@ public partial class App : Application
             "furnace_open", templateStore.Get(furnaceTemplatePath),
             new System.Drawing.RectangleF(0.30f, 0.04f, 0.40f, 0.22f));
 
-        // 长线包含每个状态的「全部」界面模板：任一模板命中并稳定确认后即可切换状态，
-        // 避免只认识部分界面时状态在 Unknown 与已知状态之间抖动。
+        // InWorld 主证据是左上角 fps/ping 标签：它们在世界内常驻，不随地图/背包/钓鱼等界面隐藏；
+        // 右下快捷栏作为备用。聊天/地图/背包/容器模板不再参与长线状态判定，只在短路做界面细节。
         // 稳定确认由状态机内部的连续帧确认器完成（2 × 300ms）。
         builder.Services.AddSingleton(new StateDefinition(
             GameState.Login,
@@ -176,9 +180,16 @@ public partial class App : Application
             shortLine: new[] { accountLogin, serverSelect, characterLogin }));
         builder.Services.AddSingleton(new StateDefinition(
             GameState.InWorld,
-            longLine: new[] { chatOpen, chatClosed, worldHud, mapOpen, bagOpen, chestOpen, furnaceOpen },
+            longLine: new[] { worldHud },
             shortLine: new[] { chatOpen, chatClosed, mapOpen, bagOpen, chestOpen, furnaceOpen },
-            GameCapability.Coordinates));
+            GameCapability.Coordinates)
+        {
+            // 左上角 fps/ping 常驻文字：小模板+背景变化不稳定，改用像素探针做主证据
+            LongLinePixels = new[]
+            {
+                new StatePixelProbe("fps_ping", new System.Drawing.RectangleF(0f, 0f, 0.08f, 0.02f)),
+            },
+        });
 
         // 唯一状态与能力中心：没有状态事件，也没有主 / 副识别器注册
         builder.Services.AddSingleton<GameStateMachine>();
@@ -249,6 +260,35 @@ public partial class App : Application
             new Verifier(sp.GetRequiredService<IScreenCapture>(), sp.GetRequiredService<IOcrEngine>()));
         builder.Services.AddSingleton<StepRunner>();
 
+        // 钓鱼：单轮托管（抛竿 → 等待上钩 → 收杆）。画面从 FrameHub 借，
+        // 输入走 ActionKit；world_hud 模板用来确认钓鱼模式进出。
+        builder.Services.AddSingleton(sp =>
+        {
+            // 钓鱼期间打开这些界面就立即松手停止，避免继续对着界面发鼠标
+            var interference = new[]
+            {
+                new FishingInterferenceTemplate("地图", mapOpenTemplatePath, null, 0.7),
+                new FishingInterferenceTemplate("背包", bagOpenTemplatePath, null),
+                new FishingInterferenceTemplate("聊天", chatOpenTemplatePath,
+                    new System.Drawing.RectangleF(0f, 0.80f, 0.35f, 0.20f)),
+                new FishingInterferenceTemplate("容器", chestTemplatePath,
+                    new System.Drawing.RectangleF(0.30f, 0.04f, 0.40f, 0.22f)),
+                new FishingInterferenceTemplate("熔炉", furnaceTemplatePath,
+                    new System.Drawing.RectangleF(0.30f, 0.04f, 0.40f, 0.22f)),
+            };
+
+            return new FishingController(
+                sp.GetRequiredService<FrameHub>(),
+                sp.GetRequiredService<ITemplateMatcher>(),
+                sp.GetRequiredService<ActionKit>(),
+                sp.GetRequiredService<ILogService>(),
+                sp.GetRequiredService<TemplateStore>(),
+                interference,
+                worldHudTemplatePath,
+                chatClosedTemplatePath,
+                chatOpenTemplatePath);
+        });
+
         // 可选插件宿主：主程序遵守项目规则，不注入、不 hook；
         // 需要后台导航的用户自行安装 %AppData%\NG_bear\plugins\compat.dll，缺失时相关入口自动隐藏。
         builder.Services.AddSingleton<PluginHost>();
@@ -287,6 +327,20 @@ public partial class App : Application
         try
         {
             await _host!.StartAsync();
+
+            // 热键链路依赖权限级别：游戏（奶块）以管理员身份运行时，
+            // 普通权限进程的 GetAsyncKeyState / 后台鼠标消息都会被 UIPI 拦截，F6 完全没反应。
+            // app.manifest 已要求管理员权限，这里记录实际权限，排查“热键失效”时直接看日志。
+            var startupLog = _host.Services.GetRequiredService<ILogService>();
+            using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
+            {
+                bool elevated = new System.Security.Principal.WindowsPrincipal(identity)
+                    .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+                if (elevated)
+                    startupLog.Info("启动", "以管理员身份运行");
+                else
+                    startupLog.Warning("启动", "未以管理员身份运行：游戏以管理员权限运行时 F6 / F12 热键与后台输入会失效");
+            }
 
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
             mainWindow.Show();

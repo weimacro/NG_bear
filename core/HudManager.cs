@@ -1,4 +1,5 @@
 using NG_bear.core.Logging;
+using NG_bear.core.Fishing;
 using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
@@ -42,6 +43,10 @@ namespace NG_bear.core
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
         private readonly NotificationService _notificationService;
+
+        // 钓鱼运行状态：钓鱼时游戏会隐藏快捷栏/聊天按钮，聊天识别变成 Unknown，
+        // 日志 HUD 需要据此继续显示（真正打开聊天仍然隐藏）
+        private readonly FishingController _fishingController;
 
         // 登录界面识别：状态机只决定它能否运行，显隐由它自己 50ms 刷新
         private readonly LoginScreenMonitor _loginScreenMonitor;
@@ -110,7 +115,8 @@ namespace NG_bear.core
             GameStateMachine gameStateMachine,
             LoginScreenMonitor loginScreenMonitor,
             ChatWindowMonitor chatWindowMonitor,
-            NotificationService notificationService)
+            NotificationService notificationService,
+            FishingController fishingController)
         {
             _viewModel = viewModel;
             _mapViewModel = mapViewModel;
@@ -129,6 +135,7 @@ namespace NG_bear.core
             _notificationService = notificationService;
             _loginScreenMonitor = loginScreenMonitor;
             _chatWindowMonitor = chatWindowMonitor;
+            _fishingController = fishingController;
 
             // 显隐策略与坐标轮询：策略是纯规则，服务只负责识别与去重
             _visibility = new HudVisibilityPolicy();
@@ -150,7 +157,8 @@ namespace NG_bear.core
             // 控制台协调器：窗口、区块开关、雷达档位请求、布局编辑入口都归它管
             _consoleCoordinator = new HudConsoleCoordinator(
                 windowManager, hotkeyService, logService,
-                () => TrackedHwnd, () => IsLogEditMode, CurrentRadarSize);
+                () => TrackedHwnd, () => IsLogEditMode, CurrentRadarSize,
+                fishingController);
             _consoleCoordinator.SectionEnabledChanged += OnConsoleSectionEnabledChanged;
             _consoleCoordinator.RadarSizeRequested += OnConsoleRadarSizeRequested;
             _consoleCoordinator.LayoutEditRequested += OnConsoleLayoutEditRequested;
@@ -648,11 +656,14 @@ namespace NG_bear.core
                 && gameForeground
                 && _loginScreenMonitor.IsVisible
                 && _loginScreenMonitor.AnchorRect != System.Drawing.Rectangle.Empty;
-            // 日志 HUD 直接跟随聊天识别结果（50ms）：聊天打开就隐藏，关闭就显示
+            // 日志 HUD 直接跟随聊天识别结果（50ms）：聊天打开就隐藏，关闭就显示。
+            // 钓鱼期间游戏会隐藏快捷栏/聊天按钮，聊天识别变 Unknown；这时仍显示日志 HUD，
+            // 只有真正检测到聊天打开（Open）才隐藏。
             bool logVisible = _visibility.ShouldShowLog(
                 _consoleCoordinator.LogHudEnabled,
                 _chatWindowMonitor.CurrentState,
-                IsLogEditMode);
+                IsLogEditMode,
+                _fishingController.IsRunning);
 
             // 日志和雷达平时都是被动信息层，必须穿透；只有账号 HUD 可见
             // 或布局编辑时才接管鼠标。标点 HUD 是独立窗口，与这里无关。

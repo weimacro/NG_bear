@@ -103,6 +103,10 @@ namespace NG_bear.core.Logging
             if (level == LogLevel.Detail)
                 return;
 
+            // 坐标轮询是实时状态，只在文件里留痕，不占用日志 HUD
+            if (module == "坐标")
+                return;
+
             // 写日志的可能是状态机、账号切换这些后台线程，
             // 而 ObservableCollection 只能在 UI 线程修改，这里统一切回 UI 线程
             var dispatcher = Application.Current?.Dispatcher;

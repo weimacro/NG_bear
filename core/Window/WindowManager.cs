@@ -49,23 +49,21 @@ namespace NG_bear.core.Window
                 p.Dispose();
             }
 
-            // 一个游戏进程里会同时挂着好几个可见顶层窗口：游戏主窗口和启动器界面。
-            // 以前取「第一个可见窗口」，启动器可见时就会绑到启动器上，后面截图、
-            // 模板识别全在错的窗口里做，看起来就是「绑不上游戏」。
-            // 现在只认 GameProfile.MainWindowClass 这一类，并在其中优先选没最小化、面积大的。
-            // 一个类名都没命中时，退回「第一个可见窗口」，保证游戏换版本改了类名也不会彻底失效。
+            // 一个游戏进程里可能同时挂着好几个可见顶层窗口：游戏主窗口和启动器界面。
+            // 官方启动器现在是独立进程（updater.exe），但旧版本/嵌入界面仍有 CEF 窗口，
+            // 所以这里只认 GameProfile.MainWindowClass，并在其中优先选没最小化、面积大的。
+            //
+            // 不再退回「第一个可见窗口」：启动器、更新器、CEF 弹窗都可能先出现，
+            // 一旦绑错，截图 / 模板识别 / 插件注入都会落在错误窗口上。
+            // 类名没命中就返回 0，由调用方提示「未检测到游戏窗口」。
             IntPtr best = IntPtr.Zero;
             int bestScore = int.MinValue;
-            IntPtr firstVisible = IntPtr.Zero;
 
             EnumWindows((hWnd, lParam) =>
             {
                 GetWindowThreadProcessId(hWnd, out uint pid);
                 if (!targetPids.Contains(pid) || !IsWindowVisible(hWnd))
                     return true;
-
-                if (firstVisible == IntPtr.Zero)
-                    firstVisible = hWnd;
 
                 var className = new StringBuilder(256);
                 GetClassNameW(hWnd, className, className.Capacity);
@@ -95,7 +93,7 @@ namespace NG_bear.core.Window
                 return minimized;
             }, IntPtr.Zero);
 
-            return best != IntPtr.Zero ? best : firstVisible;
+            return best;
         }
 
         public IReadOnlyList<IntPtr> GetAllGameWindows()

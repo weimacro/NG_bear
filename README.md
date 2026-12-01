@@ -5,6 +5,9 @@
 
 原则：**主程序零注入**。需要后台消息输入的用户自行安装可选插件（`%AppData%\NG_bear\plugins`）。
 
+官方启动器（NetcraftLauncher / `updater.exe`）由玩家自行打开；本工具只检测并挂载已经进入游戏的
+`netcraft.exe` 主窗口，不拉起启动器，也不对启动器界面做识别。
+
 ## 构建与测试
 
 ```powershell
@@ -56,7 +59,7 @@ tests/       单元测试（不含实机验证）
 | `waypoints.json` / `waypoint_folders.json` | 地图标点与文件夹 |
 | `waypoint_paths.json` | 标点路径录制数据 |
 | `overlay_layout.json` | HUD 面板布局比例 |
-| `game_path.txt` / `plugin_enabled.txt` | 游戏路径 / 插件开关 |
+| `plugin_enabled.txt` | 插件开关 |
 | `logs\` | 按日期 × 分类的日志，保留 7 天 |
 
 损坏的 JSON 会被隔离为 `*.corrupt-<时间戳>`，不会静默清空数据。

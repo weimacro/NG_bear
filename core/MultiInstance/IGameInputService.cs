@@ -2,6 +2,13 @@ using System;
 
 namespace NG_bear.core.MultiInstance
 {
+    /// <summary>后台鼠标键。</summary>
+    public enum BackgroundMouseButton
+    {
+        Left,
+        Right,
+    }
+
     /// <summary>
     /// 游戏输入的统一出口。
     ///
@@ -37,5 +44,30 @@ namespace NG_bear.core.MultiInstance
         /// 不移动系统光标、不改变焦点，坐标按客户区计。
         /// </summary>
         void SendBackgroundClick(IntPtr hwnd, int clientX, int clientY);
+
+        /// <summary>
+        /// 后台按下鼠标键并保持，直到调用 <see cref="SendBackgroundMouseUp"/>。
+        /// 长按类操作（钓鱼抛竿 / 收杆）用；不阻塞、不移动系统光标。
+        /// </summary>
+        void SendBackgroundMouseDown(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY);
+
+        /// <summary>后台释放之前按下的鼠标键。</summary>
+        void SendBackgroundMouseUp(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY);
+
+        /// <summary>
+        /// 按住期间补发鼠标移动（wParam 带按键位），让游戏持续认为该键处于按下状态。
+        /// 不改按下/抬起状态，也不移动系统光标。
+        /// </summary>
+        void SendBackgroundMouseMove(IntPtr hwnd, BackgroundMouseButton button, int clientX, int clientY);
+
+        /// <summary>
+        /// 系统级鼠标按下（SendInput，不改光标位置、不抢焦点）。
+        /// 游戏世界内必须读真实按键状态的长按只能用这种方式；仅当 hwnd 在前台时发送。
+        /// 返回 false 表示未发送或发送失败（非前台 / 权限不足）。
+        /// </summary>
+        bool SendSystemMouseDown(IntPtr hwnd, BackgroundMouseButton button);
+
+        /// <summary>系统级鼠标抬起：无条件发送，确保不会把按键卡在按下状态。</summary>
+        void SendSystemMouseUp(IntPtr hwnd, BackgroundMouseButton button);
     }
 }

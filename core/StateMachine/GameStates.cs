@@ -1,4 +1,5 @@
 using OpenCvSharp;
+using System;
 using System.Drawing;
 
 namespace NG_bear.core.StateMachine
@@ -38,6 +39,26 @@ namespace NG_bear.core.StateMachine
     }
 
     /// <summary>
+    /// 纯像素探针：不依赖模板图，在固定比例 ROI 内统计亮像素占比。
+    /// 给 fps/ping 这类尺寸很小、背景随场景变化的常驻文字用，比小模板匹配稳定。
+    /// </summary>
+    public sealed class StatePixelProbe
+    {
+        public StatePixelProbe(string id, RectangleF roi, double minBrightRatio = 0.03, double brightness = 190)
+        {
+            Id = id;
+            Roi = roi;
+            MinBrightRatio = minBrightRatio;
+            Brightness = brightness;
+        }
+
+        public string Id { get; }
+        public RectangleF Roi { get; }
+        public double MinBrightRatio { get; }
+        public double Brightness { get; }
+    }
+
+    /// <summary>
     /// 单一状态定义：长线模板用于确定状态，短线模板只在该状态确定后运行。
     /// 状态归属和能力都属于配置，不再拆成主 / 副识别器两套类型。
     /// </summary>
@@ -60,6 +81,9 @@ namespace NG_bear.core.StateMachine
         public GameState State { get; }
         public IReadOnlyList<StateTemplate> LongLine { get; }
         public IReadOnlyList<StateTemplate> ShortLine { get; }
+
+        /// <summary>长线像素探针：命中即作为该状态的证据，不依赖模板文件。</summary>
+        public IReadOnlyList<StatePixelProbe> LongLinePixels { get; init; } = Array.Empty<StatePixelProbe>();
 
         public bool Allows(GameCapability capability) => _capabilities.Contains(capability);
     }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="NG_bear.app" />
+
+  <!-- 必须与游戏保持同一权限级别：
+       奶块以管理员身份运行时，普通权限进程的 GetAsyncKeyState 会被 UIPI 拦截，
+       F6 / F12 热键与后台鼠标输入全部失效。这里强制以管理员身份启动。 -->
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>

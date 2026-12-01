@@ -27,11 +27,6 @@ namespace NG_bear.Views.Windows
         // 主控台（多开预览）开关热键：F9
         private const int PreviewFps = 5;
 
-        // 游戏路径的持久化位置：与账号文件同目录（%AppData%\NG_bear\）
-        private static readonly string SettingsDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NG_bear");
-        private static readonly string GamePathFile = Path.Combine(SettingsDirectory, "game_path.txt");
-
         private readonly HudManager _hudManager;
         private readonly IWindowManager _windowManager;
         private readonly GameInstanceManager _instanceManager;
@@ -143,12 +138,6 @@ namespace NG_bear.Views.Windows
             // 最小化 / 隐藏时停止预览：没人看就不该继续抓帧
             StateChanged += OnWindowStateChanged;
             IsVisibleChanged += (_, _) => OnWindowStateChanged(this, EventArgs.Empty);
-
-            // 上次选过的路径要记住，省得每次重新浏览
-            if (File.Exists(GamePathFile))
-            {
-                GamePathTextBox.Text = File.ReadAllText(GamePathFile);
-            }
         }
 
         private void UpdateInstanceHeader()
@@ -436,25 +425,9 @@ namespace NG_bear.Views.Windows
                 : Visibility.Collapsed;
         }
 
-        // 选择游戏路径
-        private void OnBrowseClick(object sender, RoutedEventArgs e)
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "选择游戏执行文件",
-                Filter = "可执行文件 (*.exe)|*.exe"
-            };
-
-            if (dialog.ShowDialog() == true)
-            {
-                GamePathTextBox.Text = dialog.FileName;
-
-                Directory.CreateDirectory(SettingsDirectory);
-                File.WriteAllText(GamePathFile, dialog.FileName);
-            }
-        }
-
-        // 启动/停止 逻辑
+        // 启动/停止 逻辑。
+        // 官方启动器由用户自己打开：辅助只挂载已经进入游戏的主窗口，
+        // 不拉起启动器，也不会把启动器/更新界面当成游戏窗口。
         private async void OnToggleRunClick(object sender, RoutedEventArgs e)
         {
             if (_isRunning)
@@ -469,61 +442,51 @@ namespace NG_bear.Views.Windows
                 return;
             }
 
-            // 检查游戏是否已经在运行
-            var hwnd = _windowManager.FindWindow("netcraft.exe");
+            // 已经进入游戏：直接挂载
+            var hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
             if (hwnd != IntPtr.Zero)
             {
-                // 游戏已开着，直接挂载
                 StartHelper("运行中 - 监听登录界面", hwnd);
                 return;
             }
 
-            // 游戏没开，检查路径
-            if (string.IsNullOrWhiteSpace(GamePathTextBox.Text))
+            // 游戏进程已启动但主窗口还没出来（还在加载）：保留 30 秒等待，
+            // 让用户不必卡着时间点「挂载辅助」
+            if (IsGameProcessRunning())
             {
-                System.Windows.MessageBox.Show("请先选择游戏路径！", "提示", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                ToggleRunButton.IsEnabled = false; // 禁用按钮防抖
+                StatusTextBlock.Text = "等待游戏窗口...";
+                StatusTextBlock.Foreground = GetBrush("AppWarningBrush", Brushes.Orange);
+                StatusDot.Fill = GetBrush("AppWarningBrush", Brushes.Orange);
+
+                try
+                {
+                    IntPtr gameHwnd = await WaitForGameWindowAsync(GameProfile.ProcessName, 30);
+                    if (gameHwnd != IntPtr.Zero)
+                    {
+                        StartHelper("运行中 - 监听登录界面", gameHwnd);
+                    }
+                    else
+                    {
+                        UpdateUI(false, "等待超时：请进入游戏后再挂载");
+                        System.Windows.MessageBox.Show(
+                            "等待游戏窗口超时，请确认已经通过官方启动器进入游戏。",
+                            "提示", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                    }
+                }
+                finally
+                {
+                    ToggleRunButton.IsEnabled = true;
+                }
+
                 return;
             }
 
-            // 启动游戏并等待
-            ToggleRunButton.IsEnabled = false; // 禁用按钮防抖
-            StatusTextBlock.Text = "正在启动游戏...";
-            StatusTextBlock.Foreground = GetBrush("AppWarningBrush", Brushes.Orange);
-            StatusDot.Fill = GetBrush("AppWarningBrush", Brushes.Orange);
-
-            try
-            {
-                // 拉起游戏进程
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = GamePathTextBox.Text,
-                    UseShellExecute = true,
-                    WorkingDirectory = Path.GetDirectoryName(GamePathTextBox.Text)
-                });
-
-                // 异步等待窗口出现（最多30秒）
-                StatusTextBlock.Text = "等待游戏窗口加载...";
-                IntPtr gameHwnd = await WaitForGameWindowAsync("netcraft.exe", 30);
-
-                if (gameHwnd != IntPtr.Zero)
-                {
-                    StartHelper("运行中 - 监听登录界面", gameHwnd);
-                }
-                else
-                {
-                    UpdateUI(false, "启动超时：未检测到游戏窗口");
-                    System.Windows.MessageBox.Show("游戏启动超时，请检查游戏是否正常打开。", "错误", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-                }
-            }
-            catch (Exception ex)
-            {
-                UpdateUI(false, "启动失败");
-                System.Windows.MessageBox.Show($"启动游戏失败：\n{ex.Message}", "错误", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-            }
-            finally
-            {
-                ToggleRunButton.IsEnabled = true;
-            }
+            // 没有游戏进程：辅助不负责拉起启动器，提示用户先自己进入游戏
+            UpdateUI(false, "未检测到游戏，请先通过官方启动器进入");
+            System.Windows.MessageBox.Show(
+                "请先通过官方启动器进入游戏，再点「挂载辅助」。",
+                "提示", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
         }
 
         // 辅助方法：启动管理器并更新 UI。gameHwnd 就是本次启动的那个游戏窗口，
@@ -634,7 +597,7 @@ namespace NG_bear.Views.Windows
             else
             {
                 RunButtonIcon.Symbol = SymbolRegular.Play24;
-                RunButtonText.Text = "启动游戏并挂载辅助";
+                RunButtonText.Text = "挂载辅助";
                 ToggleRunButton.Appearance = ControlAppearance.Primary;
                 StatusTextBlock.Text = statusText;
                 StatusTextBlock.Foreground = GetBrush("AppTextMutedBrush", Brushes.Gray);
@@ -651,13 +614,18 @@ namespace NG_bear.Views.Windows
             return TryFindResource(resourceKey) as Brush ?? fallback;
         }
 
-        // 轮询等待窗口出现：返回找到的窗口句柄，超时返回 IntPtr.Zero
+        // 轮询等待游戏主窗口出现：返回找到的窗口句柄；
+        // 超时或游戏进程提前退出返回 IntPtr.Zero
         private async Task<IntPtr> WaitForGameWindowAsync(string processName, int timeoutSeconds)
         {
             for (int i = 0; i < timeoutSeconds; i++)
             {
                 var hwnd = _windowManager.FindWindow(processName);
                 if (hwnd != IntPtr.Zero) return hwnd;
+
+                // 游戏闪退 / 用户关掉进程：没必要再等满超时
+                if (!IsGameProcessRunning()) return IntPtr.Zero;
+
                 await Task.Delay(1000); // 每次等 1 秒
             }
             return IntPtr.Zero;

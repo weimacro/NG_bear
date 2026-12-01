@@ -1,8 +1,14 @@
+using NG_bear.core.Fishing;
+using NG_bear.core.Capture;
 using NG_bear.core.Platform;
 using NG_bear.core.Window;
 using NG_bear.Views.Hud;
+using Cv2 = OpenCvSharp.Cv2;
+using Mat = OpenCvSharp.Mat;
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using static NG_bear.core.Platform.NativeMethods;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,6 +37,7 @@ namespace NG_bear.Views.Windows
     {
         // F6：游戏按键图里未绑定，和标点 HUD 的 Alt+V 一样用轮询而不是 RegisterHotKey
         private const int Vk_F6 = 0x75;
+        private const int Vk_F12 = 0x7B;
         private const int VkEscape = 0x1B;
         private const int VkTab = 0x09;
 
@@ -54,6 +61,7 @@ namespace NG_bear.Views.Windows
         private readonly Func<IntPtr> _trackedHwnd;
         private readonly HotkeyService _hotkeyService;
         private IDisposable? _f6Hotkey;
+        private IDisposable? _f12Hotkey;
 
         private bool _keyDown;
         private bool _escapeDown;
@@ -62,6 +70,28 @@ namespace NG_bear.Views.Windows
         private LowLevelKeyboardProc? _keyboardProc;
 
         private bool _visible;
+
+        private FishingController? _fishing;
+
+        /// <summary>钓鱼托管器：由 HudConsoleCoordinator 注入，功能页用它启停并显示实时阶段。</summary>
+        public FishingController? Fishing
+        {
+            get => _fishing;
+            set
+            {
+                if (ReferenceEquals(_fishing, value)) return;
+
+                if (_fishing != null)
+                    _fishing.StatusChanged -= OnFishingStatusChanged;
+
+                _fishing = value;
+
+                if (_fishing != null)
+                    _fishing.StatusChanged += OnFishingStatusChanged;
+
+                UpdateFishingStatus();
+            }
+        }
 
         private int _lastPlacementX = int.MinValue;
         private int _lastPlacementY = int.MinValue;
@@ -117,6 +147,12 @@ namespace NG_bear.Views.Windows
             // F6 统一由 HotkeyService 轮询；控制台打开期间钩子也会处理 F6 并调用 SuppressUntilRelease 防止双触发
             _f6Hotkey = _hotkeyService.Register(
                 new[] { VirtualKeys.F6 }, OnHotkeyPressed, () => CanHandleHotkey?.Invoke() != false);
+
+            // F12：停止当前任务（目前只有钓鱼），任务运行期间才响应
+            _f12Hotkey = _hotkeyService.Register(
+                new[] { Vk_F12 }, OnStopHotkey, () => _fishing?.IsRunning == true);
+
+            UpdateFishingStatus();
         }
 
         /// <summary>当前是否处于打开状态（Overlay 层面；动画中仍算打开）</summary>
@@ -237,6 +273,7 @@ namespace NG_bear.Views.Windows
             if (_visible) return;
 
             RefreshStateFromProvider();
+            UpdateFishingStatus();
 
             _visible = true;
 
@@ -386,6 +423,10 @@ namespace NG_bear.Views.Windows
                 return (IntPtr)1;
             }
 
+            // 焦点在次数输入框时把按键交还 WPF，否则数字会被下面的默认吞键拦掉
+            if (FishingCountBox.IsKeyboardFocusWithin)
+                return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+
             // 放行系统快捷键（Alt、Ctrl、Shift、Win、菜单键、Alt+Tab），避免把用户困住
             if (IsSystemKey(vk))
                 return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
@@ -464,6 +505,118 @@ namespace NG_bear.Views.Windows
         private void OnLayoutEditClick(object sender, RoutedEventArgs e)
             => LayoutEditRequested?.Invoke();
 
+        /// <summary>
+        /// 开始钓鱼：识别要求游戏在前台（FrameHub 只在前台产帧），
+        /// 所以先收起控制台、把前台交还游戏，再启动单轮托管。
+        /// </summary>
+        private void OnFishingToggleClick(object sender, RoutedEventArgs e)
+            => ToggleFishing(autoCast: true);
+
+        /// <summary>手动抛竿：由玩家在游戏内抛竿，程序检测进入钓鱼模式后负责上钩与收杆。</summary>
+        private void OnFishingManualClick(object sender, RoutedEventArgs e)
+            => ToggleFishing(autoCast: false);
+
+        private void ToggleFishing(bool autoCast)
+        {
+            if (Fishing == null) return;
+
+            if (Fishing.IsRunning)
+            {
+                Fishing.Stop();
+                UpdateFishingStatus();
+                return;
+            }
+
+            int count = 1;
+            if (autoCast && int.TryParse(FishingCountBox.Text.Trim(), out int parsed))
+                count = Math.Clamp(parsed, 1, 999);
+
+            HideImmediate();
+
+            IntPtr game = _trackedHwnd();
+            if (game != IntPtr.Zero)
+                _windowManager.Activate(game);
+
+            Fishing.Start(autoCast, count);
+            UpdateFishingStatus();
+        }
+
+        /// <summary>F12：立即停止当前任务（目前只有钓鱼）。</summary>
+        private void OnStopHotkey()
+        {
+            FishingController? fishing = _fishing;
+            if (fishing == null || !fishing.IsRunning) return;
+
+            fishing.Stop();
+            UpdateFishingStatus();
+        }
+
+        /// <summary>
+        /// 把当前游戏窗口截图保存到 %AppData%\NG_bear\debug，便于反馈识别问题。
+        /// 用 PrintWindow 截取，控制台覆盖在游戏上也不会截成控制台。
+        /// </summary>
+        private async void OnScreenshotClick(object sender, RoutedEventArgs e)
+        {
+            IntPtr hwnd = _trackedHwnd();
+            if (hwnd == IntPtr.Zero)
+            {
+                ScreenshotButton.Content = "没有游戏窗口";
+            }
+            else
+            {
+                try
+                {
+                    var capture = new BitBltScreenCapture(_windowManager);
+                    using Mat frame = capture.Capture(hwnd);
+                    if (frame.Empty())
+                    {
+                        ScreenshotButton.Content = "截图失败";
+                    }
+                    else
+                    {
+                        string dir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                            "NG_bear", "debug");
+                        Directory.CreateDirectory(dir);
+                        string path = Path.Combine(dir, $"console_shot_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
+                        Cv2.ImWrite(path, frame);
+                        ScreenshotButton.Content = "已保存";
+                    }
+                }
+                catch
+                {
+                    ScreenshotButton.Content = "截图失败";
+                }
+            }
+
+            await Task.Delay(1500);
+            if (IsLoaded)
+                ScreenshotButton.Content = "截图到 debug";
+        }
+
+        private void OnFishingStatusChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(UpdateFishingStatus));
+        }
+
+        /// <summary>把托管器的最新阶段同步到按钮文案与状态文字。</summary>
+        private void UpdateFishingStatus()
+        {
+            if (Fishing == null)
+            {
+                FishingToggleButton.Content = "开始钓鱼";
+                FishingManualButton.Content = "手动抛竿";
+                FishingStatusText.Text = "未启动";
+                return;
+            }
+
+            bool manualRunning = Fishing.IsRunning && Fishing.IsManualMode;
+
+            FishingToggleButton.Content = Fishing.IsRunning && !Fishing.IsManualMode ? "停止" : "开始钓鱼";
+            FishingManualButton.Content = manualRunning ? "关闭手动" : "手动抛竿";
+            FishingStatusText.Text = Fishing.StatusText;
+        }
+
         private void OnCloseClick(object sender, RoutedEventArgs e)
             => HideAnimated();
 
@@ -472,6 +625,7 @@ namespace NG_bear.Views.Windows
         private void OpenWindow()
         {
             RefreshStateFromProvider();
+            UpdateFishingStatus();
 
             _visible = true;
             InstallKeyboardHook();
@@ -584,6 +738,8 @@ namespace NG_bear.Views.Windows
             UninstallKeyboardHook();
             _f6Hotkey?.Dispose();
             _f6Hotkey = null;
+            _f12Hotkey?.Dispose();
+            _f12Hotkey = null;
             base.OnClosed(e);
         }
     }

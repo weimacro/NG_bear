@@ -1,9 +1,9 @@
 # NG_bear AI 开发日志
 
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
-> 最后更新：2026-11-27
+> 最后更新：2026-11-29
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 116 / 116 通过（2026-11-27）
+> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 120 / 120 通过（2026-11-29）
 
 ---
 
@@ -69,7 +69,8 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 地图/标点 | `ViewModels/MapViewModel.cs`、`core/Map/WaypointService.cs`、`WaypointDistance.cs`、`MapWorlds.cs` | 雷达坐标换算、标点/文件夹/路径、距离方位 |
 | 账号 | `core/Account/AccountStore.cs`、`AccountSwitcher.cs` | 单一数据源 + 切号配方 |
 | 自动化 | `core/Automation/` | ActionKit、Verifier、Recipe/StepRunner、FillInputBoxStep |
-| 输入 | `core/MultiInstance/GameInputService.cs` | 后台 PostMessage 键鼠/文本 |
+| 钓鱼 | `core/Fishing/FishingController.cs` | 单轮托管状态机；借帧判上钩/变色/完成，输入走 ActionKit |
+| 输入 | `core/MultiInstance/GameInputService.cs` | 后台 PostMessage 键鼠/文本；鼠标支持单击与按下/抬起分离 |
 | 多开 | `core/MultiInstance/GameInstanceManager.cs`、`GameInstance.cs` | 2s 扫描、每实例独立地图、5fps 预览 |
 | HUD | `core/Hud/`、`Views/Windows/UnifiedHudWindow`、`HudConsoleWindow`、`WaypointHudWindow`、`Views/Hud/` | 显隐策略、跟随、控制台、标点 HUD、顶部提示 |
 | 持久化 | `core/Platform/JsonFile.cs`、`DataStore.cs`、`core/Overlay/OverlayLayout.cs` | 原子写、损坏隔离、热重载、布局比例 |
@@ -90,16 +91,17 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 登录识别 | `LoginScreenMonitor` | 50ms；仅 Login 状态；3 次显示 / 4 次隐藏；输出锚点给账号 HUD |
 | 聊天识别 | `ChatWindowMonitor` | 50ms；关闭时不扫 chat_open；3 次局部失败回全图；6 次未知 |
 | 坐标 | `CoordinatePollingService` | 150ms；仅世界内；登录重试 1000ms；`CoordinateUpdated` 事件 |
-| 后台输入 | `GameInputService` | PostMessage 键/文本/鼠标；按键带 scancode；文本失败可改 WM_CHAR |
-| 原子动作 | `ActionKit` | Click 120ms；ClearText 20 次退格；TypeText 45ms/字符；HoldKey |
+| 后台输入 | `GameInputService` | PostMessage 键/文本/鼠标；游戏世界长按用 SendInput 系统级按下/抬起（仅前台）；按键带 scancode；文本失败可改 WM_CHAR |
+| 原子动作 | `ActionKit` | Click 120ms；ClearText 20 次退格；TypeText 45ms/字符；HoldKey；MouseDown/MouseUp（消息级）；SystemMouseDown/Up（真实按键） |
+| 钓鱼托管 | `FishingController` | 自动：按设定次数（默认 1）循环，右键抛竿 1400~2000ms → 上钩（强爆发 1 帧 / 边缘抬升连续 2 帧）按左键收杆，右侧强红出现当帧松手 → 左上角基准恢复判完成，每轮完成/失败后先连续 500ms 确认退出、再随机等 1000~3000ms 抛下一竿，次数到达或连续失败 3 次停止；半自动开关：常驻等待，右下 world_hud 连续 3 帧消失即进入钓鱼状态，成功/失败仍用左上角实时截图，每轮完成后继续等待 |
 | 校验 | `Verifier` | 区域截图、OCR 文本比对、像素变化、`WaitUntilVerified` |
 | 配方 | `Recipe` + `StepRunner` + `IAutomationStep` | 顺序执行、失败即停、步骤内重试 |
 | 填输入框 | `FillInputBoxStep` | 点击 → 清空 → 输入 → 回读；2.5s / 100ms；失败 WM_CHAR 重试一次 |
 | 切号 | `AccountSwitcher.SwitchTo` | 15s 超时；防重入；模板定位输入框；只填表不登录 |
 | 持久化 | `DataStore<T>` / `JsonFile` | 原子保存；损坏 JSON 隔离 `.corrupt-*`；300ms 热重载 |
 | 布局 | `OverlayLayoutStore` + `OverlayPanel` | key → 比例；拖动/右下角缩放；地图 1:1；提交即保存 |
-| HUD 显隐 | `HudVisibilityPolicy` | 纯函数：地图需 InWorld + 坐标 1s 新鲜；日志需聊天关闭；账号看登录 |
-| 热键 | `HotkeyService.Register` | 100ms 单轮询；组合键；`canHandle`；`SuppressUntilRelease` |
+| HUD 显隐 | `HudVisibilityPolicy` | 纯函数：地图需 InWorld + 坐标 1s 新鲜；日志需聊天关闭（钓鱼运行中识别为 Unknown 时仍显示，聊天真打开则隐藏）；账号看登录 |
+| 热键 | `HotkeyService.Register` | 40ms 单轮询；组合键；`canHandle`；`SuppressUntilRelease`；`GetAsyncKeyState` 低位锁存捕获短按；每轮每键只采样一次；F6 控制台、F9 主窗口+预览、Alt+V 标点 HUD、Ctrl+Shift+D 样式目录、F12 停止任务 |
 | 日志 | `LogService` | Info/Detail/Action/Warning/Error；异步写盘 |
 | 顶部提示 | `NotificationService.Show` | 默认 3s，1~30s，持久化；顶部 14% |
 | 多开 | `GameInstanceManager` | 2s 扫描；实例独立 `MapViewModel`；F9 控制台 5fps |
@@ -147,7 +149,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 项 | 值 |
 | --- | --- |
 | 截图产帧 / 整帧缓存 | 50ms / 100ms |
-| 状态机长线 / 短线 / 确认 | 300ms / 50ms / 2 轮 |
+| 状态机长线 / 短线 / 确认 | 300ms / 50ms / 进入 3 轮、退出 5 轮 |
 | 状态机最大帧龄 | 200ms |
 | 登录 / 聊天轮询 | 50ms / 50ms |
 | 登录显示 / 隐藏确认 | 3 次 / 4 次 |
@@ -161,10 +163,26 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 标点到达 / 重新武装 | 5 / 10 单位 |
 | 顶部提示默认 / 范围 | 3s / 1~30s |
 | 多开扫描 / 预览 | 2s / 5fps |
-| 热键轮询 | 100ms |
+| 热键轮询 | 40ms（低位锁存捕获短按） |
 | 切号超时 | 15s |
 | 输入回读 | 2500ms / 100ms |
 | 游戏退出宽限 | 连续 5s |
+| 钓鱼抛竿长按 | 1400~2000ms 随机 |
+| 钓鱼等待上钩 / 收杆超时 | 30s / 60s |
+| 钓鱼失败重抛 | 1500ms 后；连续 3 次停止 |
+| 钓鱼节奏缓冲 | 抛竿后 1.5s / 上钩后 150ms / 松手后 ≥250ms |
+| 钓鱼长按输入 | SendInput 系统级按下/抬起，仅前台；无画面立即释放 |
+| 钓鱼干扰界面检测 | 地图 / 背包 / 聊天 / 容器 / 熔炉，2 帧确认 |
+| 钓鱼上钩阈值 | 中心 20%×22% 白+浅蓝占比：强档 > max(3s 中位基线×1.6, 基线+1.5%) 1 帧直接收杆；普通档 > max(基线×1.2, 基线+0.6%, 0.5%) 连续 2 个不同帧；窗口每次抛竿清空重算 |
+| 钓鱼变色阈值 | 右侧强红占比 > max(基线+2%, 1.5%)，连续 2 帧 |
+| 钓鱼松手恢复 | 红色回落到 max(基线+0.5%, 0.75%) 连续 2 帧；最长等 5s 再强制重按 |
+| 钓鱼状态识别 | `FishingModeRecognizer` 每 150ms 采样：右下地图图标（ROI 0.82/0.70/0.18/0.30，阈值 0.8，尺度 0.8/1.0/1.25）+ 左下聊天按钮 + 左上 fps/ping 亮像素；两块 HUD 都命中 = Normal，都未命中 = Fishing，冲突或不在世界内 = Unknown |
+| 钓鱼模式确认 | 候选连续 400ms 进 Fishing（且必须先确认过 Normal）、连续 500ms 回 Normal；Unknown 不推进计数，也不伪装成退出 |
+| 钓鱼模式诊断 | 状态翻转立即记 `[钓鱼识别]`；每 1s 记一次各区域命中分；Unknown 超 3s 告警；退出超 15s 保存整帧 + ROI 裁剪到 `%AppData%\NG_bear\debug` 并安全停止 |
+| 钓鱼循环 / 干扰检测 | 30ms / 1000ms（全帧模板匹配约 240ms，300ms 会把循环拖到 6~7fps） |
+| 钓鱼上钩响应 | 强档 1 帧直接按左键；普通档连续 2 个不同帧（约 50~100ms） |
+| 轮次间退出确认 | 识别器连续确认 Normal（500ms）后才算退出；自动模式再随机等待 1000~3000ms 才抛下一竿，手动模式回到等待抛竿 |
+| 钓鱼红竿响应 | 强红超阈值 1 帧即松手（目标 150ms 内） |
 
 ---
 
@@ -177,7 +195,6 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | `waypoint_paths.json` | 标点 Guid → 路径点 |
 | `overlay_layout.json` | HUD 比例布局 |
 | `notification_duration.txt` | 顶部提示秒数 |
-| `game_path.txt` | 游戏 exe 路径 |
 | `plugins\` | 可选 Hook 插件 |
 | `logs\` | 运行日志，7 天 |
 | `*.corrupt-*` | 损坏 JSON 隔离备份 |
@@ -191,10 +208,132 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 3. 目标不明确 / 多种互斥方案：拒绝直接执行，先确认。
 4. 信息过短：立即停止本轮，提示用户补充或休息。
 5. 主线优先，不主动接零散体验优化；先补齐现有功能 → 钓鱼 → 找怪 → 脚本编辑器。
+6. 每一次向本文件第 9 节记录变更日志，都必须同步执行一次 `git commit` 并 `git push` 到 origin（一次日志 = 一次提交），保证远程仓库与日志记录一致。
 
 ---
 
 ## 9. 变更日志（最新在上）
+
+### 2026-12-01 钓鱼模式识别统一（Unknown / Normal / Fishing + 退出确认修复）
+
+- 现象：钓鱼中可以识别鱼漂/气泡/鱼竿变色并收杆，但结束后无法可靠确认已退出钓鱼模式，自动模式不能连续多轮、手动模式完成后回不到等待抛竿；`Complete` / `Fail` 提前把 `_inFishingMode` 置 false，`WaitingExit` 又用另一套左上角差异判断，同一时刻存在两套互斥结论。
+- 根因：
+  1. 模式判断分散在业务阶段：左上角 5% 基准差（进入 24 / 退出 18）、`world_hud` 连续缺失、各阶段自己的 `_modeFrames`；
+  2. `world_hud` ROI (0.90, 0.78, 0.10, 0.20) 过窄，模板实际尺寸 38×42，历史上多次出现匹配不到；
+  3. 退出超时后直接把 Unknown 当成已退出继续，掩盖识别失败。
+- 改动：
+  - 新增 `core/Fishing/FishingModeRecognizer.cs`：只做画面识别，输出 `Unknown / Normal / Fishing`。证据 = 右下地图图标（ROI 0.82/0.70/0.18/0.30，阈值 0.8，多尺度 0.8/1.0/1.25）+ 左下聊天按钮（chat_closed / chat_open）+ 左上 fps/ping 亮像素（世界内 sanity）。两块 HUD 都命中 = Normal，都未命中 = Fishing，互相矛盾 / 不在世界内 = Unknown；
+  - 连续确认：Fishing 候选 400ms、Normal 候选 500ms 才生效；必须先确认过 Normal 才允许进入 Fishing，Unknown 不推进任何计数；
+  - `FishingController` 删除 `_inFishingMode`、`_modeFrames`、`_worldHudMissingFrames`、`_modeExitLogged`、`_exitQuietSince`、进入/退出阈值常量；各阶段只消费识别结果。`Complete` / `Fail` 只结束轮次，不再改模式状态；`WaitingExit` 只接受 Normal，Unknown / Fishing 继续等待；
+  - 退出超 15s 不再“按已退出继续”，改为保存整帧 + 地图/聊天/fps 三块 ROI 裁剪到 `%AppData%\NG_bear\debug`，记录各区域分数并安全停止；
+  - 自动模式抛竿前必须确认 Normal，Unknown 不允许右键；手动模式 `WaitingCast` 按识别结果显示“等待抛竿 / 画面识别不确定”；
+  - 左上角 5% 基准差只保留诊断日志，不参与模式切换。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 120 / 120 通过；实机需观察 `[钓鱼识别]` 日志：正常世界地图图标命中分应 ≥ 0.8，钓鱼时地图+聊天同时未命中；若某区域长期冲突，按保存的 ROI 裁剪校准坐标/模板，不要直接降阈值。
+- 回滚：删除 `FishingModeRecognizer`，恢复 `FishingController` 的 `_inFishingMode` / 左上角双阈值 / `world_hud` 连续缺失逻辑与 App 构造函数参数。
+
+### 2026-11-29 钓鱼退出检测重新标定（阈值 24 / 18 + 超时兜底）
+
+- 现象：23:17 实机日志显示游戏已在 23:17:37 退出钓鱼（左上角差异 46 → 26 → 14 → 9.8），但程序仍停在收杆，日志没有任何退出检测痕迹。
+- 根因：
+  1. 左上角 95×53 区域包含 fps/ping 文本，数字变化让“未抛竿”差异漂到 9~14，而退出阈值仍是 6，永远达不到；
+  2. 上一版新增的 `world_hud`（快捷栏）检测在当前界面匹配不到（启动时“快捷栏不可见”告警即证明），不能作为退出证据。
+- 修复：
+  - 阈值重新标定：进入 12 → 24，退出 6 → 18（实测未抛竿 9~14，钓鱼中 45~95）；
+  - 移除 `world_hud` 退出检测与启动告警，避免无效匹配和误报；
+  - 新增退出留痕：从“已抛竿”回到“未抛竿”时记 `检测到已退出钓鱼模式（左上角差异 X < 18）`；
+  - `ReelTimeoutMs` 60s → 20s；`Retrying` 增加 15s 硬上限（`ExitWaitMaxMs`），基准失准时也能强制重抛，不再无限停在钓鱼状态。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 120 / 120 通过；实机重启后观察日志出现“检测到已退出钓鱼模式”与“已稳定退出钓鱼模式，随机等待 Xms 后抛竿”。
+- 回滚：阈值恢复 12 / 6，删除 `ExitWaitMaxMs`、`_exitWaitStartedAt`、`_modeExitLogged` 相关逻辑，`ReelTimeoutMs` 恢复 60000。
+
+### 2026-11-28 钓鱼结束检测（快捷栏恢复作为第二条退出证据）
+
+- 现象：钓鱼已经结束（收杆 / 取消），程序仍停在钓鱼状态：`IsRunning` 一直为 true、状态文字停在“收杆 / 等待确认退出”，日志 HUD 也不收起。
+- 日志根因：23:10:22 启动时角色仍在钓鱼（上一轮刚停止），`CaptureModeBaseline` 把钓鱼画面当成了“未抛竿”基准；之后左上角画面差异一直是 77~96，永远回不到 `ModeExitDiff`（6）以下，而 `WaitingBite` / `Reeling` / `Slack` 只靠这一个差异判退出。
+- 新增检测：右下快捷栏（`world_hud`）连续 3 帧重新出现 = 已退出钓鱼状态（`hudRestored`），与左上角差异同权：等待上钩 → 失败重抛；收杆 / 松手 → 本轮完成；`WaitingExit` / `Retrying` 也接受它，不再无限等待。启动时快捷栏不可见只记 Warning（模板可能匹配不到，不能把启动卡死，模板失效时行为退回原判断）。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 120 / 120 通过；实机观察：中途收杆 / 取消后应在约 150ms 内进入重抛或手动等待，日志出现 `已退出钓鱼模式（快捷栏已恢复）`。
+- 回滚：移除 `hudRestored` 参数与 `IsWorldHudVisible` 调用，恢复 `TickRetrying(now)` 和各阶段只判断 `!mode`。
+- 后续（11-29）：实机发现 `world_hud` 模板在当前界面匹配不到，本检测未生效；已改为阈值重新标定 + 超时兜底，见上一条。
+
+### 2026-11-28 F6 热键失效：程序改为强制以管理员身份启动
+
+- 现象：游戏内按 F6（含 Fn+F6）唤不出 HUD 控制台，日志里没有任何热键相关记录；手动以管理员身份启动后恢复正常。
+- 根因：奶块以管理员权限运行（netcraft 进程完整性级别为 High），NG_bear 普通权限启动时前台是管理员窗口，UIPI 会拦截 `GetAsyncKeyState` 读取（以及 `SendInput` 注入）——热键轮询永远读到“未按下”，后台鼠标输入同样会失效。与 `HotkeyService` 轮询逻辑无关。
+- 修复：新增 `app.manifest`（`requestedExecutionLevel = requireAdministrator`），`NG_bear.csproj` 用 `<ApplicationManifest>` 引用；`App.OnStartup` 把当前权限写入日志（管理员 → “以管理员身份运行”；非管理员 → Warning 提示热键 / 后台输入会失效）。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 120 / 120 通过；`findstr requireAdministrator` 确认已嵌入 exe。
+- 回滚：删除 `app.manifest` 与 csproj 的 `ApplicationManifest`；撤销 `App.OnStartup` 的权限日志。
+
+### 2026-11-28 日志 HUD 在钓鱼界面保持显示（仍跟随聊天）
+
+- 现象：钓鱼时游戏会把快捷栏/聊天按钮一起隐藏，`ChatWindowMonitor` 从 `Closed` 变 `Unknown`；日志 HUD 按“未知即隐藏”的旧规则跟着消失，钓鱼过程看不到 HUD 日志。
+- 改动：`HudVisibilityPolicy.ShouldShowLog` 增加 `fishing` 参数——钓鱼运行期间，聊天状态 `Unknown` 也显示日志 HUD；检测到聊天 `Open` 仍隐藏，`Closed` 正常显示；非钓鱼时 `Unknown` 仍隐藏。`HudManager` 传入 `FishingController.IsRunning`。
+- 验证：`dotnet build` 0 警告 0 错误；120 / 120 测试通过（新增钓鱼 Unknown / Open / Closed 与总开关关闭用例）。
+- 回滚：`ShouldShowLog` 去掉 `fishing` 参数，恢复 `enabled && chatState == Closed`；`HudManager` 不再传 `IsRunning`。
+
+### 2026-11-28 钓鱼轮次间稳定退出 + 随机重抛延迟
+
+- 现象：全自动完成/失败后几乎立刻抛下一竿（实测完成到下一竿 40~500ms），游戏还在收杆/结算动画，出现“刚已抛竿、左上角差异就只剩 2~4”的误判；22:13:08、22:14:20 两次失败属于这类。
+- 改动：新增 `WaitingExit` 阶段；自动模式下 `Complete()` / `Fail()` 不再直接进 `Casting`，而是先确认退出、再随机等待：
+  1. 左上角差异连续 500ms < `ModeExitDiff(6)` 才视为稳定退出；
+  2. 稳定退出后随机等 1000~3000ms 才右键抛下一竿；
+  3. 手动模式确认退出后直接回 `WaitingCast`，不加随机延迟。
+- 日志：稳定退出时会打印 `已稳定退出钓鱼模式，随机等待 XXXXms 后抛竿`；阶段文字显示“已完成 X/Y 次，等待确认退出钓鱼模式”。
+- 验证：`dotnet build` 0 警告 0 错误；116 / 116 测试通过；实机需观察完成→下一竿间隔是否落在约 1.5~3.5s（500ms 确认 + 1000~3000ms 随机）。
+- 回滚：删除 `WaitingExit` 分支，`Complete()` / `Fail()` 恢复直接 `SetPhase(Casting)`，`TickRetrying` 恢复原 3 帧退出 + `RetryDelayMs`。
+
+### 2026-11-27 钓鱼气泡识别修正（高亮水面漏判）
+
+- 现象：新钓点水面本身白+浅蓝占比 3.6%~6.6%，气泡峰值只比基线高 1~2.8pp（约 1.2~1.6 倍），旧的 `max(基线×1.8, 0.5%)` 基本达不到，上钩后不按左键，鱼跑掉后连续 3 次失败停止。
+- 识别改动：中心 ROI 24%×26% → 20%×22%（更贴近准星，减少远景浪花）；基线由 3s 窗口均值改为中位数（气泡/落水水花不会抬高自身阈值）；上钩改双档：强档 `max(基线×1.6, 基线+1.5%)` 1 帧直接收杆，普通档 `max(基线×1.2, 基线+0.6%, 0.5%)` 需连续 2 个不同帧；确认帧用 `FrameLease.Sequence` 去重，避免 30ms 循环重复取同一帧导致“2 帧确认”名不副实。日志新增中位基线 / 普通阈值 / 强阈值。
+- 循环吞吐：实测干扰探针里的地图/背包是全帧模板匹配（1920×1106 分别约 115ms / 98ms，5 个探针合计约 240ms），按 300ms 间隔执行把 30ms 钓鱼循环拖到约 6~7fps，气泡最亮的几帧经常采样不到；干扰检测改为 1000ms，循环恢复约 30ms，只在每秒出现一次约 240ms 的卡顿。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 116 / 116 通过；实机需重新跑自动钓鱼，按日志“等待上钩指标”核对峰值是否越过普通/强阈值。
+- 回滚：`BiteRoi` 恢复 `(0.38, 0.38, 0.24, 0.26)`；`_biteWindow` 恢复 `Queue<double>` + `Average()`；上钩阈值恢复 `max(基线×1.8, 0.5%)`、1 帧；`InterferenceIntervalMs` 恢复 300。
+
+### 2026-11-27 钓鱼初版（单轮托管）
+
+- 新增 `core/Fishing/FishingController.cs`：右键长按 1400~2000ms 抛竿 → 中央白色水花突增判上钩 → 左键收杆；右侧鱼竿强红占比相对基线抬升判变色，300ms 内松手、恢复后重按；左上角 5% 基准恢复判本轮完成；失败自动重抛，连续 3 次停止。无画面时全部计时暂停。
+- 底层输入扩展（不新建服务）：`IGameInputService` / `GameInputService` 新增 `SendBackgroundMouseDown` / `SendBackgroundMouseUp`（左/右键），`ActionKit` 新增 `MouseDown` / `MouseUp`；`NativeMethods` 补 `WM_RBUTTONDOWN` / `WM_RBUTTONUP`。
+- HUD 控制台功能页新增“钓鱼”区块：开始/停止 + 实时阶段文字；开始前自动收起控制台并把前台交还游戏（FrameHub 只在前台产帧）。
+- 长按兼容：实测消息级 `WM_RBUTTONDOWN` 只能触发一次、无法长按（游戏读系统按键状态）。钓鱼改用 `SendInput` 系统级鼠标按下/抬起（`SendSystemMouseDown/Up`），不移动光标、不抢焦点，仅前台发送；无画面 / 停止时无条件释放；按下失败提示以管理员运行。
+- 上钩识别：只看屏幕中心 24%×26% 区域，统计白色 + 浅蓝色气泡像素占比（浅蓝范围的 R 抬高，排除深蓝水面），相对抛竿后 1.5s 基线突增、连续 2 帧即上钩。阈值已放宽到 `max(基线×1.8, 基线+0.5%, 0.5%)`，日志新增本轮气泡峰值，便于按实际画面校准。
+- 实机日志（19:31）：松手后 Slack 2s 超时强制重按时红色仍有 3.0%，鱼竿未恢复导致失败。改为恢复阈值 `max(基线+0.5%, 0.75%)`、Slack 超时 5s，并每秒输出“松手恢复指标”。
+- 实机日志显示 `world_hud` 在正常世界内不可见，完成判定已改为左上角 5% 基准对比，不再依赖 `world_hud`。
+- 钓鱼状态识别：启动后第一帧自动截左上角 5%×5% 作为「未抛竿」基准；与基准平均绝对差 ≥10 连续 2 帧 = 已抛竿。收杆/松手阶段恢复基准 = 本轮完成（解决无红杆的鱼）；等待上钩阶段恢复 = 鱼跑了，自动重抛；抛竿后 6s 未进入钓鱼模式按失败重抛。
+- 日志 HUD 在钓鱼运行期间强制显示（不看聊天状态）；`FishingController.IsRunning` 改为显式运行标志，循环结束必发 `StatusChanged`，HUD 才能及时收起。
+- 实机换钓点（19:50）后水面白/浅蓝基线升到 3.7%，旧的固定 2.5% 单帧爆发阈值导致刚进入等待就误判上钩、1~2 秒即被左上角状态判成“完成”。已删除固定爆发阈值，上钩只按相对基线 `max(基线×1.8, 基线+0.5%, 0.5%)` 判定。
+- 手动抛竿改为开关常驻：功能页“手动抛竿”开启后 `Start(autoCast: false)`，常驻等待玩家抛竿；左上角基准变化即进入上钩/收杆流程，每轮完成后回到等待（`WaitingCast`），直到关闭开关。失败不自动重抛，先进入 `Retrying` 等左上角恢复（确认退出钓鱼模式）再回到等待，避免还停在钓鱼模式里误判。
+- 响应速度：上钩确认从 2 帧降到 1 帧并删除 150ms 缓冲，确认当帧直接按左键；红竿从 2 帧降到 1 帧，检测到当帧立即松手。
+- 自动模式失败后也先等左上角恢复再重抛；3 秒未退出补一次左键单击取消。
+- 上钩阈值改为滑动基线：每次进入等待（每次抛竿）清空队列，持续累积最近 3 秒（60 帧）中心气泡占比，阈值 = `max(窗口均值×1.8, 0.5%)`；不再固定使用抛竿后 1.5s 的基线，水面光照/钓点变化时阈值会自动跟着走。
+- 钓鱼进入/退出改为双阈值滞回（进入 ≥12、退出 ≤6），确认帧 3 / 4；循环 30ms、干扰检测放宽到 300ms，压缩上钩与红竿的响应延迟。
+- 日志 HUD 不再因钓鱼运行强制显示；模块“坐标”的实时日志只写文件、不进 HUD。
+- 回退：钓鱼独立 `FishingStateMachine` 类、InWorld 辅助模板 `world_hud_auto` 与 `TemplateRoiStore` 已删除，恢复 Controller 内部阶段与旧状态机。原因：钓鱼模式下游戏会隐藏右下快捷栏等 InWorld 模板（日志 `状态细节：InWorld / 无匹配` 后转 `Unknown`），辅助模板同样不可见，无法维持状态。
+- InWorld 长线主证据改为左上角像素探针 `fps_ping`：ROI (0,0,8%,2%)，亮度 ≥190 的像素占比 ≥3%（实机截图实测 7~10%），不依赖模板图。`fps_label` / `ping_label` 小模板方案放弃（23×16 含背景，0.85 阈值一次未命中）。
+- `world_hud_template.png` 重新从实机截图（1904×1067）裁剪为 48×48 的地图 M 按钮，作为 InWorld 备用证据。
+- 状态确认改为非对称：进入新状态连续 3 轮（900ms），退出到 Unknown 连续 5 轮（1.5s），消除频繁切换。
+- `chat_open` / `chat_closed` / `map_open` / `bag_open` / `chest_open` / `furnace_open` 只在短线做界面细节，不参与长线状态判定。
+- 半自动钓鱼进入判定改为右下 `world_hud`（48×48 地图按钮）连续 3 帧未命中（阈值 0.8，ROI 0.90/0.78/0.10/0.20）；不再用左上角差异判断进入。成功/失败仍用左上角实时截图（未抛竿基准，仅内存），不落盘。
+- 控制台功能页新增“截图到 debug”按钮：`BitBltScreenCapture.Capture`（PrintWindow）截当前游戏窗口，保存到 `%AppData%\NG_bear\debug\console_shot_yyyyMMdd_HHmmss_fff.png`，控制台覆盖也不会截成控制台。
+- 全自动钓鱼支持次数：控制台输入 1~999，达标停止，未达标自动进入下一轮；连续失败 3 次仍提前停止。
+- F12 停止任务：`HudConsoleWindow` 注册，钓鱼运行期间生效，停止并释放按键。
+- 修复“全自动次数”输入框无法输入：控制台键盘钩子默认吞掉所有按键，焦点在 `FishingCountBox` 时改为放行给 WPF。
+- F6 灵敏度：轮询 100ms → 40ms；`GetAsyncKeyState` 同时读高位（当前按住）和低位（上次查询以来按下过），短按不再漏；同一轮每个键只采样一次，避免低位锁存被多绑定消耗。
+- 节奏缓冲：抛竿后 1.5s 稳定期不判上钩、上钩后 150ms 再收杆、松手后至少 250ms 再重按、重抛间隔 1.5s。
+- 钓鱼中检测到地图 / 背包 / 聊天 / 容器 / 熔炉界面（2 帧确认）立即松手并停止本轮。
+- 实机验收：用日志 `钓鱼` 分类的“等待上钩指标 / 收杆指标”校准阈值。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 116 / 116 通过。
+- 回滚：删除 `core/Fishing/`，移除 `App.xaml.cs` 注册、`HudManager` / `HudConsoleCoordinator` 构造参数、控制台钓鱼区块，撤销 `IGameInputService` / `ActionKit` / `NativeMethods` 新增方法。
+
+### 2026-11-27 适配官方启动器（NetcraftLauncher）
+
+- 背景：游戏新增官方启动器 `NetcraftLauncher`（`updater.exe`，独立进程），不再点开就直达游戏；
+  原流程会拉起启动器后等 30 秒 `netcraft.exe`，更新稍久就报启动超时。
+- 行为：主界面改为「只挂载已进入的游戏」——不再拉起启动器、不再保存/选择游戏路径；
+  没有 `netcraft.exe` 进程时提示用户先通过官方启动器进入游戏；进程已存在但主窗口未就绪时最多等 30 秒。
+- `WindowManager.FindWindow` 收紧为只认 `GameProfile.MainWindowClass`，删除「第一个可见窗口」兜底，
+  避免把启动器 / 更新器 / CEF 弹窗误绑成游戏窗口。
+- 文件：`Views/Windows/MainWindow.xaml(.cs)`、`core/Window/WindowManager.cs`、`core/GameProfile.cs`、
+  README 与交接文档；删除 `game_path.txt` 相关 UI 与读写。
+- 回滚：恢复 `OnToggleRunClick` 的 `Process.Start` 分支与路径选择 UI，并恢复 `FindWindow` 的 `firstVisible` 兜底。
 
 ### 2026-11-27 清理与上传准备
 
@@ -229,6 +368,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 - 测试：116 / 116 通过；构建通过（清理后验证）。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。
+- 钓鱼初版（2026-11-27）已实现：单轮托管 + 自动重抛 3 次；实机验收时按日志指标校准阈值。
 
 ### 已知问题
 
@@ -236,10 +376,14 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | --- | --- | --- |
 | `chat_open_template.png` 可能过期 | 聊天识别失败 → 日志 HUD 常显 | 重新截模板并验证 |
 | 仅前台识别 | 切走程序识别暂停 | 设计取舍 |
-| 游戏更新改模板/窗口类名 | 识别失效 | 更新 `Assets/Templates` |
+| 游戏更新改模板/窗口类名 | 识别失效 | 更新 `Assets/Templates` / `GameProfile.MainWindowClass` |
+| 官方启动器更新/进入游戏 | 辅助不参与 | 用户自行进入游戏后再挂载 |
 | 后台输入依赖 Hook 插件 | 不装插件按键可能不驱动角色 | UI 已提示，不恢复主程序注入 |
 | 账号密码明文 | 本机泄露风险 | 交接说明；加密需迁移 |
 | HudManager 过大 | 修改易回归 | 按计划拆分，避免同时改时序 |
+| 钓鱼阈值未实机校准 | 上钩/变色可能误判或漏判 | 按日志“等待上钩指标 / 收杆指标”调 `FishingController` 常量 |
+| 游戏以管理员运行 | SendInput 被 UIPI 阻止，长按无效 | 辅助同样以管理员身份启动 |
+| `world_hud_template.png` 当前不命中 | 状态机模板/ROI 可能过期 | 已不用于钓鱼完成判定；需要时按当前分辨率重截 |
 | 历史工作区未提交 | 丢失风险 | 已随 2026-11-27 提交解决 |
 
 ### V1 顺序

@@ -201,6 +201,19 @@
                     <Grid x:Name="PageFeatures">
                         <!-- HUD 显隐 + 布局 -->
                         <StackPanel>
+                            <TextBlock Text="截图" Style="{StaticResource HudConsoleSectionTitle}" />
+                            <Button x:Name="ScreenshotButton"
+                                    Content="截图到 debug"
+                                    Style="{StaticResource HudOverlayButton}"
+                                    HorizontalAlignment="Left"
+                                    Padding="14,5"
+                                    Click="OnScreenshotClick" />
+                            <TextBlock Text="保存到 %AppData%\NG_bear\debug"
+                                       Style="{StaticResource HudOverlayCaptionText}"
+                                       Margin="0,6,0,0" />
+
+                            <Border Style="{StaticResource HudConsoleDivider}" />
+
                             <TextBlock Text="HUD 显隐" Style="{StaticResource HudConsoleSectionTitle}" />
                             <CheckBox x:Name="AccountHudToggle"
                                       Content="账号 HUD"
@@ -248,6 +261,50 @@
                                         Style="{StaticResource HudConsoleChoiceButton}"
                                         Click="OnRadarSizeClick" />
                             </StackPanel>
+
+                            <Border Style="{StaticResource HudConsoleDivider}" />
+
+                            <TextBlock Text="钓鱼" Style="{StaticResource HudConsoleSectionTitle}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="全自动次数"
+                                           Style="{StaticResource HudOverlayCaptionText}"
+                                           VerticalAlignment="Center" />
+                                <TextBox x:Name="FishingCountBox"
+                                         Text="1"
+                                         Width="52"
+                                         Margin="8,0,0,0"
+                                         Padding="4,2"
+                                         Foreground="White"
+                                         Background="#33FFFFFF"
+                                         BorderBrush="#44FFFFFF"
+                                         BorderThickness="1"
+                                         VerticalContentAlignment="Center"
+                                         TextAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button x:Name="FishingToggleButton"
+                                        Content="开始钓鱼"
+                                        Style="{StaticResource HudOverlayButton}"
+                                        Padding="14,5"
+                                        Click="OnFishingToggleClick" />
+                                <Button x:Name="FishingManualButton"
+                                        Content="手动抛竿"
+                                        Style="{StaticResource HudOverlayButton}"
+                                        Padding="14,5"
+                                        Margin="8,0,0,0"
+                                        Click="OnFishingManualClick" />
+                                <TextBlock x:Name="FishingStatusText"
+                                           Text="未启动"
+                                           Style="{StaticResource HudOverlayCaptionText}"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"
+                                           MaxWidth="240"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Text="自动：按设定次数循环抛竿 → 收杆，次数到达或连续失败 3 次停止；手动开关：开启后持续等待你抛竿，每轮完成后继续等待，直到关闭。F12 停止任务"
+                                       Style="{StaticResource HudOverlayCaptionText}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,6,0,0" />
                         </StackPanel>
                     </Grid>
 

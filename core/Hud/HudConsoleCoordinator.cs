@@ -1,3 +1,4 @@
+using NG_bear.core.Fishing;
 using NG_bear.core.Logging;
 using NG_bear.core.Platform;
 using NG_bear.core.Window;
@@ -22,6 +23,7 @@ namespace NG_bear.core.Hud
         private readonly Func<IntPtr> _trackedHwnd;
         private readonly Func<bool> _isEditMode;
         private readonly Func<RadarSizePreset> _currentRadarSize;
+        private readonly FishingController _fishing;
 
         private HudConsoleWindow? _window;
 
@@ -31,7 +33,8 @@ namespace NG_bear.core.Hud
             ILogService logService,
             Func<IntPtr> trackedHwnd,
             Func<bool> isEditMode,
-            Func<RadarSizePreset> currentRadarSize)
+            Func<RadarSizePreset> currentRadarSize,
+            FishingController fishing)
         {
             _windowManager = windowManager;
             _hotkeyService = hotkeyService;
@@ -39,6 +42,7 @@ namespace NG_bear.core.Hud
             _trackedHwnd = trackedHwnd;
             _isEditMode = isEditMode;
             _currentRadarSize = currentRadarSize;
+            _fishing = fishing;
         }
 
         // ===== 三个区块总闸（控制台开关状态归控制台自己持有）=====
@@ -68,6 +72,7 @@ namespace NG_bear.core.Hud
             var window = new HudConsoleWindow(_windowManager, _hotkeyService, _trackedHwnd)
             {
                 ShowActivated = false,
+                Fishing = _fishing,
             };
 
             // F6 只在游戏前台（或前台是本程序 HUD）时响应，主界面输入时不会误触
