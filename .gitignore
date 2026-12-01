@@ -23,3 +23,6 @@ tests/reports/
 # ===== 本地截图 / 崩溃报告（不该入库）=====
 .screenshots/
 crashReports/
+
+# ===== 发布产物（自包含发布目录与安装包体积大，由 scripts/publish-release.ps1 本地生成）=====
+artifacts/

@@ -10,6 +10,13 @@
     <Platforms>x64</Platforms>
     <!-- 强制以管理员身份启动：游戏以管理员运行时，普通权限读不到键盘状态（UIPI），热键会失效 -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 版本唯一来源：发布脚本从这里读取，同步 AssemblyVersion / FileVersion / InformationalVersion、
+         安装程序版本与安装包文件名。升级版本只改这一处。 -->
+    <Version>0.1.0</Version>
+    <Product>NG_bear</Product>
+    <AssemblyTitle>NG_bear</AssemblyTitle>
+    <Company>NG_bear</Company>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <!-- 单元测试工程位于 tests/ 子目录：主工程只编译自身源码，不能把测试文件卷进来 -->

@@ -76,6 +76,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 持久化 | `core/Platform/JsonFile.cs`、`DataStore.cs`、`core/Overlay/OverlayLayout.cs` | 原子写、损坏隔离、热重载、布局比例 |
 | 日志 | `core/Logging/LogService.cs` | 200 条内存 + 异步写盘 + 7 天清理 |
 | 插件 | `core/Plugins/PluginHost.cs`、`InputCompatService.cs` | 可选 Hook 插件目录/注入，主程序零注入 |
+| 发布 / 安装 | `scripts/publish-release.ps1`、`installer/NG_bear.iss` | 版本唯一来源是 csproj `<Version>`；Release + 测试 + win-x64 Self-contained 发布 + 资源/原生 DLL/x64 校验 + Inno 当前用户安装包 |
 
 ---
 
@@ -213,6 +214,17 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ---
 
 ## 9. 变更日志（最新在上）
+
+### 2026-12-01 Windows 发布体系与 Inno Setup 安装程序（v0.1.0）
+
+- 版本唯一来源：`NG_bear.csproj` 的 `<Version>0.1.0</Version>`，同步 AssemblyVersion / FileVersion / InformationalVersion、安装程序版本与安装包文件名；关闭 `IncludeSourceRevisionInInformationalVersion`，避免版本号带 git hash。
+- 新增 `scripts/publish-release.ps1`：清理旧产物 → Release 构建 → 单元测试（默认必跑，`-SkipTests` 跳过并警告）→ `dotnet publish -c Release -r win-x64 --self-contained true` → 校验 Assets 47 个文件、11 个原生 DLL（OpenCv / Paddle / MKL / ONNX）、Self-contained 运行时标记、FileVersion/ProductVersion、exe + 原生 DLL 的 x64 PE 架构、是否混入测试工程/源码 → 复制 README → 调用 ISCC 生成安装包；任一步失败立即中止，不在测试失败后继续打包。
+- 新增 `installer/NG_bear.iss`：Inno Setup 6，x64，当前用户安装到 `{localappdata}\Programs\NG_bear`（`PrivilegesRequired=lowest`，不降低 exe 的 requireAdministrator manifest）；固定 AppId、开始菜单快捷方式、可选桌面快捷方式、安装后启动、卸载保留 `%AppData%\NG_bear`；`InitializeSetup` 检测 VC++ 2015-2022 运行库并给出下载引导。
+- 安装资源为临时占位（`installer/assets/installer_icon.ico`、`wizard_large.bmp`、`wizard_small.bmp`，深色底 + 青色 NG + 棕色熊耳），已在 .iss 注释标注待替换；`installer/README.txt` 覆盖安装、启动、卸载、数据位置、明文密码与封号风险提示。
+- `.gitignore` 增加 `artifacts/`：自包含发布目录与约 155MB 安装包是本地交付物，不入库。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 120 / 120；publish 校验全通过（Assets 47、原生 DLL 11、x64 0x8664、FileVersion 0.1.0.0 / ProductVersion 0.1.0）；静默安装 exit 0，安装目录含 exe、Assets、paddle_inference_c、卸载器，开始菜单已创建；覆盖安装后 AppData 标记文件保留、开始菜单仍 2 项；静默卸载后安装目录与快捷方式清除，AppData 文件数 20/20 不变。
+- 待办：干净 Windows x64（无 VS / .NET SDK / Desktop Runtime）机器的安装与 PaddleOCR/OpenCV 启动验证需人工完成；正式品牌图标与向导图待替换。
+- 回滚：删除 `scripts/publish-release.ps1`、`installer/`，移除 csproj 的 Version/Product 元数据与 `.gitignore` 的 `artifacts/` 行。
 
 ### 2026-12-01 钓鱼模式识别统一（Unknown / Normal / Fishing + 退出确认修复）
 
@@ -409,3 +421,5 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 输入/自动化/切号 | `core/MultiInstance/GameInputService.cs`、`core/Automation/`、`core/Account/AccountSwitcher.cs` |
 | HUD 显隐/生命周期 | `core/HudManager.cs`、`core/Hud/HudVisibilityPolicy.cs` |
 | 构建/测试入口 | `NG_bear.csproj`、`scripts/run-tests.ps1` |
+| 发布/安装入口 | `scripts/publish-release.ps1`、`installer/NG_bear.iss`、`installer/README.txt`；版本改 `NG_bear.csproj` 的 `<Version>` |
+| 发布产物（不入库） | `artifacts/publish/win-x64`、`artifacts/release/NG_bear_Setup_v<版本>_x64.exe`、`README.txt` |
