@@ -3,7 +3,7 @@
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
 > 最后更新：2026-12-02
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 156 / 156 通过（2026-12-02）
+> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 158 / 158 通过（2026-12-02）
 
 ---
 
@@ -227,18 +227,38 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2026-12-02 阶段 5：诊断与测试
+
+- 模板自检：新增 `TemplateSelfCheckTests`，校验 15 张模板可加载、尺寸有效，关键模板尺寸与预期一致（9 张 in_world、6 张 login_flow）。
+- 匹配分数输出：沿用聊天 `[聊天检测]` 与钓鱼 `[钓鱼识别]` 的分数/尺度日志；状态机保持既有状态细节输出，未增加高频日志。
+- ROI 调试图：基于 1771×993 真实帧生成登录、聊天关闭、聊天打开、钓鱼四张 ROI 图，位于 `AITask/最终改造报告-assets/`。
+- 真实帧目录：`RealFrameFact` 优先读取 `tests/虚拟机测试情况/v2/debug`，缺失时回退旧 `debug`；两个真实帧测试恢复执行。
+- 测试：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 158 / 158 通过（含 2 个模板自检测试、2 个真实帧测试）。
+- 交付：[最终改造报告.md](../AITask/最终改造报告.md)，含修改清单、尺度计算、聊天前后对比、坐标验证、两台机器结果和遗留问题。
+- 未验证：1600×900、1920×1080；1771 下地图/背包/宝箱/熔炉；登录子页面；账号切换文本输入。
+
 ### 2026-12-02 阶段 4：模板迁移（按真实帧数据）
 
 - 新增 `TemplateScaleMode`（`Fixed` / `Runtime` / `Normalized`），`StateTemplate` 增加 `ScaleMode`，默认 `Fixed` 保持原行为；`GameStateMachine` 每帧用 `ViewportMetrics` 取统一尺度，按模板策略走 `RoiMatcher.Find` / `FindNormalized`，并持有 `ScaledTemplateCache`。
 - 迁移 `account_login` 为 `Runtime`：1771×993 固定 1.0 为 0.5615，动态 0.930 为 0.8767；世界内误命中最高 0.4247。
 - 迁移 `world_hud` 为 `Normalized`：ROI 改为 `(0.82,0.70,0.18,0.30)`，阈值 0.85→0.80；固定 0.5626、缩放模板 0.7911、归一化 0.8180，登录界面误命中 0.1866。
 - `LoginScreenMonitor` 的 `login_button` 开启 `UseRuntimeScale`（同一模板，避免状态机识别登录但 HUD 锚点找不到按钮）；`TemplateProbe` 的私有缩放字典替换为 `ScaledTemplateCache`。
-- 明确不迁移：`username_box` / `password_box`（固定 1.0 均为 1.0000，动态 0.8022 / 0.7824，低于 0.9 阈值）；`AccountSwitcher` 保持固定 + 预缩放兜底（1771 虚拟机日志实测点击置信度 1.000、填写成功）。
+- 明确不迁移：`username_box` / `password_box`（固定 1.0 均为 1.0000，动态 0.8022 / 0.7824，低于 0.9 阈值）；`AccountSwitcher` 保持固定 + 预缩放兜底（1771 虚拟机日志实测点击定位置信度 1.000；但按键输入校验未通过，属于输入方式问题，与模板/尺度无关）。
 - 暂缓：`login_anchor` / `server_select` / `character_login` 与 `map_open` / `bag_open` / `chest_open` / `furnace_open`，缺少对应 1771 真实帧，保留 `Fixed`。
 - 测试：状态机 Runtime/Normalized 分派 2 例、`TemplateProbe.UseRuntimeScale` 1 例、真实 1771 帧迁移判定 1 例；`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 156 / 156 通过。
 - 兼容性报告：[阶段4-模板兼容性报告.md](阶段4-模板兼容性报告.md)。
 - 风险：`world_hud` 阈值降低 0.05，需在实际运行中观察登录/其他界面是否误判 InWorld；地图/背包等缺少真帧，未做推测性迁移。
 - 回滚：所有迁移模板改回 `TemplateScaleMode.Fixed`；`world_hud` 恢复旧 ROI/0.85；登录按钮关闭 `UseRuntimeScale`。
+
+#### 阶段 4 虚拟机 v2 实机验证（19:29-19:40，1771×993）
+
+- 尺度：`当前画面 1771x993 ScaleX 0.9301 ScaleY 0.9306 统一尺度 0.9301`，无比例异常告警。
+- 登录：`Unknown → Login`，状态细节 `account_login`，证明阶段 4 的 `Runtime` 迁移在 1771×993 生效；登录锚点 (1021,403) 17×74，账号 HUD 正常显示。
+- 世界：`Login → Unknown → InWorld`，细节 `chat_open`；聊天检测打开态 0.819、关闭态 0.882，状态稳定。
+- 钓鱼：多轮抛竿/收杆成功（1/1、5/5），退出时 `Fishing → Normal`，地图图标 0.86 @(1542,872)、聊天按钮 0.88（关闭态）；未出现“抛竿前未确认正常游戏画面”或退出超时。
+- 19:xx 无异常、无失败、无超时；坐标 OCR 正常（conf 0.93~0.99），HUD 跟随正常。
+- 说明：本轮 `world_hud` 未成为状态细节（fps_ping 与 chat_open 优先命中），其 0.80 阈值由真实帧测试覆盖；登录期间未出现误判 InWorld。
+- v2 的 `debug` 帧仍是 06:xx 旧帧（本轮无超时未生成新调试图），新证据以 `logs` 为准。
 
 ### 2026-12-02 开发机回归验证（阶段 1B-3）
 
@@ -468,7 +488,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ### 当前状态
 
 - 基线：`5cc6bf5`（2026-11-21 13:06）；11-21 晚 ~ 11-22 的功能改动与本次文档清理一并提交推送。
-- 测试：156 / 156 通过；构建 0 警告（2026-12-02 阶段 4 后验证）。
+- 测试：158 / 158 通过；构建 0 警告（2026-12-02 阶段 5 后验证）。
 - 统一尺度能力：`ViewportMetrics` 提供参考尺寸/ScaleX/ScaleY/异常检测；`ScaledTemplateCache` 提供有界缩放缓存；聊天与钓鱼的缩放模板匹配统一走 `RoiMatcher.Find`。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。

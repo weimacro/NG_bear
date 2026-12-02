@@ -215,8 +215,20 @@ namespace NG_bear.Tests
 
         internal static string GetFrameDir()
         {
-            return Path.Combine(
-                RealVmFrameVerificationTests.FindRepoRoot(), "tests", "虚拟机测试情况", "debug");
+            string root = Path.Combine(
+                RealVmFrameVerificationTests.FindRepoRoot(), "tests", "虚拟机测试情况");
+
+            // 新版测试数据优先放在 v2/debug；没有截图时回退到旧目录
+            string v2 = Path.Combine(root, "v2", "debug");
+            if (Directory.Exists(v2) &&
+                Directory.GetFiles(v2, "console_shot_*.png").Length > 0)
+                return v2;
+
+            string legacy = Path.Combine(root, "debug");
+            if (Directory.Exists(legacy))
+                return legacy;
+
+            return v2;
         }
     }
 }
