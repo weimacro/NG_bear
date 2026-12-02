@@ -18,24 +18,40 @@ namespace NG_bear.core.StateMachine
         Coordinates = 0,
     }
 
+    /// <summary>模板匹配的尺度策略。</summary>
+    public enum TemplateScaleMode
+    {
+        /// <summary>固定按参考尺寸 1.0 匹配（默认，行为不变）。</summary>
+        Fixed = 0,
+
+        /// <summary>按运行时尺度缩放模板后匹配，适合较大的按钮 / 面板。</summary>
+        Runtime = 1,
+
+        /// <summary>把 ROI 放大回参考空间匹配，适合小图标，避免缩放模板损失特征。</summary>
+        Normalized = 2,
+    }
+
     /// <summary>
     /// 一个待识别模板。Id 同时作为当前状态内部细节的标识；
     /// ROI 使用相对客户区的比例坐标，null 表示全帧。
     /// </summary>
     public sealed class StateTemplate
     {
-        public StateTemplate(string id, Mat image, RectangleF? roi = null, double threshold = 0.8)
+        public StateTemplate(string id, Mat image, RectangleF? roi = null, double threshold = 0.8,
+            TemplateScaleMode scaleMode = TemplateScaleMode.Fixed)
         {
             Id = id;
             Image = image;
             Roi = roi;
             Threshold = threshold;
+            ScaleMode = scaleMode;
         }
 
         public string Id { get; }
         public Mat Image { get; }
         public RectangleF? Roi { get; }
         public double Threshold { get; }
+        public TemplateScaleMode ScaleMode { get; }
     }
 
     /// <summary>

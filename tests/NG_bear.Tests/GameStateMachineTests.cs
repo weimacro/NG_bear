@@ -119,6 +119,45 @@ namespace NG_bear.Tests
         }
 
         [Fact]
+        public void RuntimeScaleTemplate_UsesScaledTemplate()
+        {
+            var matcher = new FakeTemplateMatcher();
+            var runtime = new StateTemplate(
+                "runtime", new Mat(10, 10, MatType.CV_8UC3, Scalar.All(0)),
+                scaleMode: TemplateScaleMode.Runtime);
+            using var machine = CreateMachine(matcher, width: 952, height: 533,
+                new StateDefinition(GameState.InWorld,
+                    longLine: new[] { runtime },
+                    shortLine: Array.Empty<StateTemplate>()));
+
+            machine.Start();
+
+            Assert.True(SpinWait.SpinUntil(
+                () => matcher.TemplateSizes.Any(s => s.Width == 5 && s.Height == 5),
+                TimeSpan.FromSeconds(4)), "运行时尺度应把 10×10 模板缩放到 5×5");
+        }
+
+        [Fact]
+        public void NormalizedTemplate_UpscalesRoiToReferenceSpace()
+        {
+            var matcher = new FakeTemplateMatcher();
+            var normalized = new StateTemplate(
+                "normalized", new Mat(10, 10, MatType.CV_8UC3, Scalar.All(0)),
+                new RectangleF(0.5f, 0.5f, 0.5f, 0.5f),
+                scaleMode: TemplateScaleMode.Normalized);
+            using var machine = CreateMachine(matcher, width: 952, height: 533,
+                new StateDefinition(GameState.InWorld,
+                    longLine: new[] { normalized },
+                    shortLine: Array.Empty<StateTemplate>()));
+
+            machine.Start();
+
+            Assert.True(SpinWait.SpinUntil(
+                () => matcher.SearchSizes.Any(s => s.Width >= 940 && s.Height >= 520),
+                TimeSpan.FromSeconds(4)), "归一化策略应把 ROI 放大回参考空间");
+        }
+
+        [Fact]
         public void LongLineLoss_ClearsDetailStopsShortLineAndRevokesCapabilities()
         {
             StateTemplate worldAnchor = Template("world_anchor");
@@ -155,9 +194,18 @@ namespace NG_bear.Tests
         private static GameStateMachine CreateMachine(
             FakeTemplateMatcher matcher,
             params StateDefinition[] definitions)
+            => CreateMachine(matcher, 0, 0, definitions);
+
+        private static GameStateMachine CreateMachine(
+            FakeTemplateMatcher matcher,
+            int width,
+            int height,
+            params StateDefinition[] definitions)
             => new(
                 definitions,
-                new TestFrameProvider(),
+                width > 0 && height > 0
+                    ? new TestFrameProvider { Width = width, Height = height }
+                    : new TestFrameProvider(),
                 matcher,
                 new NullLogService());
 
@@ -172,6 +220,11 @@ namespace NG_bear.Tests
                 new(ReferenceEqualityComparer.Instance);
             private readonly ConcurrentDictionary<Mat, int> _calls =
                 new(ReferenceEqualityComparer.Instance);
+            private readonly ConcurrentQueue<(int Width, int Height)> _templateSizes = new();
+            private readonly ConcurrentQueue<(int Width, int Height)> _searchSizes = new();
+
+            public (int Width, int Height)[] TemplateSizes => _templateSizes.ToArray();
+            public (int Width, int Height)[] SearchSizes => _searchSizes.ToArray();
 
             public void SetConfidence(StateTemplate template, double confidence)
                 => _confidences[template.Image] = confidence;
@@ -185,6 +238,8 @@ namespace NG_bear.Tests
                 double threshold = 0.8)
             {
                 _calls.AddOrUpdate(templateImage, 1, (_, count) => count + 1);
+                _templateSizes.Enqueue((templateImage.Width, templateImage.Height));
+                _searchSizes.Enqueue((bigImage.Width, bigImage.Height));
                 double confidence = _confidences.TryGetValue(
                     templateImage, out double value) ? value : 0;
                 return new MatchResult

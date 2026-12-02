@@ -24,6 +24,12 @@ namespace NG_bear.core.Vision
         public IReadOnlyList<double> Scales { get; init; } = Array.Empty<double>();
 
         /// <summary>
+        /// 每帧按 ViewportMetrics 计算运行时尺度并作为首选尺度；与 Scales 同时存在时依次尝试。
+        /// 只在确实受缩放影响的模板上开启（如登录按钮），小模板保持固定 1.0。
+        /// </summary>
+        public bool UseRuntimeScale { get; init; }
+
+        /// <summary>
         /// 命中后把搜索范围收敛到命中位置附近的倍数（0 = 不收敛）。
         /// 登录界面识别用它把「首帧全图定位、之后局部跟踪」的写法变成配置。
         /// </summary>
@@ -51,7 +57,7 @@ namespace NG_bear.core.Vision
         private const int MinSearchSize = 32;
 
         private readonly TemplateProbeConfig _config;
-        private readonly Dictionary<double, Mat> _scaledImages = new();
+        private readonly ScaledTemplateCache _scaledTemplates = new();
 
         private Rectangle? _searchWindow;
         private int _searchMisses;
@@ -85,7 +91,7 @@ namespace NG_bear.core.Vision
             MatchResult best = new() { Confidence = double.MinValue };
             Rectangle bestBounds = Rectangle.Empty;
 
-            foreach (double scale in EnumerateScales())
+            foreach (double scale in EnumerateScales(frame))
             {
                 Mat template = GetTemplate(scale);
                 MatchResult match = FindBest(frame, template, matcher, out Rectangle bounds);
@@ -133,32 +139,23 @@ namespace NG_bear.core.Vision
             _missTicks = 0;
         }
 
-        private IEnumerable<double> EnumerateScales()
+        private IEnumerable<double> EnumerateScales(Mat frame)
         {
-            if (_config.Scales.Count == 0)
+            if (!_config.UseRuntimeScale && _config.Scales.Count == 0)
             {
                 yield return 1.0;
                 yield break;
             }
+
+            if (_config.UseRuntimeScale)
+                yield return ViewportMetrics.FromFrame(frame).PrimaryScale;
 
             foreach (double scale in _config.Scales)
                 yield return scale;
         }
 
         private Mat GetTemplate(double scale)
-        {
-            if (Math.Abs(scale - 1.0) < 1e-6) return _config.Image;
-
-            if (_scaledImages.TryGetValue(scale, out Mat? cached)) return cached;
-
-            var size = new OpenCvSharp.Size(
-                Math.Max(1, (int)Math.Round(_config.Image.Width * scale)),
-                Math.Max(1, (int)Math.Round(_config.Image.Height * scale)));
-            var resized = new Mat();
-            Cv2.Resize(_config.Image, resized, size, 0, 0, InterpolationFlags.Linear);
-            _scaledImages[scale] = resized;
-            return resized;
-        }
+            => _scaledTemplates.GetScaled(_config.Image, scale);
 
         /// <summary>搜索范围优先级：局部跟踪窗口 → 配置 ROI → 全帧。</summary>
         private MatchResult FindBest(Mat frame, Mat template, ITemplateMatcher matcher, out Rectangle bounds)
@@ -250,9 +247,7 @@ namespace NG_bear.core.Vision
             if (_disposed) return;
             _disposed = true;
 
-            foreach (Mat image in _scaledImages.Values)
-                image.Dispose();
-            _scaledImages.Clear();
+            _scaledTemplates.Dispose();
         }
     }
 }

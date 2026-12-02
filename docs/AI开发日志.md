@@ -3,7 +3,7 @@
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
 > 最后更新：2026-12-02
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 152 / 152 通过（2026-12-02）
+> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 156 / 156 通过（2026-12-02）
 
 ---
 
@@ -226,6 +226,19 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ---
 
 ## 9. 变更日志（最新在上）
+
+### 2026-12-02 阶段 4：模板迁移（按真实帧数据）
+
+- 新增 `TemplateScaleMode`（`Fixed` / `Runtime` / `Normalized`），`StateTemplate` 增加 `ScaleMode`，默认 `Fixed` 保持原行为；`GameStateMachine` 每帧用 `ViewportMetrics` 取统一尺度，按模板策略走 `RoiMatcher.Find` / `FindNormalized`，并持有 `ScaledTemplateCache`。
+- 迁移 `account_login` 为 `Runtime`：1771×993 固定 1.0 为 0.5615，动态 0.930 为 0.8767；世界内误命中最高 0.4247。
+- 迁移 `world_hud` 为 `Normalized`：ROI 改为 `(0.82,0.70,0.18,0.30)`，阈值 0.85→0.80；固定 0.5626、缩放模板 0.7911、归一化 0.8180，登录界面误命中 0.1866。
+- `LoginScreenMonitor` 的 `login_button` 开启 `UseRuntimeScale`（同一模板，避免状态机识别登录但 HUD 锚点找不到按钮）；`TemplateProbe` 的私有缩放字典替换为 `ScaledTemplateCache`。
+- 明确不迁移：`username_box` / `password_box`（固定 1.0 均为 1.0000，动态 0.8022 / 0.7824，低于 0.9 阈值）；`AccountSwitcher` 保持固定 + 预缩放兜底（1771 虚拟机日志实测点击置信度 1.000、填写成功）。
+- 暂缓：`login_anchor` / `server_select` / `character_login` 与 `map_open` / `bag_open` / `chest_open` / `furnace_open`，缺少对应 1771 真实帧，保留 `Fixed`。
+- 测试：状态机 Runtime/Normalized 分派 2 例、`TemplateProbe.UseRuntimeScale` 1 例、真实 1771 帧迁移判定 1 例；`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 156 / 156 通过。
+- 兼容性报告：[阶段4-模板兼容性报告.md](阶段4-模板兼容性报告.md)。
+- 风险：`world_hud` 阈值降低 0.05，需在实际运行中观察登录/其他界面是否误判 InWorld；地图/背包等缺少真帧，未做推测性迁移。
+- 回滚：所有迁移模板改回 `TemplateScaleMode.Fixed`；`world_hud` 恢复旧 ROI/0.85；登录按钮关闭 `UseRuntimeScale`。
 
 ### 2026-12-02 开发机回归验证（阶段 1B-3）
 
@@ -455,7 +468,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ### 当前状态
 
 - 基线：`5cc6bf5`（2026-11-21 13:06）；11-21 晚 ~ 11-22 的功能改动与本次文档清理一并提交推送。
-- 测试：152 / 152 通过；构建 0 警告（2026-12-02 阶段 3 后验证）。
+- 测试：156 / 156 通过；构建 0 警告（2026-12-02 阶段 4 后验证）。
 - 统一尺度能力：`ViewportMetrics` 提供参考尺寸/ScaleX/ScaleY/异常检测；`ScaledTemplateCache` 提供有界缩放缓存；聊天与钓鱼的缩放模板匹配统一走 `RoiMatcher.Find`。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。

@@ -23,6 +23,7 @@ namespace NG_bear.core.StateMachine
         private readonly IFrameProvider _frames;
         private readonly ITemplateMatcher _matcher;
         private readonly ILogService _logService;
+        private readonly ScaledTemplateCache _scaledTemplates = new();
 
         // 状态确认：进入新状态连续 3 轮（900ms），退出到 Unknown 连续 5 轮（1.5s），避免抖动
         private readonly StateConfirmation _confirmation = new(enterFrames: 3, exitFrames: 5);
@@ -187,12 +188,13 @@ namespace NG_bear.core.StateMachine
             StateDefinition? bestDefinition = null;
             string? bestDetailId = null;
             double bestConfidence = double.MinValue;
+            double scale = ViewportMetrics.FromFrame(frame).PrimaryScale;
 
             foreach (StateDefinition definition in _definitions)
             {
                 foreach (StateTemplate template in definition.LongLine)
                 {
-                    MatchResult match = Find(frame, template);
+                    MatchResult match = Find(frame, template, scale);
                     if (!match.IsFound || match.Confidence <= bestConfidence) continue;
 
                     bestDefinition = definition;
@@ -237,10 +239,11 @@ namespace NG_bear.core.StateMachine
             StateDefinition definition = _definitionsByState[state];
             StateTemplate? bestTemplate = null;
             double bestConfidence = double.MinValue;
+            double scale = ViewportMetrics.FromFrame(frame).PrimaryScale;
 
             foreach (StateTemplate template in definition.ShortLine)
             {
-                MatchResult match = Find(frame, template);
+                MatchResult match = Find(frame, template, scale);
                 if (!match.IsFound || match.Confidence <= bestConfidence) continue;
 
                 bestTemplate = template;
@@ -264,8 +267,17 @@ namespace NG_bear.core.StateMachine
             _logService.Info("状态机", $"状态：{previous} → {state}");
         }
 
-        private MatchResult Find(Mat frame, StateTemplate template)
-            => RoiMatcher.Find(frame, template.Image, template.Roi, template.Threshold, _matcher);
+        private MatchResult Find(Mat frame, StateTemplate template, double scale)
+            => template.ScaleMode switch
+            {
+                TemplateScaleMode.Runtime => RoiMatcher.Find(
+                    frame, template.Image, template.Roi, template.Threshold,
+                    scale, _matcher, _scaledTemplates),
+                TemplateScaleMode.Normalized => RoiMatcher.FindNormalized(
+                    frame, template.Image, template.Roi, template.Threshold,
+                    scale, _matcher),
+                _ => RoiMatcher.Find(frame, template.Image, template.Roi, template.Threshold, _matcher),
+            };
 
         /// <summary>固定 ROI 内亮度 ≥ 阈值的像素占比（fps/ping 白色文字）。</summary>
         private static double BrightRatio(Mat frame, StatePixelProbe probe)
@@ -293,6 +305,7 @@ namespace NG_bear.core.StateMachine
             _disposed = true;
 
             // 模板图归 TemplateStore 统一持有与释放：状态机只借用，不负责 Dispose
+            _scaledTemplates.Dispose();
         }
     }
 }

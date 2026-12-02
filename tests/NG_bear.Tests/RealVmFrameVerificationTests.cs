@@ -17,6 +17,7 @@ namespace NG_bear.Tests
     {
         private const string ClosedFrame = "console_shot_20261202_064750_273.png";
         private const string OpenFrame = "console_shot_20261202_064757_180.png";
+        private const string LoginFrame = "console_shot_20261202_063115_267.png";
 
         [RealFrameFact]
         public void RealVm1771_Frames_MatchExpectedScoresAndNormalState()
@@ -91,6 +92,80 @@ namespace NG_bear.Tests
                 Assert.True(recognizer.Evidence.MapScore >= 0.8);
                 Assert.True(recognizer.Evidence.ChatScore >= 0.8);
                 Assert.Equal("打开态", recognizer.Evidence.ChatSource);
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+                catch
+                {
+                    // 临时目录清理失败不影响验证
+                }
+            }
+        }
+
+        [RealFrameFact]
+        public void RealVm1771_Stage4_MigratesOnlyScaleAffectedTemplates()
+        {
+            string frameDir = RealFrameFactAttribute.GetFrameDir();
+            string tempDir = Path.Combine(Path.GetTempPath(), "ngbear_stage4_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+
+            try
+            {
+                string loginPath = Path.Combine(tempDir, "login.png");
+                string closedPath = Path.Combine(tempDir, "closed.png");
+                File.Copy(Path.Combine(frameDir, LoginFrame), loginPath, overwrite: true);
+                File.Copy(Path.Combine(frameDir, ClosedFrame), closedPath, overwrite: true);
+
+                string loginTemplateDir = Path.Combine(
+                    AppContext.BaseDirectory, "Assets", "Templates", "login_flow");
+                string inWorldTemplateDir = Path.Combine(
+                    AppContext.BaseDirectory, "Assets", "Templates", "in_world");
+
+                using var login = Cv2.ImRead(loginPath);
+                using var closed = Cv2.ImRead(closedPath);
+                using var loginButton = Cv2.ImRead(Path.Combine(loginTemplateDir, "login_button_template.png"));
+                using var username = Cv2.ImRead(Path.Combine(loginTemplateDir, "username_template.png"));
+                using var password = Cv2.ImRead(Path.Combine(loginTemplateDir, "password_template.png"));
+                using var worldHud = Cv2.ImRead(Path.Combine(inWorldTemplateDir, "world_hud_template.png"));
+
+                var matcher = new OpenCvTemplateMatcher();
+                double scale = ViewportMetrics.FromFrame(login).PrimaryScale;
+                Assert.InRange(scale, 0.92, 0.94);
+
+                // 登录按钮：固定 1.0 不达标，运行时尺度达标（迁移为 Runtime）
+                MatchResult loginFixed = RoiMatcher.Find(login, loginButton, null, 0.8, 1.0, matcher);
+                MatchResult loginRuntime = RoiMatcher.Find(login, loginButton, null, 0.8, scale, matcher);
+                Assert.False(loginFixed.IsFound);
+                Assert.True(loginRuntime.IsFound);
+                Assert.InRange(loginRuntime.Confidence, 0.85, 0.91);
+
+                // 用户名 / 密码竖条：固定 1.0 满分，动态尺度反而低于 0.9（保持 Fixed）
+                var inputRoi = new RectangleF(0.30f, 0.30f, 0.40f, 0.40f);
+                MatchResult userFixed = RoiMatcher.Find(login, username, inputRoi, 0.9, 1.0, matcher);
+                MatchResult passFixed = RoiMatcher.Find(login, password, inputRoi, 0.9, 1.0, matcher);
+                MatchResult userRuntime = RoiMatcher.Find(login, username, inputRoi, 0.9, scale, matcher);
+                MatchResult passRuntime = RoiMatcher.Find(login, password, inputRoi, 0.9, scale, matcher);
+                Assert.True(userFixed.IsFound);
+                Assert.True(passFixed.IsFound);
+                Assert.False(userRuntime.IsFound);
+                Assert.False(passRuntime.IsFound);
+
+                // world_hud：固定 1.0 不达标；新宽 ROI + 归一化达标（迁移为 Normalized）
+                var worldRoi = new RectangleF(0.82f, 0.70f, 0.18f, 0.30f);
+                MatchResult hudFixed = RoiMatcher.Find(closed, worldHud, worldRoi, 0.80, 1.0, matcher);
+                MatchResult hudNormalized = RoiMatcher.FindNormalized(closed, worldHud, worldRoi, 0.80, scale, matcher);
+                Assert.False(hudFixed.IsFound);
+                Assert.True(hudNormalized.IsFound);
+                Assert.InRange(hudNormalized.Confidence, 0.79, 0.85);
+
+                // 登录界面不得误命中 world_hud
+                MatchResult hudOnLogin = RoiMatcher.FindNormalized(login, worldHud, worldRoi, 0.80, scale, matcher);
+                Assert.False(hudOnLogin.IsFound);
+                Assert.True(hudOnLogin.Confidence < 0.30);
             }
             finally
             {

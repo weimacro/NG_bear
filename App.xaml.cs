@@ -124,8 +124,10 @@ public partial class App : Application
 
         // 状态模板只描述「图像 → 状态 / 状态内细节」，不再创建主 / 副识别器。
         // 长线从全部状态模板定位状态；短线复用这些模板并附加当前状态需要快速跟踪的界面。
+        // 登录按钮 25×25：1771×993 固定 1.0 仅 0.5615，按运行时尺度 0.930 提升到 0.8767
         var accountLogin = new StateTemplate(
-            "account_login", templateStore.Get(loginButtonTemplatePath));
+            "account_login", templateStore.Get(loginButtonTemplatePath),
+            scaleMode: TemplateScaleMode.Runtime);
         // 账号 / 密码输入框模板：登录界面稳定存在，作为长线识别登录状态的补充证据。
         // ROI 与 AccountSwitcher 定位输入框的区域保持一致（画面中间偏上的 40% × 40%）；
         // 模板只有 17px 宽的竖条，长线判定用更高阈值避免误命中世界内 UI
@@ -157,10 +159,13 @@ public partial class App : Application
             "chat_open", templateStore.Get(chatOpenTemplatePath), chatOpenRoi);
         var chatClosed = new StateTemplate(
             "chat_closed", templateStore.Get(chatClosedTemplatePath), chatClosedRoi);
-        // 右下快捷栏图标（地图 M 按钮）：世界内稳定存在，作为 fps/ping 失效时的备用证据
+        // 右下快捷栏图标（地图 M 按钮）：世界内稳定存在，作为 fps/ping 失效时的备用证据。
+        // 1771×993 实测：固定 1.0 为 0.5626，归一化后 0.8180（登录界面误命中 0.187），
+        // 因此改用归一化 ROI + 宽 ROI，阈值取 0.80（与钓鱼识别一致）。
         var worldHud = new StateTemplate(
             "world_hud", templateStore.Get(worldHudTemplatePath),
-            new System.Drawing.RectangleF(0.90f, 0.78f, 0.10f, 0.20f), threshold: 0.85);
+            new System.Drawing.RectangleF(0.82f, 0.70f, 0.18f, 0.30f), threshold: 0.80,
+            scaleMode: TemplateScaleMode.Normalized);
 
 
 
@@ -211,7 +216,8 @@ public partial class App : Application
                 {
                     new LoginScreenTemplate("username", usernameTemplatePath),
                     new LoginScreenTemplate("password", passwordTemplatePath),
-                    new LoginScreenTemplate("login_button", loginButtonTemplatePath),
+                    // 登录按钮需要运行时尺度：1771×993 固定 1.0 为 0.5615，动态尺度为 0.8767
+                    new LoginScreenTemplate("login_button", loginButtonTemplatePath, UseRuntimeScale: true),
                     new LoginScreenTemplate("login_anchor", loginAnchorTemplatePath),
                     new LoginScreenTemplate("server_select", serverSelectTemplatePath),
                     new LoginScreenTemplate("character_login", characterLoginTemplatePath),

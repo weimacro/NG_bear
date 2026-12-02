@@ -20,7 +20,8 @@ namespace NG_bear.Tests
             int confirmMiss = 1,
             double adaptiveScale = 0,
             IReadOnlyList<double>? scales = null,
-            RectangleF? roi = null)
+            RectangleF? roi = null,
+            bool useRuntimeScale = false)
             => new(new TemplateProbeConfig
             {
                 Image = template,
@@ -30,6 +31,7 @@ namespace NG_bear.Tests
                 ConfirmMissFrames = confirmMiss,
                 AdaptiveSearchScale = adaptiveScale,
                 Scales = scales ?? Array.Empty<double>(),
+                UseRuntimeScale = useRuntimeScale,
             });
 
         [Fact]
@@ -113,6 +115,24 @@ namespace NG_bear.Tests
 
             probe.Tick(frame, matcher); // 重新回到全图定位
             Assert.Equal(200, matcher.LastWidth);
+
+            probe.Dispose();
+        }
+
+        [Fact]
+        public void UseRuntimeScale_UsesViewportScale()
+        {
+            using var template = Template(20, 20);
+            using var small = new Mat(533, 952, MatType.CV_8UC3, Scalar.All(0));
+            using var reference = new Mat(1067, 1904, MatType.CV_8UC3, Scalar.All(0));
+            var matcher = new FakeMatcher(0.9, 0.9);
+            var probe = CreateProbe(template, useRuntimeScale: true);
+
+            probe.Tick(small, matcher);
+            Assert.Equal(10, matcher.LastTemplateWidth); // 20 * 0.5
+
+            probe.Tick(reference, matcher);
+            Assert.Equal(20, matcher.LastTemplateWidth); // 参考尺寸回到原模板
 
             probe.Dispose();
         }

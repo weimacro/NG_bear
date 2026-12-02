@@ -13,7 +13,8 @@ namespace NG_bear.core.Recognition
     public sealed record LoginScreenTemplate(
         string Id,
         string Path,
-        double Threshold = 0.8);
+        double Threshold = 0.8,
+        bool UseRuntimeScale = false);
 
     /// <summary>
     /// 登录界面识别器：独立于状态机与 HUD，只负责回答「现在是不是登录界面」和「按钮贴哪里」。
@@ -294,6 +295,7 @@ namespace NG_bear.core.Recognition
                 {
                     Image = store.Get(template.Path),
                     Threshold = template.Threshold,
+                    UseRuntimeScale = template.UseRuntimeScale,
                     AdaptiveSearchScale = SearchRectScale,
                     AdaptiveResetMisses = RoiResetTicks,
                     ConfirmHitFrames = 1,
