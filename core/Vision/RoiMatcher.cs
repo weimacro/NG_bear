@@ -31,21 +31,23 @@ namespace NG_bear.core.Vision
         /// <summary>
         /// 在 ROI 内按运行时尺度缩放模板后匹配（小图标 / 大模板通用）。
         /// 返回值与 <see cref="Find"/> 一致：X/Y 相对 ROI 左上角。
+        /// 传入 <paramref name="cache"/> 时复用缩放后的模板，避免每帧重复缩放。
         /// </summary>
         public static MatchResult Find(Mat frame, Mat template, RectangleF? roi,
-            double threshold, double scale, ITemplateMatcher matcher)
+            double threshold, double scale, ITemplateMatcher matcher,
+            ScaledTemplateCache? cache = null)
         {
             if (frame.Empty() || template.Empty()) return new MatchResult();
             if (Math.Abs(scale - 1.0) < 1e-6)
                 return Find(frame, template, roi, threshold, matcher);
 
             if (roi is not RectangleF relative)
-                return FindScaled(frame, template, scale, threshold, matcher);
+                return FindScaled(frame, template, scale, threshold, matcher, cache);
 
             using Mat? sub = Crop(frame, relative, out _, out _);
             if (sub == null || sub.Empty()) return new MatchResult();
 
-            return FindScaled(sub, template, scale, threshold, matcher);
+            return FindScaled(sub, template, scale, threshold, matcher, cache);
         }
 
         /// <summary>
@@ -110,8 +112,11 @@ namespace NG_bear.core.Vision
         }
 
         private static MatchResult FindScaled(Mat search, Mat template, double scale,
-            double threshold, ITemplateMatcher matcher)
+            double threshold, ITemplateMatcher matcher, ScaledTemplateCache? cache)
         {
+            if (cache != null)
+                return matcher.Find(search, cache.GetScaled(template, scale), threshold);
+
             var size = new OpenCvSharp.Size(
                 Math.Max(1, (int)Math.Round(template.Width * scale)),
                 Math.Max(1, (int)Math.Round(template.Height * scale)));

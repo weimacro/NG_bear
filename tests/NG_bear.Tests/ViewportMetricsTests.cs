@@ -30,6 +30,43 @@ namespace NG_bear.Tests
             Assert.False(metrics.IsClamped);
         }
 
+        [Theory]
+        [InlineData(1600, 900, 0.840336)]
+        [InlineData(1920, 1080, 1.008403)]
+        public void CommonResolutions_AreNotSuspect(
+            int width, int height, double expectedPrimaryScale)
+        {
+            using var frame = new Mat(height, width, MatType.CV_8UC3, Scalar.All(0));
+
+            ViewportMetrics metrics = ViewportMetrics.FromFrame(frame);
+
+            Assert.Equal(expectedPrimaryScale, metrics.PrimaryScale, 6);
+            Assert.False(metrics.IsClamped);
+            Assert.False(metrics.IsAspectMismatch);
+            Assert.False(metrics.IsSuspect);
+        }
+
+        [Fact]
+        public void NonProportionalSize_FlagsAspectMismatch()
+        {
+            // 1771×1080：ScaleX≈0.9301，ScaleY≈1.0122，偏差约 8.8%
+            using var frame = new Mat(1080, 1771, MatType.CV_8UC3, Scalar.All(0));
+
+            ViewportMetrics metrics = ViewportMetrics.FromFrame(frame);
+
+            Assert.True(metrics.AspectDeviation > 0.01);
+            Assert.True(metrics.IsAspectMismatch);
+            Assert.True(metrics.IsSuspect);
+            Assert.Contains("suspect=True", metrics.Describe(), StringComparison.Ordinal);
+            Assert.Contains("aspect=", metrics.Describe(), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ReferenceDescription_UsesCaptureReferenceSize()
+        {
+            Assert.Equal("参考画面：1904x1067", ViewportMetrics.ReferenceDescription);
+        }
+
         [Fact]
         public void BelowSupportedRange_ClampsPrimaryButKeepsRawValues()
         {

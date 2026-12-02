@@ -59,6 +59,11 @@ namespace NG_bear.core.Recognition
         private long _lastErrorLogAt;
         private bool _disposed;
         private bool _scaleWarningActive;
+        private bool _referenceLogged;
+        private ViewportMetrics? _lastViewport;
+
+        // 同一模板 + 尺度只缩放一次；识别循环单线程使用，Dispose 时统一释放
+        private readonly ScaledTemplateCache _scaledTemplates = new();
 
         // chat_open 上次命中的位置（整帧像素坐标）；null 表示下次要全图扫描
         private Rectangle? _chatOpenBounds;
@@ -101,6 +106,13 @@ namespace NG_bear.core.Recognition
             _missStreak = 0;
             _chatOpenBounds = null;
             _chatOpenMisses = 0;
+
+            if (!_referenceLogged)
+            {
+                _referenceLogged = true;
+                _logService.Detail("视觉尺度", ViewportMetrics.ReferenceDescription);
+            }
+
             _cts = new CancellationTokenSource();
             _loopTask = Task.Run(() => RunAsync(_cts.Token));
         }
@@ -158,7 +170,8 @@ namespace NG_bear.core.Recognition
             long now = _timeProvider.GetTimestamp();
             ViewportMetrics viewport = ViewportMetrics.FromFrame(frame);
             double scale = viewport.PrimaryScale;
-            LogScaleIfClamped(viewport);
+            LogViewportIfChanged(viewport);
+            LogScaleIfSuspect(viewport);
 
             // 1) 先找关闭图标（固定左下 ROI，成本最低）
             MatchResult closed = Find(frame, _chatClosed, scale);
@@ -311,15 +324,9 @@ namespace NG_bear.core.Recognition
 
         private MatchResult FindScaled(Mat search, StateTemplate template, double scale)
         {
-            if (scale == 1.0)
-                return _matcher.Find(search, template.Image, template.Threshold);
-
-            var size = new OpenCvSharp.Size(
-                Math.Max(1, (int)Math.Round(template.Image.Width * scale)),
-                Math.Max(1, (int)Math.Round(template.Image.Height * scale)));
-            using var scaled = new Mat();
-            Cv2.Resize(template.Image, scaled, size, 0, 0, InterpolationFlags.Linear);
-            return _matcher.Find(search, scaled, template.Threshold);
+            // 统一走 RoiMatcher：尺度缩放 + 缓存复用都在同一入口完成
+            return RoiMatcher.Find(
+                search, template.Image, null, template.Threshold, scale, _matcher, _scaledTemplates);
         }
 
         private static MatchResult Better(MatchResult current, MatchResult candidate)
@@ -373,9 +380,25 @@ namespace NG_bear.core.Recognition
                 ? "未执行"
                 : $"{result.Confidence:0.000}({(result.IsFound ? "命中" : "未命中")})";
 
-        private void LogScaleIfClamped(ViewportMetrics viewport)
+        /// <summary>启动后首次 Tick 以及运行中客户区尺寸变化时输出一次尺度快照。</summary>
+        private void LogViewportIfChanged(ViewportMetrics viewport)
         {
-            if (!viewport.IsClamped)
+            if (_lastViewport is ViewportMetrics last &&
+                last.ClientWidth == viewport.ClientWidth &&
+                last.ClientHeight == viewport.ClientHeight)
+                return;
+
+            _lastViewport = viewport;
+            _logService.Detail("视觉尺度",
+                $"当前画面：{viewport.ClientWidth}x{viewport.ClientHeight} " +
+                $"ScaleX：{viewport.ScaleX:0.0000} ScaleY：{viewport.ScaleY:0.0000} " +
+                $"统一尺度：{viewport.PrimaryScale:0.0000}");
+        }
+
+        /// <summary>尺度超出支持范围或 X/Y 偏差 &gt;1% 时告警；恢复正常后重新布防。</summary>
+        private void LogScaleIfSuspect(ViewportMetrics viewport)
+        {
+            if (!viewport.IsSuspect)
             {
                 _scaleWarningActive = false;
                 return;
@@ -385,7 +408,7 @@ namespace NG_bear.core.Recognition
                 return;
 
             _scaleWarningActive = true;
-            _logService.Warning("聊天检测", $"尺度异常：{viewport.Describe()}");
+            _logService.Warning("视觉尺度", $"尺度异常：{viewport.Describe()}");
         }
 
         public void Dispose()
@@ -396,7 +419,8 @@ namespace NG_bear.core.Recognition
             Stop();
             _disposed = true;
 
-            // 模板图归 TemplateStore 所有，这里不 Dispose（以前自己解码自己释放，现在共享同一份）
+            // 模板图归 TemplateStore 所有；只释放本识别器自己的缩放缓存
+            _scaledTemplates.Dispose();
         }
     }
 }

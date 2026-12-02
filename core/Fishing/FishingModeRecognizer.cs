@@ -62,6 +62,7 @@ namespace NG_bear.core.Fishing
         private readonly Mat _worldHud;
         private readonly Mat _chatClosed;
         private readonly Mat _chatOpen;
+        private readonly ScaledTemplateCache _scaledTemplates = new();
 
         private MatchResult _mapMatch = new();
         private long _lastSampleAt;
@@ -111,9 +112,9 @@ namespace NG_bear.core.Fishing
             _mapMatch = RoiMatcher.FindNormalized(
                 frame, _worldHud, WorldHudRoi, WorldHudThreshold, scale, _matcher);
             MatchResult chatClosed = RoiMatcher.Find(
-                frame, _chatClosed, ChatClosedRoi, ChatThreshold, scale, _matcher);
+                frame, _chatClosed, ChatClosedRoi, ChatThreshold, scale, _matcher, _scaledTemplates);
             MatchResult chatOpen = RoiMatcher.Find(
-                frame, _chatOpen, ChatOpenRoi, ChatThreshold, scale, _matcher);
+                frame, _chatOpen, ChatOpenRoi, ChatThreshold, scale, _matcher, _scaledTemplates);
 
             double brightRatio = BrightRatio(frame);
             bool inWorld = brightRatio >= FpsMinBrightRatio;
@@ -241,7 +242,8 @@ namespace NG_bear.core.Fishing
             if (_disposed) return;
             _disposed = true;
 
-            // 模板图归 TemplateStore 持有，这里不释放。
+            // 模板图归 TemplateStore 持有；只释放本识别器的缩放缓存。
+            _scaledTemplates.Dispose();
         }
     }
 

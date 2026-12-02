@@ -3,7 +3,7 @@
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
 > 最后更新：2026-12-02
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 138 / 138 通过（2026-12-02）
+> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 149 / 149 通过（2026-12-02）
 
 ---
 
@@ -227,6 +227,17 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2026-12-02 阶段 2：统一视觉尺度能力
+
+- `ViewportMetrics` 增加 `AspectDeviation` / `IsAspectMismatch`（X/Y 偏差 > 1% 告警）/ `IsSuspect`（夹取或比例异常）/ `ReferenceDescription`；`Describe()` 增加 `aspect=` 与 `suspect=`。参考尺寸仍只来自 `1904×1067`，不使用显示器分辨率。
+- 新增 `core/Vision/ScaledTemplateCache`：按「模板数据指针 + 宽高 + 归一化尺度（3 位小数）」缓存缩放后的模板 Mat；尺度 1.0 直接返回原模板不缓存；容量默认 64，超限整体清空并释放；字典加锁，缓存持有 Mat，调用方不得 Dispose。
+- `RoiMatcher.Find(..., scale, matcher, cache)` 增加可选缓存参数，缩放模板策略统一从这里取模板；`FindNormalized` 保持不缩放模板，两种策略不混用。
+- `ChatWindowMonitor`：通过 `RoiMatcher.Find` 使用缩放缓存，删除每帧 `Cv2.Resize`；启动时输出一次 `[视觉尺度] 参考画面`，首次 Tick 与客户区尺寸变化时输出 `当前画面/ScaleX/ScaleY/统一尺度`；`IsSuspect` 时告警一次，恢复后重新布防；Dispose 释放缓存。
+- `FishingModeRecognizer`：聊天关闭/打开探针改用统一入口 + 缩放缓存；Dispose 释放缓存。地图图标的归一化 ROI 策略不变。
+- 测试：`ViewportMetricsTests` 新增常见分辨率与非等比异常 4 例；新增 `ScaledTemplateCacheTests` 6 例（同尺度复用、3 位归一化、不同尺度、超限清空并释放、Dispose 后拒绝、非法尺度）；`RoiMatcherTests` 新增缓存复用 1 例。`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 149 / 149 通过（含真实 1771×993 帧验证）。
+- 范围：只建立统一尺度能力并接入聊天/钓鱼现有两个调用方；未迁移 world_hud 状态机、登录、地图、背包、账号切换等模板（阶段 4），未改阈值与坐标对外约定。
+- 回滚：删除 `ScaledTemplateCache` 与对应测试；`RoiMatcher.Find` 去掉 `cache` 参数；`ChatWindowMonitor.FindScaled` 恢复即时 `Cv2.Resize`；删除 `[视觉尺度]` 日志与 `ViewportMetrics` 的 aspect/suspect 字段。
+
 ### 2026-12-02 阶段 1B：聊天打开态 ROI + 钓鱼模式归一化匹配
 
 - 背景：真实 1771×993 帧（`tests/虚拟机测试情况.zip`）确认 `chat_open` 实际位置在客户区归一化 (0.243, 0.666)，原聊天 ROI（y 0.80~1.0）覆盖不到；同时 `world_hud` 地图图标在动态尺度 0.9301 下缩放模板只有 0.7911（低于 0.8），导致钓鱼模式识别长期停在 Unknown、退出等待超时。
@@ -420,7 +431,8 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ### 当前状态
 
 - 基线：`5cc6bf5`（2026-11-21 13:06）；11-21 晚 ~ 11-22 的功能改动与本次文档清理一并提交推送。
-- 测试：138 / 138 通过；构建 0 警告（2026-12-02 阶段 1B 后验证）。
+- 测试：149 / 149 通过；构建 0 警告（2026-12-02 阶段 2 后验证）。
+- 统一尺度能力：`ViewportMetrics` 提供参考尺寸/ScaleX/ScaleY/异常检测；`ScaledTemplateCache` 提供有界缩放缓存；聊天与钓鱼的缩放模板匹配统一走 `RoiMatcher.Find`。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。
 - 钓鱼初版（2026-11-27）已实现：单轮托管 + 自动重抛 3 次；实机验收时按日志指标校准阈值。

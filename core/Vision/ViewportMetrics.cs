@@ -34,6 +34,20 @@ namespace NG_bear.core.Vision
         public bool IsClamped
             => RawPrimaryScale < MinSupportedScale || RawPrimaryScale > MaxSupportedScale;
 
+        /// <summary>X/Y 比例相对偏差，用于识别非等比缩放或异常裁剪。</summary>
+        public double AspectDeviation
+            => Math.Abs(ScaleX - ScaleY) / Math.Max(1e-9, Math.Min(ScaleX, ScaleY));
+
+        /// <summary>X/Y 比例偏差超过 1%：只告警，不强行拉伸模板。</summary>
+        public bool IsAspectMismatch => AspectDeviation > 0.01;
+
+        /// <summary>需要告警的尺度异常：超出支持范围或 X/Y 明显不一致。</summary>
+        public bool IsSuspect => IsClamped || IsAspectMismatch;
+
+        /// <summary>启动日志用的参考尺寸说明（不读取显示器分辨率）。</summary>
+        public static string ReferenceDescription
+            => $"参考画面：{ReferenceWidth}x{ReferenceHeight}";
+
         /// <summary>从实际捕获帧创建尺度快照。</summary>
         public static ViewportMetrics FromFrame(Mat frame)
         {
@@ -44,6 +58,7 @@ namespace NG_bear.core.Vision
         /// <summary>诊断字符串：保留客户端尺寸、原始比例、夹取后比例与异常标记。</summary>
         public string Describe()
             => $"client={ClientWidth}x{ClientHeight} scaleX={ScaleX:0.0000} scaleY={ScaleY:0.0000} " +
-               $"raw={RawPrimaryScale:0.0000} primary={PrimaryScale:0.0000} clamped={IsClamped}";
+               $"raw={RawPrimaryScale:0.0000} primary={PrimaryScale:0.0000} " +
+               $"aspect={AspectDeviation:0.0000} clamped={IsClamped} suspect={IsSuspect}";
     }
 }

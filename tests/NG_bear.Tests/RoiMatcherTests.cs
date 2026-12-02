@@ -76,6 +76,24 @@ namespace NG_bear.Tests
         }
 
         [Fact]
+        public void Find_WithCache_ReusesScaledTemplateAcrossCalls()
+        {
+            using var frame = new Mat(100, 200, MatType.CV_8UC3, Scalar.All(0));
+            using var template = new Mat(20, 10, MatType.CV_8UC3, Scalar.All(0));
+            using var cache = new ScaledTemplateCache();
+            var matcher = new FakeMatcher();
+
+            RoiMatcher.Find(frame, template, null, 0.8, 0.5, matcher, cache);
+            Mat first = matcher.LastTemplate!;
+            RoiMatcher.Find(frame, template, null, 0.8, 0.5, matcher, cache);
+
+            Assert.Same(first, matcher.LastTemplate);
+            Assert.Equal(1, cache.Count);
+            Assert.Equal(5, first.Width);
+            Assert.Equal(10, first.Height);
+        }
+
+        [Fact]
         public void FindNormalized_UpscalesRoiAndMapsHitBackToCurrentFrame()
         {
             using var template = CreatePattern(20, 10, seed: 1);
@@ -124,6 +142,7 @@ namespace NG_bear.Tests
             public int LastHeight { get; private set; }
             public int LastTemplateWidth { get; private set; }
             public int LastTemplateHeight { get; private set; }
+            public Mat? LastTemplate { get; private set; }
 
             public MatchResult Find(Mat bigImage, Mat templateImage,
                 double threshold = 0.8)
@@ -132,6 +151,7 @@ namespace NG_bear.Tests
                 LastHeight = bigImage.Height;
                 LastTemplateWidth = templateImage.Width;
                 LastTemplateHeight = templateImage.Height;
+                LastTemplate = templateImage;
                 return new MatchResult { IsFound = true, Confidence = 1.0 };
             }
         }
