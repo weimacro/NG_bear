@@ -3,7 +3,7 @@
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
 > 最后更新：2026-12-02
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 149 / 149 通过（2026-12-02）
+> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 152 / 152 通过（2026-12-02）
 
 ---
 
@@ -227,6 +227,19 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2026-12-02 阶段 3：统一坐标返回
+
+- `MatchResult` 增加 `Width` / `Height` / `Bounds`，并在类型注释中固化契约：X/Y 是「传入 matcher 的图像」像素坐标；经由 `RoiMatcher` / `TemplateProbe` 返回时必须是当前捕获帧（客户区）坐标，不允许把 ROI 局部坐标直接用于点击或 HUD。
+- `OpenCvTemplateMatcher` 在命中/未命中结果中填充模板宽高，作为尺寸来源。
+- `RoiMatcher.Find`（含运行时尺度重载）把 ROI 偏移加到 X/Y 上，统一返回客户区坐标；`FindNormalized` 同时返回当前帧下的图标尺寸（模板尺寸 × scale）；matcher 未填尺寸时用当前模板兜底。
+- `TemplateProbe`：`Last` 的 X/Y 补上搜索窗口偏移，`LastBounds` 直接取 `Last.Bounds`，两套坐标不再并存。
+- `ChatWindowMonitor`：命中矩形尺寸改用 `MatchResult.Width/Height`，删除按 scale 重算模板宽高的逻辑；局部搜索仍只补像素偏移。
+- `AccountSwitcher`：输入框定位改走 `RoiMatcher.Find`，删除 `roiY` 二次偏移，点击 Y 直接使用客户区坐标；横坐标仍取客户区中心。
+- HUD 坐标检查：`LoginScreenMonitor` 锚点来自 `TemplateProbe.LastBounds`（客户区像素），`AccountHudView` 在跟随客户区的 HUD 窗口内布局，`HudWindowFollower` 负责客户区→屏幕位置；全链路一致，未改 HUD 逻辑。
+- 测试：`RoiMatcherTests` 新增 ROI 偏移 2 例并补充 `FindNormalized` 尺寸断言；`TemplateProbeTests` 新增 `Last`/`LastBounds` 客户区坐标 1 例。`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 152 / 152 通过（含真实 1771×993 帧验证）。
+- 范围：只统一坐标契约；未迁移模板尺度（阶段 4）、未改阈值、未改 HUD/点击行为。
+- 回滚：`MatchResult` 去掉宽高/Bounds；`RoiMatcher` 恢复 ROI 局部坐标；`TemplateProbe` 恢复 `LastBounds` 自行拼接；`ChatWindowMonitor` 恢复按 scale 计算尺寸；`AccountSwitcher` 恢复 `roiY + match.Y`。
+
 ### 2026-12-02 阶段 2：统一视觉尺度能力
 
 - `ViewportMetrics` 增加 `AspectDeviation` / `IsAspectMismatch`（X/Y 偏差 > 1% 告警）/ `IsSuspect`（夹取或比例异常）/ `ReferenceDescription`；`Describe()` 增加 `aspect=` 与 `suspect=`。参考尺寸仍只来自 `1904×1067`，不使用显示器分辨率。
@@ -431,7 +444,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ### 当前状态
 
 - 基线：`5cc6bf5`（2026-11-21 13:06）；11-21 晚 ~ 11-22 的功能改动与本次文档清理一并提交推送。
-- 测试：149 / 149 通过；构建 0 警告（2026-12-02 阶段 2 后验证）。
+- 测试：152 / 152 通过；构建 0 警告（2026-12-02 阶段 3 后验证）。
 - 统一尺度能力：`ViewportMetrics` 提供参考尺寸/ScaleX/ScaleY/异常检测；`ScaledTemplateCache` 提供有界缩放缓存；聊天与钓鱼的缩放模板匹配统一走 `RoiMatcher.Find`。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。

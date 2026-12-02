@@ -191,24 +191,21 @@ namespace NG_bear.core.Account
         /// </summary>
         private InputBox? LocateInputBox(Mat bigImage, Mat template, string label, double clickYRatio)
         {
-            // 输入框只在画面中间偏上区域找：用统一的比例 ROI 裁剪，避免各处手写 clamp
-            using Mat? roi = RoiMatcher.Crop(
-                bigImage, new System.Drawing.RectangleF(0.3f, 0.3f, 0.4f, 0.4f),
-                out _, out int roiY);
-            if (roi == null || roi.Empty())
-                return null;
+            // 输入框只在画面中间偏上区域找：用统一的比例 ROI，避免各处手写 clamp。
+            // RoiMatcher 返回客户区像素坐标（X/Y 已加 ROI 偏移），点击点直接用，不再二次换算。
+            var inputRoi = new System.Drawing.RectangleF(0.3f, 0.3f, 0.4f, 0.4f);
 
             // 模板匹配：找到输入框右端的竖条，纵向位置按比例换算到目标输入框内部。
             // 原尺寸模板没命中时，再用缩放模板兜底（窗口尺寸变过的情况）
             Mat usedTemplate = template;
-            var match = _matcher.Find(roi, template, StandardThreshold);
+            var match = RoiMatcher.Find(bigImage, template, inputRoi, StandardThreshold, _matcher);
             if (!match.IsFound)
             {
                 bool isUserTemplate = ReferenceEquals(template, _usernameTemplate);
                 foreach (var (_, user, pass) in _scaledTemplates)
                 {
                     var scaled = isUserTemplate ? user : pass;
-                    match = _matcher.Find(roi, scaled, StandardThreshold);
+                    match = RoiMatcher.Find(bigImage, scaled, inputRoi, StandardThreshold, _matcher);
                     if (match.IsFound)
                     {
                         usedTemplate = scaled;
@@ -221,7 +218,7 @@ namespace NG_bear.core.Account
                 return null;
 
             int clickX = bigImage.Width / 2;
-            int clickY = roiY + match.Y + (int)Math.Round(usedTemplate.Height * clickYRatio);
+            int clickY = match.Y + (int)Math.Round(usedTemplate.Height * clickYRatio);
 
             _logService.Detail("账号切换",
                 $"模板定位「{label}」：点击点=({clickX},{clickY})，置信度={match.Confidence:F3}");

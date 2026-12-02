@@ -3,6 +3,7 @@ using NG_bear.core.Vision;
 using OpenCvSharp;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using Xunit;
 
 namespace NG_bear.Tests
@@ -18,16 +19,38 @@ namespace NG_bear.Tests
             int confirmHit = 1,
             int confirmMiss = 1,
             double adaptiveScale = 0,
-            IReadOnlyList<double>? scales = null)
+            IReadOnlyList<double>? scales = null,
+            RectangleF? roi = null)
             => new(new TemplateProbeConfig
             {
                 Image = template,
+                Roi = roi,
                 Threshold = 0.8,
                 ConfirmHitFrames = confirmHit,
                 ConfirmMissFrames = confirmMiss,
                 AdaptiveSearchScale = adaptiveScale,
                 Scales = scales ?? Array.Empty<double>(),
             });
+
+        [Fact]
+        public void LastAndLastBounds_AreFullFrameCoordinates()
+        {
+            using var template = Template(20, 20);
+            using var frame = new Mat(200, 200, MatType.CV_8UC3, Scalar.All(0));
+            var matcher = new FakeMatcher(0.9);
+            var probe = CreateProbe(template, roi: new RectangleF(0.5f, 0.5f, 0.5f, 0.5f));
+
+            probe.Tick(frame, matcher);
+
+            // FakeMatcher 返回 ROI 内 (10,20)，加 ROI 偏移 (100,100)
+            Assert.Equal(110, probe.Last.X);
+            Assert.Equal(120, probe.Last.Y);
+            Assert.Equal(20, probe.Last.Width);
+            Assert.Equal(20, probe.Last.Height);
+            Assert.Equal(new Rectangle(110, 120, 20, 20), probe.LastBounds);
+
+            probe.Dispose();
+        }
 
         [Fact]
         public void ConfirmHitFrames_RequiresConsecutiveHits()

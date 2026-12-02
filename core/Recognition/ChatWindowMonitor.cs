@@ -237,10 +237,10 @@ namespace NG_bear.core.Recognition
                     localHit = FindScaled(search, _chatOpen, scale);
                     if (localHit.IsFound)
                     {
-                        _chatOpenBounds = GetBounds(frame, localHit, scale, offsetX, offsetY);
-                        _chatOpenMisses = 0;
                         localHit.X += offsetX;
                         localHit.Y += offsetY;
+                        _chatOpenBounds = GetBounds(frame, localHit);
+                        _chatOpenMisses = 0;
                         return localHit;
                     }
                 }
@@ -259,7 +259,7 @@ namespace NG_bear.core.Recognition
 
             MatchResult full = FindScaled(frame, _chatOpen, scale);
             if (full.IsFound)
-                _chatOpenBounds = GetBounds(frame, full, scale, 0, 0);
+                _chatOpenBounds = GetBounds(frame, full);
             return full;
         }
 
@@ -278,17 +278,14 @@ namespace NG_bear.core.Recognition
             return Rectangle.FromLTRB(left, top, right, bottom);
         }
 
-        /// <summary>命中矩形换算回整帧坐标（模板尺寸按缩放比例还原）。</summary>
-        private Rectangle GetBounds(Mat frame, MatchResult hit, double scale, int offsetX, int offsetY)
+        /// <summary>命中矩形（调用方已补偏移）夹到整帧范围内；尺寸直接取匹配结果的当前坐标尺寸。</summary>
+        private static Rectangle GetBounds(Mat frame, MatchResult hit)
         {
-            int width = Math.Max(1, (int)Math.Round(_chatOpen.Image.Width * scale));
-            int height = Math.Max(1, (int)Math.Round(_chatOpen.Image.Height * scale));
-
             return new Rectangle(
-                Math.Clamp(hit.X + offsetX, 0, frame.Width - 1),
-                Math.Clamp(hit.Y + offsetY, 0, frame.Height - 1),
-                width,
-                height);
+                Math.Clamp(hit.X, 0, frame.Width - 1),
+                Math.Clamp(hit.Y, 0, frame.Height - 1),
+                Math.Max(1, hit.Width),
+                Math.Max(1, hit.Height));
         }
 
         /// <summary>同一帧的两份结果必须一起判定，避免两个独立布尔回调产生中间态。</summary>

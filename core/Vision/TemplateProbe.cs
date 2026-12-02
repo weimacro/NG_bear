@@ -68,7 +68,7 @@ namespace NG_bear.core.Vision
         /// <summary>去抖后的稳定结论。</summary>
         public bool IsHit { get; private set; }
 
-        /// <summary>最近一帧的最佳匹配结果（含置信度）。</summary>
+        /// <summary>最近一帧的最佳匹配结果；X/Y/Width/Height 已换算到客户区像素。</summary>
         public MatchResult Last { get; private set; }
 
         /// <summary>最近一帧命中矩形（客户区像素）；未命中时为 Empty。</summary>
@@ -171,13 +171,16 @@ namespace NG_bear.core.Vision
 
             using var roi = new Mat(frame, new Rect(search.X, search.Y, search.Width, search.Height));
             MatchResult match = matcher.Find(roi, template, _config.Threshold);
+
+            // 对外统一为客户区像素坐标：局部匹配结果补上搜索窗口偏移
+            match.X += search.X;
+            match.Y += search.Y;
+            if (match.Width <= 0) match.Width = template.Width;
+            if (match.Height <= 0) match.Height = template.Height;
+
             if (!match.IsFound) return match;
 
-            bounds = new Rectangle(
-                search.X + match.X,
-                search.Y + match.Y,
-                template.Width,
-                template.Height);
+            bounds = match.Bounds;
             return match;
         }
 

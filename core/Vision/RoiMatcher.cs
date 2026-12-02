@@ -13,8 +13,8 @@ namespace NG_bear.core.Vision
     public static class RoiMatcher
     {
         /// <summary>
-        /// 在 ROI（相对客户区比例，null = 全帧）里匹配模板，返回该 ROI 的匹配结果
-        /// （MatchResult.X/Y 相对 ROI 左上角）。
+        /// 在 ROI（相对客户区比例，null = 全帧）里匹配模板。
+        /// 返回值统一为当前捕获帧像素坐标：X/Y 已加 ROI 偏移，Width/Height 是模板像素尺寸。
         /// </summary>
         public static MatchResult Find(Mat frame, Mat template, RectangleF? roi,
             double threshold, ITemplateMatcher matcher)
@@ -22,15 +22,20 @@ namespace NG_bear.core.Vision
             if (frame.Empty() || template.Empty()) return new MatchResult();
             if (roi is not RectangleF relative) return matcher.Find(frame, template, threshold);
 
-            using Mat? sub = Crop(frame, relative, out _, out _);
+            using Mat? sub = Crop(frame, relative, out int offsetX, out int offsetY);
             if (sub == null || sub.Empty()) return new MatchResult();
 
-            return matcher.Find(sub, template, threshold);
+            MatchResult match = matcher.Find(sub, template, threshold);
+            match.X += offsetX;
+            match.Y += offsetY;
+            EnsureSize(match, template);
+            return match;
         }
 
         /// <summary>
         /// 在 ROI 内按运行时尺度缩放模板后匹配（小图标 / 大模板通用）。
-        /// 返回值与 <see cref="Find"/> 一致：X/Y 相对 ROI 左上角。
+        /// 返回值与 <see cref="Find"/> 一致：X/Y 为当前捕获帧像素坐标（已加 ROI 偏移），
+        /// Width/Height 为缩放后的模板像素尺寸。
         /// 传入 <paramref name="cache"/> 时复用缩放后的模板，避免每帧重复缩放。
         /// </summary>
         public static MatchResult Find(Mat frame, Mat template, RectangleF? roi,
@@ -44,10 +49,13 @@ namespace NG_bear.core.Vision
             if (roi is not RectangleF relative)
                 return FindScaled(frame, template, scale, threshold, matcher, cache);
 
-            using Mat? sub = Crop(frame, relative, out _, out _);
+            using Mat? sub = Crop(frame, relative, out int offsetX, out int offsetY);
             if (sub == null || sub.Empty()) return new MatchResult();
 
-            return FindScaled(sub, template, scale, threshold, matcher, cache);
+            MatchResult match = FindScaled(sub, template, scale, threshold, matcher, cache);
+            match.X += offsetX;
+            match.Y += offsetY;
+            return match;
         }
 
         /// <summary>
@@ -56,7 +64,8 @@ namespace NG_bear.core.Vision
         ///
         /// 适用场景：图标很小，直接缩放模板会因重采样损失特征（实测 world_hud
         /// 在 1771×993 下缩放模板只有 0.7911，归一化后为 0.8180）。
-        /// 返回值 X/Y 是当前帧像素坐标（已加 ROI 偏移），与 <see cref="Find"/> 不同。
+        /// 返回值 X/Y 是当前帧像素坐标（已加 ROI 偏移），Width/Height 是当前帧下的
+        /// 图标像素尺寸（模板尺寸 × scale），与 <see cref="Find"/> 的缩放模板策略一致。
         /// </summary>
         public static MatchResult FindNormalized(Mat frame, Mat template, RectangleF? roi,
             double threshold, double scale, ITemplateMatcher matcher)
@@ -82,11 +91,16 @@ namespace NG_bear.core.Vision
 
             try
             {
+                int currentWidth = Math.Max(1, (int)Math.Round(template.Width * scale));
+                int currentHeight = Math.Max(1, (int)Math.Round(template.Height * scale));
+
                 if (Math.Abs(scale - 1.0) < 1e-6)
                 {
                     MatchResult direct = matcher.Find(search, template, threshold);
                     direct.X += offsetX;
                     direct.Y += offsetY;
+                    if (direct.Width <= 0) direct.Width = currentWidth;
+                    if (direct.Height <= 0) direct.Height = currentHeight;
                     return direct;
                 }
 
@@ -103,6 +117,8 @@ namespace NG_bear.core.Vision
                 MatchResult match = matcher.Find(upscaled, template, threshold);
                 match.X = (int)Math.Round(match.X * scale) + offsetX;
                 match.Y = (int)Math.Round(match.Y * scale) + offsetY;
+                match.Width = currentWidth;
+                match.Height = currentHeight;
                 return match;
             }
             finally
@@ -115,7 +131,12 @@ namespace NG_bear.core.Vision
             double threshold, ITemplateMatcher matcher, ScaledTemplateCache? cache)
         {
             if (cache != null)
-                return matcher.Find(search, cache.GetScaled(template, scale), threshold);
+            {
+                Mat cached = cache.GetScaled(template, scale);
+                MatchResult cachedMatch = matcher.Find(search, cached, threshold);
+                EnsureSize(cachedMatch, cached);
+                return cachedMatch;
+            }
 
             var size = new OpenCvSharp.Size(
                 Math.Max(1, (int)Math.Round(template.Width * scale)),
@@ -123,7 +144,16 @@ namespace NG_bear.core.Vision
 
             using var scaled = new Mat();
             Cv2.Resize(template, scaled, size, 0, 0, InterpolationFlags.Linear);
-            return matcher.Find(search, scaled, threshold);
+            MatchResult match = matcher.Find(search, scaled, threshold);
+            EnsureSize(match, scaled);
+            return match;
+        }
+
+        /// <summary>兼容未填写尺寸的 matcher：至少保证宽高与当前模板一致。</summary>
+        private static void EnsureSize(MatchResult match, Mat template)
+        {
+            if (match.Width <= 0) match.Width = template.Width;
+            if (match.Height <= 0) match.Height = template.Height;
         }
 
         /// <summary>

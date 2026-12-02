@@ -76,6 +76,40 @@ namespace NG_bear.Tests
         }
 
         [Fact]
+        public void Find_WithRoi_ReturnsFullFrameCoordinatesAndSize()
+        {
+            using var frame = new Mat(100, 200, MatType.CV_8UC3, Scalar.All(0));
+            using var template = new Mat(10, 20, MatType.CV_8UC3, Scalar.All(0));
+            var matcher = new FakeMatcher { ResultX = 5, ResultY = 7 };
+
+            MatchResult result = RoiMatcher.Find(
+                frame, template, new RectangleF(0.5f, 0.5f, 0.5f, 0.5f), 0.8, matcher);
+
+            Assert.Equal(105, result.X);   // 5 + ROI 偏移 100
+            Assert.Equal(57, result.Y);    // 7 + ROI 偏移 50
+            Assert.Equal(20, result.Width);
+            Assert.Equal(10, result.Height);
+            Assert.Equal(new Rectangle(105, 57, 20, 10), result.Bounds);
+        }
+
+        [Fact]
+        public void Find_WithRoiAndScale_ReturnsFullFrameCoordinatesAndScaledSize()
+        {
+            using var frame = new Mat(100, 200, MatType.CV_8UC3, Scalar.All(0));
+            using var template = new Mat(10, 20, MatType.CV_8UC3, Scalar.All(0));
+            var matcher = new FakeMatcher { ResultX = 3, ResultY = 4 };
+
+            MatchResult result = RoiMatcher.Find(
+                frame, template, new RectangleF(0.5f, 0.5f, 0.5f, 0.5f), 0.8, 0.5, matcher);
+
+            Assert.Equal(103, result.X);
+            Assert.Equal(54, result.Y);
+            Assert.Equal(10, result.Width);   // 20 * 0.5
+            Assert.Equal(5, result.Height);   // 10 * 0.5
+            Assert.Equal(new Rectangle(103, 54, 10, 5), result.Bounds);
+        }
+
+        [Fact]
         public void Find_WithCache_ReusesScaledTemplateAcrossCalls()
         {
             using var frame = new Mat(100, 200, MatType.CV_8UC3, Scalar.All(0));
@@ -115,6 +149,8 @@ namespace NG_bear.Tests
             Assert.True(result.IsFound);
             Assert.InRange(result.X, 129, 131);
             Assert.InRange(result.Y, 39, 41);
+            Assert.Equal(10, result.Width);
+            Assert.Equal(5, result.Height);
             Assert.True(result.Confidence >= 0.8);
         }
 
@@ -143,6 +179,8 @@ namespace NG_bear.Tests
             public int LastTemplateWidth { get; private set; }
             public int LastTemplateHeight { get; private set; }
             public Mat? LastTemplate { get; private set; }
+            public int ResultX { get; set; }
+            public int ResultY { get; set; }
 
             public MatchResult Find(Mat bigImage, Mat templateImage,
                 double threshold = 0.8)
@@ -152,7 +190,15 @@ namespace NG_bear.Tests
                 LastTemplateWidth = templateImage.Width;
                 LastTemplateHeight = templateImage.Height;
                 LastTemplate = templateImage;
-                return new MatchResult { IsFound = true, Confidence = 1.0 };
+                return new MatchResult
+                {
+                    IsFound = true,
+                    X = ResultX,
+                    Y = ResultY,
+                    Width = templateImage.Width,
+                    Height = templateImage.Height,
+                    Confidence = 1.0,
+                };
             }
         }
     }

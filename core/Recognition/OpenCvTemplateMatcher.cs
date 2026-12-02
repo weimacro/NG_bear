@@ -11,7 +11,15 @@ namespace NG_bear.core.Recognition
                 || templateImage.Width > bigImage.Width
                 || templateImage.Height > bigImage.Height)
             {
-                return new MatchResult { IsFound = false, X = 0, Y = 0, Confidence = 0 };
+                return new MatchResult
+                {
+                    IsFound = false,
+                    X = 0,
+                    Y = 0,
+                    Width = templateImage.Width,
+                    Height = templateImage.Height,
+                    Confidence = 0,
+                };
             }
 
             // 结果矩阵的尺寸固定，用完必须释放（之前没有 using，每轮都泄漏一块内存）
@@ -30,6 +38,8 @@ namespace NG_bear.core.Recognition
                 IsFound = maxVal >= threshold,
                 X = maxLoc.X,
                 Y = maxLoc.Y,
+                Width = templateImage.Width,
+                Height = templateImage.Height,
                 Confidence = maxVal
             };
         }
