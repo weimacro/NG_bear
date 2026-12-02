@@ -62,16 +62,76 @@ namespace NG_bear.Tests
             Assert.Equal(50, matcher.LastHeight);
         }
 
+        [Fact]
+        public void Find_WithScale_ResizesTemplateBeforeMatching()
+        {
+            using var frame = new Mat(100, 200, MatType.CV_8UC3, Scalar.All(0));
+            using var template = new Mat(20, 10, MatType.CV_8UC3, Scalar.All(0));
+            var matcher = new FakeMatcher();
+
+            RoiMatcher.Find(frame, template, null, 0.8, 0.5, matcher);
+
+            Assert.Equal(5, matcher.LastTemplateWidth);
+            Assert.Equal(10, matcher.LastTemplateHeight);
+        }
+
+        [Fact]
+        public void FindNormalized_UpscalesRoiAndMapsHitBackToCurrentFrame()
+        {
+            using var template = CreatePattern(20, 10, seed: 1);
+            using var frame = new Mat(100, 200, MatType.CV_8UC3, Scalar.All(40));
+
+            // 当前帧按 0.5 尺度渲染：模板实际只有 10×5，放在 (130, 40)
+            using var icon = new Mat();
+            Cv2.Resize(template, icon, new OpenCvSharp.Size(10, 5), 0, 0, InterpolationFlags.Linear);
+            using (var target = new Mat(frame, new Rect(130, 40, 10, 5)))
+                icon.CopyTo(target);
+
+            MatchResult result = RoiMatcher.FindNormalized(
+                frame, template,
+                new RectangleF(0.5f, 0.2f, 0.3f, 0.4f),
+                threshold: 0.8,
+                scale: 0.5,
+                new OpenCvTemplateMatcher());
+
+            Assert.True(result.IsFound);
+            Assert.InRange(result.X, 129, 131);
+            Assert.InRange(result.Y, 39, 41);
+            Assert.True(result.Confidence >= 0.8);
+        }
+
+        private static Mat CreatePattern(int width, int height, int seed)
+        {
+            var mat = new Mat(height, width, MatType.CV_8UC3);
+            var random = new Random(seed);
+
+            for (int y = 0; y < height; y += 2)
+            {
+                for (int x = 0; x < width; x += 2)
+                {
+                    var color = new Scalar(
+                        random.Next(0, 256), random.Next(0, 256), random.Next(0, 256));
+                    Cv2.Rectangle(mat, new Rect(x, y, 2, 2), color, -1);
+                }
+            }
+
+            return mat;
+        }
+
         private sealed class FakeMatcher : ITemplateMatcher
         {
             public int LastWidth { get; private set; }
             public int LastHeight { get; private set; }
+            public int LastTemplateWidth { get; private set; }
+            public int LastTemplateHeight { get; private set; }
 
             public MatchResult Find(Mat bigImage, Mat templateImage,
                 double threshold = 0.8)
 {
                 LastWidth = bigImage.Width;
                 LastHeight = bigImage.Height;
+                LastTemplateWidth = templateImage.Width;
+                LastTemplateHeight = templateImage.Height;
                 return new MatchResult { IsFound = true, Confidence = 1.0 };
             }
         }

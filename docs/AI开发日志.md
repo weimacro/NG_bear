@@ -3,7 +3,7 @@
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
 > 最后更新：2026-12-02
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 131 / 131 通过（2026-12-02）
+> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 138 / 138 通过（2026-12-02）
 
 ---
 
@@ -227,6 +227,19 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2026-12-02 阶段 1B：聊天打开态 ROI + 钓鱼模式归一化匹配
+
+- 背景：真实 1771×993 帧（`tests/虚拟机测试情况.zip`）确认 `chat_open` 实际位置在客户区归一化 (0.243, 0.666)，原聊天 ROI（y 0.80~1.0）覆盖不到；同时 `world_hud` 地图图标在动态尺度 0.9301 下缩放模板只有 0.7911（低于 0.8），导致钓鱼模式识别长期停在 Unknown、退出等待超时。
+- 新增 `RoiMatcher.Find(..., double scale, ...)`：ROI 内按运行时尺度缩放模板后匹配，返回坐标相对 ROI；供钓鱼识别统一取尺度，默认 1.0 调用保持不变。
+- 新增 `RoiMatcher.FindNormalized(...)`：把当前帧 ROI 放大回参考空间（1/scale），用原尺寸模板匹配，再把命中坐标换算回当前帧像素（X/Y 已加 ROI 偏移）；用于小图标避免缩放模板的特征损失。
+- 修改 `App.xaml.cs`：聊天关闭态保持 `(0, 0.80, 0.35, 0.20)`；聊天打开态改为独立 ROI `(0.18, 0.60, 0.14, 0.14)`；钓鱼干扰模板「聊天」同步使用打开态 ROI。`ChatWindowMonitor` 的 open 全图首扫/局部跟踪逻辑不变。
+- 修改 `core/Fishing/FishingModeRecognizer.cs`：每帧从 `ViewportMetrics.PrimaryScale` 取运行时尺度；聊天关闭/打开分别使用独立 ROI 与缩放模板匹配；地图图标改用 `FindNormalized` 归一化匹配，删除固定 `{0.8, 1.0, 1.25}` 多尺度；退出超时调试裁剪增加打开态聊天 ROI。
+- 实测分数（真实 1771×993 帧）：`chat_closed` 动态 0.8821（固定 1.0 为 0.6298）；`chat_open` 新 ROI 固定 1.0 为 0.8487、动态 0.9301 为 0.8185、归一化 0.9192；`world_hud` 固定多尺度最佳 0.56、动态缩放 0.7911、归一化 0.8180；登录界面/关闭态误命中均低于 0.56。开发机 1904×1067 上 `chat_closed`、`world_hud` 仍为 1.0000。
+- 测试：新增 `RoiMatcherTests` 2 例（缩放模板尺寸、归一化 ROI 坐标回算）；新增 `FishingModeRecognizerTests` 4 例（1771×993 关闭态 Normal、打开态新 ROI Normal、打开态在旧 ROI 不被采用、1904×1067 不回归）；新增 `RealVmFrameVerificationTests` 1 例（直接读取 `tests/虚拟机测试情况` 的真实 1771×993 帧，跑生产匹配与钓鱼模式识别路径；本地缺帧时自动跳过）。`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 138 / 138 通过。
+- 真实帧生产路径验证（C# / OpenCvSharp，非 Python 近似）：关闭态帧 `chat_closed` 命中 0.8821、地图归一化 0.8180，连续确认后 `State=Normal`、`ChatSource=关闭态`；打开态帧 `chat_open` 固定 1.0 命中 0.8487、动态 0.9301 命中 0.8185、地图归一化 0.8180，连续确认后 `State=Normal`、`ChatSource=打开态`。
+- 范围：仅阶段 1B 聊天 ROI 与钓鱼模式尺度；未改 `GameStateMachine` 主逻辑、账号切换、坐标 OCR 阈值、HUD 布局、DPI manifest，未降低任何阈值。
+- 回滚：删除 `RoiMatcher.Find(scale)` / `FindNormalized` 与 `FishingModeRecognizerTests.cs`、新增的 `RoiMatcherTests` 用例；`App.xaml.cs` 恢复共享 `chatRoi`；`FishingModeRecognizer` 恢复固定多尺度 `TemplateProbe` 与 `ChatRoi`。
+
 ### 2026-12-02 固化 AI 协作硬性规则（变更日志 / 范围 / 休息叫停）
 
 - 在第 0.1 节新增 9 条硬性交付规则：改代码必须记变更日志、严格按批准范围执行、完成即构建与全量测试、数据不得伪造、测试验证实际行为、日志低噪声且可诊断、阶段结束即停、连续对话十几轮主动提醒休息、状态异常立即叫停。
@@ -407,7 +420,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ### 当前状态
 
 - 基线：`5cc6bf5`（2026-11-21 13:06）；11-21 晚 ~ 11-22 的功能改动与本次文档清理一并提交推送。
-- 测试：131 / 131 通过；构建 0 警告（2026-12-02 阶段 1A 后验证）。
+- 测试：138 / 138 通过；构建 0 警告（2026-12-02 阶段 1B 后验证）。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。
 - 钓鱼初版（2026-11-27）已实现：单轮托管 + 自动重抛 3 次；实机验收时按日志指标校准阈值。
@@ -416,7 +429,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 | 问题 | 影响 | 处理 |
 | --- | --- | --- |
-| `chat_open_template.png` 可能过期 | 聊天识别失败 → 日志 HUD 常显 | 重新截模板并验证 |
+| `chat_open_template.png` 可能过期 | 聊天识别失败 → 日志 HUD 常显 | 1771×993 真帧已验证：固定 1.0 = 0.8487、动态 0.9301 = 0.8185；开发机 1904×1067 需继续观察 |
 | 仅前台识别 | 切走程序识别暂停 | 设计取舍 |
 | 游戏更新改模板/窗口类名 | 识别失效 | 更新 `Assets/Templates` / `GameProfile.MainWindowClass` |
 | 官方启动器更新/进入游戏 | 辅助不参与 | 用户自行进入游戏后再挂载 |
@@ -425,7 +438,8 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | HudManager 过大 | 修改易回归 | 按计划拆分，避免同时改时序 |
 | 钓鱼阈值未实机校准 | 上钩/变色可能误判或漏判 | 按日志“等待上钩指标 / 收杆指标”调 `FishingController` 常量 |
 | 游戏以管理员运行 | SendInput 被 UIPI 阻止，长按无效 | 辅助同样以管理员身份启动 |
-| `world_hud_template.png` 当前不命中 | 状态机模板/ROI 可能过期 | 已不用于钓鱼完成判定；需要时按当前分辨率重截 |
+| `world_hud_template.png` 状态机 ROI 仍偏窄 | InWorld 长线备用证据可能漏检 | 钓鱼模式已改用归一化 ROI（1771×993 实测 0.8180）；状态机 ROI `(0.90,0.78,0.10,0.20)` 与阈值 0.85 未在本次范围内，留待阶段 2/4 |
+| 阶段 1B 已过真实帧匹配，尚未在虚拟机跑完整 UI 流程 | 日志 HUD、状态机联动、钓鱼自动化实机行为未复测 | 用新构建在 1771×993 环境验证聊天开关与钓鱼；`[钓鱼识别]` 地图图标应 ≥0.8，聊天状态应随开关切换 |
 | 历史工作区未提交 | 丢失风险 | 已随 2026-11-27 提交解决 |
 
 ### V1 顺序

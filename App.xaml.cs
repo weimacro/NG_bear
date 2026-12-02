@@ -146,13 +146,17 @@ public partial class App : Application
             new System.Drawing.RectangleF(0.25f, 0.05f, 0.50f, 0.25f));
 
         // 聊天按钮在游戏客户区「左下角」（F3 图标），旧配置写在右下角导致世界内状态永远识别不到。
-        // 左下 35% 宽 × 底部 20% 高，覆盖不同分辨率下的聊天按钮位置。
-        var chatRoi = new System.Drawing.RectangleF(0f, 0.80f, 0.35f, 0.20f);
+        // 关闭态：左下 35% 宽 × 底部 20% 高，覆盖不同分辨率下的聊天按钮位置。
+        var chatClosedRoi = new System.Drawing.RectangleF(0f, 0.80f, 0.35f, 0.20f);
+
+        // 打开态：聊天窗标签栏图标实测在客户区 (0.243, 0.666)（1771×993 真帧），
+        // 左下 ROI 覆盖不到；独立 ROI 覆盖实测位置并留余量。
+        var chatOpenRoi = new System.Drawing.RectangleF(0.18f, 0.60f, 0.14f, 0.14f);
 
         var chatOpen = new StateTemplate(
-            "chat_open", templateStore.Get(chatOpenTemplatePath), chatRoi);
+            "chat_open", templateStore.Get(chatOpenTemplatePath), chatOpenRoi);
         var chatClosed = new StateTemplate(
-            "chat_closed", templateStore.Get(chatClosedTemplatePath), chatRoi);
+            "chat_closed", templateStore.Get(chatClosedTemplatePath), chatClosedRoi);
         // 右下快捷栏图标（地图 M 按钮）：世界内稳定存在，作为 fps/ping 失效时的备用证据
         var worldHud = new StateTemplate(
             "world_hud", templateStore.Get(worldHudTemplatePath),
@@ -270,7 +274,7 @@ public partial class App : Application
                 new FishingInterferenceTemplate("地图", mapOpenTemplatePath, null, 0.7),
                 new FishingInterferenceTemplate("背包", bagOpenTemplatePath, null),
                 new FishingInterferenceTemplate("聊天", chatOpenTemplatePath,
-                    new System.Drawing.RectangleF(0f, 0.80f, 0.35f, 0.20f)),
+                    new System.Drawing.RectangleF(0.18f, 0.60f, 0.14f, 0.14f)),
                 new FishingInterferenceTemplate("容器", chestTemplatePath,
                     new System.Drawing.RectangleF(0.30f, 0.04f, 0.40f, 0.22f)),
                 new FishingInterferenceTemplate("熔炉", furnaceTemplatePath,

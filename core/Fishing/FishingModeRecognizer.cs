@@ -40,15 +40,17 @@ namespace NG_bear.core.Fishing
         private const int ExitConfirmMs = 500;
 
         // 右下角地图快捷图标（world_hud）：ROI 先按方案放大，保证图标完整落在区域内。
-        // 实机核对每 1s 的 [钓鱼识别] 日志里的命中分；定位不准时用调试裁剪校准 ROI，不要直接降阈值。
+        // 实机 1771×993 下缩放模板只有 0.7911（低于 0.8），改用「ROI 放大回参考空间 +
+        // 原尺寸模板」归一化匹配，实测 0.8180。定位不准时用调试裁剪校准 ROI，不要直接降阈值。
         private static readonly RectangleF WorldHudRoi = new(0.82f, 0.70f, 0.18f, 0.30f);
         private const double WorldHudThreshold = 0.8;
 
-        // 有限多尺度：覆盖不同分辨率 / UI 缩放；1.0 是模板原尺寸。
-        private static readonly double[] WorldHudScales = { 0.8, 1.0, 1.25 };
+        // 左下角聊天按钮（关闭态）：与状态机使用同一块 ROI（聊天按钮所在的下方区域）。
+        private static readonly RectangleF ChatClosedRoi = new(0f, 0.80f, 0.35f, 0.20f);
 
-        // 左下角聊天按钮：与状态机使用同一块 ROI（聊天按钮所在的下方区域）。
-        private static readonly RectangleF ChatRoi = new(0f, 0.80f, 0.35f, 0.20f);
+        // 聊天打开态图标真实位置在客户区 (0.243, 0.666)（1771×993 实机帧），
+        // 原左下 ROI（y 0.80~1.0）覆盖不到；独立 ROI 覆盖实测位置并留余量。
+        private static readonly RectangleF ChatOpenRoi = new(0.18f, 0.60f, 0.14f, 0.14f);
         private const double ChatThreshold = 0.8;
 
         // 左上角 fps/ping 亮字：与状态机的 fps_ping 像素探针同参数（实测亮像素占比 7~10%）。
@@ -57,10 +59,11 @@ namespace NG_bear.core.Fishing
         private const double FpsBrightness = 190;
 
         private readonly ITemplateMatcher _matcher;
-        private readonly TemplateProbe _mapProbe;
+        private readonly Mat _worldHud;
         private readonly Mat _chatClosed;
         private readonly Mat _chatOpen;
 
+        private MatchResult _mapMatch = new();
         private long _lastSampleAt;
         private FishingModeState _candidate = FishingModeState.Unknown;
         private long _candidateSince;
@@ -75,17 +78,9 @@ namespace NG_bear.core.Fishing
             string chatOpenTemplatePath)
         {
             _matcher = matcher;
+            _worldHud = templateStore.Get(worldHudTemplatePath);
             _chatClosed = templateStore.Get(chatClosedTemplatePath);
             _chatOpen = templateStore.Get(chatOpenTemplatePath);
-            _mapProbe = new TemplateProbe(new TemplateProbeConfig
-            {
-                Image = templateStore.Get(worldHudTemplatePath),
-                Roi = WorldHudRoi,
-                Threshold = WorldHudThreshold,
-                Scales = WorldHudScales,
-                AdaptiveSearchScale = 3,
-                AdaptiveResetMisses = 1,
-            });
         }
 
         /// <summary>已连续确认的稳定结论。</summary>
@@ -110,22 +105,28 @@ namespace NG_bear.core.Fishing
             if (_lastSampleAt != 0 && now - _lastSampleAt < SampleIntervalMs) return State;
             _lastSampleAt = now;
 
-            _mapProbe.Tick(frame, _matcher);
-            MatchResult chatClosed = RoiMatcher.Find(frame, _chatClosed, ChatRoi, ChatThreshold, _matcher);
-            MatchResult chatOpen = RoiMatcher.Find(frame, _chatOpen, ChatRoi, ChatThreshold, _matcher);
+            ViewportMetrics viewport = ViewportMetrics.FromFrame(frame);
+            double scale = viewport.PrimaryScale;
+
+            _mapMatch = RoiMatcher.FindNormalized(
+                frame, _worldHud, WorldHudRoi, WorldHudThreshold, scale, _matcher);
+            MatchResult chatClosed = RoiMatcher.Find(
+                frame, _chatClosed, ChatClosedRoi, ChatThreshold, scale, _matcher);
+            MatchResult chatOpen = RoiMatcher.Find(
+                frame, _chatOpen, ChatOpenRoi, ChatThreshold, scale, _matcher);
 
             double brightRatio = BrightRatio(frame);
             bool inWorld = brightRatio >= FpsMinBrightRatio;
-            bool mapHit = _mapProbe.IsHit;
+            bool mapHit = _mapMatch.IsFound;
             bool chatHit = chatClosed.IsFound || chatOpen.IsFound;
 
             Evidence = new FishingModeEvidence(
                 InWorld: inWorld,
                 BrightRatio: brightRatio,
                 MapHit: mapHit,
-                MapScore: _mapProbe.Last.Confidence,
-                MapX: _mapProbe.LastBounds.X,
-                MapY: _mapProbe.LastBounds.Y,
+                MapScore: _mapMatch.Confidence,
+                MapX: _mapMatch.X,
+                MapY: _mapMatch.Y,
                 ChatHit: chatHit,
                 ChatScore: Math.Max(chatClosed.Confidence, chatOpen.Confidence),
                 ChatSource: chatClosed.IsFound ? "关闭态" : chatOpen.IsFound ? "打开态" : "无");
@@ -170,7 +171,7 @@ namespace NG_bear.core.Fishing
             _candidateSince = 0;
             _lastSampleAt = 0;
             _seenNormal = false;
-            _mapProbe.Reset();
+            _mapMatch = new MatchResult();
         }
 
         /// <summary>一行诊断文本：各区域命中情况与分数。</summary>
@@ -191,7 +192,8 @@ namespace NG_bear.core.Fishing
 
                 Cv2.ImWrite(Path.Combine(directory, $"fishing_frame_{stamp}.png"), frame);
                 SaveRoi(frame, WorldHudRoi, Path.Combine(directory, $"fishing_map_{stamp}.png"));
-                SaveRoi(frame, ChatRoi, Path.Combine(directory, $"fishing_chat_{stamp}.png"));
+                SaveRoi(frame, ChatClosedRoi, Path.Combine(directory, $"fishing_chat_{stamp}.png"));
+                SaveRoi(frame, ChatOpenRoi, Path.Combine(directory, $"fishing_chat_open_{stamp}.png"));
                 SaveRoi(frame, FpsRoi, Path.Combine(directory, $"fishing_fps_{stamp}.png"));
 
                 return directory;
@@ -239,8 +241,7 @@ namespace NG_bear.core.Fishing
             if (_disposed) return;
             _disposed = true;
 
-            // 模板图归 TemplateStore 持有，这里只释放自建的多尺度副本。
-            _mapProbe.Dispose();
+            // 模板图归 TemplateStore 持有，这里不释放。
         }
     }
 
