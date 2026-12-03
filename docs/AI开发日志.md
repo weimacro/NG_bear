@@ -227,6 +227,14 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2026-12-03 安装包实机打包（v0.1.0）
+
+- 安装脚本修复：Inno Setup 6.7.4 不支持 `SetupWindowTitle` 指令，改为在 `InitializeWizard` 中设置 `WizardForm.Caption`。
+- 中文语言文件随仓库提供：新增 `installer/ChineseSimplified.isl`（Inno Setup 6.5+ 官方简体中文消息文件），`[Languages]` 改为引用脚本同目录文件，避免依赖本机 `compiler:Languages` 是否存在。
+- 按 `scripts/publish-release.ps1` 完成 Release 构建 → 164/164 测试通过 → win-x64 Self-contained 发布（565 个文件，586 MB）→ Assets/原生 DLL/版本/x64 校验通过 → Inno 安装包编译成功。
+- 产物：`artifacts/release/NG_bear_Setup_v0.1.0_x64.exe`（154.7 MB）。
+- 回滚：恢复 `.iss` 中的 SetupWindowTitle 写法并移除 `installer/ChineseSimplified.isl` 即可（当前 Inno 版本下会编译失败）。
+
 ### 2026-12-03 实时开关 / 导航顺序 / 独立任务卡片交互
 
 - 实时触发的 ToggleSwitch 换成自定义药丸开关 `AppSwitchCheckBox`（42×24，蓝色轨道 + 圆形滑块），改用 Click 驱动：打开即启动半自动、关闭立即停止，不再被状态回调强制回弹；控制器自行失败 / 完成时才自动关闭。全自动运行中打开会先停自动再切半自动。

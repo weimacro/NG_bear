@@ -34,7 +34,6 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 UsePreviousAppDir=yes
 WizardStyle=modern
-SetupWindowTitle={#MyAppName} 安装程序
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\artifacts\release
@@ -55,7 +54,7 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -89,6 +88,7 @@ begin
     UiFont.Free;
   end;
 
+  WizardForm.Caption := 'NG_bear 安装程序';
   WizardForm.WelcomeLabel1.Caption := '欢迎安装 NG_bear';
   WizardForm.WelcomeLabel2.Caption :=
     'NG_bear 是奶块助手，提供账号管理、地图标点、多开控制、HUD 与自动钓鱼。' + #13#10#13#10 +
