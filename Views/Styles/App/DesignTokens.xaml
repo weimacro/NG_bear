@@ -16,20 +16,20 @@
          ===================================================================== -->
 
     <!-- ===== 背景 / 表面 =====
-         主窗口走 Mica 背景，导航栏与内容区保持透明，让系统材质透出来；
-         卡片使用不透明度较高的深色块，保证在任意壁纸上都有足够对比度。 -->
-    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#00000000" />
-    <SolidColorBrush x:Key="AppSurfaceBackgroundBrush" Color="#00000000" />
-    <!-- 卡片 / 列表面板：比 Mica 略亮一档，形成 BGI 式的分层 -->
-    <SolidColorBrush x:Key="AppCardBackgroundBrush" Color="#F21F1F1F" />
+         导航栏与内容区使用两档不同的深色，明确分区；卡片再亮一档，
+         形成「导航 → 内容 → 卡片」三级层次，不依赖 Mica 也能保证对比度。 -->
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#FF101010" />
+    <SolidColorBrush x:Key="AppSurfaceBackgroundBrush" Color="#FF191919" />
+    <!-- 卡片 / 列表面板：比内容区亮一档 -->
+    <SolidColorBrush x:Key="AppCardBackgroundBrush" Color="#FF232323" />
     <!-- 抬升控件：提示条、上下文小面板 -->
-    <SolidColorBrush x:Key="AppControlBackgroundBrush" Color="#FF2D2D2D" />
+    <SolidColorBrush x:Key="AppControlBackgroundBrush" Color="#FF2E2E2E" />
     <!-- 列表项悬停 -->
-    <SolidColorBrush x:Key="AppHoverBrush" Color="#14FFFFFF" />
+    <SolidColorBrush x:Key="AppHoverBrush" Color="#16FFFFFF" />
     <!-- 更明显的控件悬停（图标选择器、地图网格） -->
-    <SolidColorBrush x:Key="AppControlHoverBrush" Color="#22FFFFFF" />
+    <SolidColorBrush x:Key="AppControlHoverBrush" Color="#26FFFFFF" />
     <!-- 极轻底色（图标选择器外框、状态胶囊） -->
-    <SolidColorBrush x:Key="AppSubtleFillBrush" Color="#0FFFFFFF" />
+    <SolidColorBrush x:Key="AppSubtleFillBrush" Color="#12FFFFFF" />
     <!-- 选中态 / 导航激活态（淡蓝强调） -->
     <SolidColorBrush x:Key="AppSelectedBrush" Color="#334CC2FF" />
     <!-- 静态地图画布：比卡片再深一档 -->
@@ -40,7 +40,7 @@
     <!-- 预览卡片底部的半透明压条 -->
     <SolidColorBrush x:Key="AppScrimBrush" Color="#AA000000" />
     <!-- 卡片内分隔线：比边框更轻，只用来切分设置行 -->
-    <SolidColorBrush x:Key="AppDividerBrush" Color="#12FFFFFF" />
+    <SolidColorBrush x:Key="AppDividerBrush" Color="#16FFFFFF" />
 
     <!-- ===== 首页横幅 =====
          图片替换失败时仍保留一套渐变兜底，文字压暗层保证任何底图上都可读。 -->
@@ -66,7 +66,7 @@
     <SolidColorBrush x:Key="AppTextMutedBrush" Color="#FF8A8A8A" />
 
     <!-- ===== 边框 ===== -->
-    <SolidColorBrush x:Key="AppBorderBrush" Color="#1FFFFFFF" />
+    <SolidColorBrush x:Key="AppBorderBrush" Color="#24FFFFFF" />
     <SolidColorBrush x:Key="AppPreviewBorderBrush" Color="#5500E5FF" />
 
     <!-- ===== 语义色 ===== -->
@@ -93,8 +93,14 @@
     <!-- ===== 尺寸 / 间距 ===== -->
     <sys:Double x:Key="AppControlHeightSmall">28</sys:Double>
 
+    <!-- 统一卡片行：所有「左图标 + 中间文字 + 右操作」卡片共用同一高度 -->
+    <sys:Double x:Key="AppCardRowHeight">64</sys:Double>
+    <sys:Double x:Key="AppCardRowIconSize">36</sys:Double>
+    <Thickness x:Key="AppCardRowPadding">16,0</Thickness>
+    <Thickness x:Key="AppCardRowGap">0,0,0,10</Thickness>
+
     <Thickness x:Key="AppBorderThicknessDefault">1</Thickness>
-    <Thickness x:Key="AppPagePadding">36,16,36,24</Thickness>
+    <Thickness x:Key="AppPagePadding">24,16,24,20</Thickness>
     <Thickness x:Key="AppCardPadding">16</Thickness>
     <Thickness x:Key="AppToolbarMargin">0,0,0,16</Thickness>
     <Thickness x:Key="AppSectionMargin">0,0,0,10</Thickness>

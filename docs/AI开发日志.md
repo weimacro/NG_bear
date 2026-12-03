@@ -227,6 +227,166 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2026-12-03 实时开关 / 导航顺序 / 独立任务卡片交互
+
+- 实时触发的 ToggleSwitch 换成自定义药丸开关 `AppSwitchCheckBox`（42×24，蓝色轨道 + 圆形滑块），改用 Click 驱动：打开即启动半自动、关闭立即停止，不再被状态回调强制回弹；控制器自行失败 / 完成时才自动关闭。全自动运行中打开会先停自动再切半自动。
+- 修复新增导航项选中样式：`SetActiveNav` 补上 NavRealtime / NavTasks / NavHotkeys 的 IsActive 设置。
+- 导航顺序调整：启动 → 实时触发 → 独立任务 → 地图标点 → 快捷键 → 账号管理 → 插件 → 设置。
+- 独立任务卡片展开改为与启动页启动卡片一致：整行卡片头可点击，右侧箭头随展开切换 Up/Down，展开区使用分隔线 + 左侧标题/说明 + 右侧微调框，右边距 40 对齐启动按钮；副标题改为简洁启动教程（先启动辅助，再点启动任务；展开可设置数量与超时）。启动失败时弹出自定义警告对话框说明原因。
+- 文件：`Views/Styles/App/Components.xaml`、`Views/Pages/RealtimeTriggerView.xaml(.cs)`、`Views/Pages/IndependentTaskView.xaml(.cs)`、`Views/Windows/MainWindow.xaml(.cs)`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。开关手感、导航高亮与卡片展开需重启应用验收。
+- 回滚：恢复 ToggleSwitch 与旧卡片布局、导航顺序即可。
+
+### 2026-12-03 交互组件样式统一 + 快捷键页 BGI 布局
+
+- 数字微调框重做（`Views/Controls/NumberSpinner.xaml`）：一个整体圆角输入容器，左侧数字居中，右侧并排的上下箭头（RepeatButton，长按连续调整），样式对齐参考图；独立任务页移除输入框后的「秒」文字。
+- 启动卡片展开区：截图模式下拉框去掉固定 150 宽度，改为跟随文本自适应（右对齐、最小 130）；截图间隔输入框移除后方「毫秒」文字并保持文字居中。
+- 设置页提示时长输入框同步移除后方「秒」文字并保持居中，输入框样式全局一致。
+- 快捷键页完全改为 BGI 风格表格：顶部说明文字、`功能 / 快捷键类型 / 配置快捷键` 表头、可折叠分组（系统控制 / 实时任务）、隔行底色；快捷键类型显示为「全局热键」标签，配置框显示 `< F9 >` 形式，点击进入录入（边框高亮），按组合键立即生效，Esc 取消；分组折叠时箭头旋转。
+- 文件：`Views/Controls/NumberSpinner.xaml`、`Views/Pages/IndependentTaskView.xaml`、`Views/Pages/HotkeySettingsView.xaml(.cs)`、`Views/Windows/MainWindow.xaml`、`Views/Pages/SettingsView.xaml`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。微调框、启动卡片对齐与快捷键表格需重启应用实机验收。
+- 回滚：恢复 NumberSpinner 旧模板、快捷键页旧列表布局及各处固定宽度 / 后缀文字即可。
+
+### 2026-12-03 触发页 / 启动卡片 / 权限与安装程序调整
+
+- 实时触发页去掉卡片底部提示横条，状态并入副标题；开关不再禁用，全自动任务运行时打开开关会先停止自动任务再切到半自动（自由切换）。
+- 独立任务页去掉底部提示横条；三个参数输入框改为右侧带上下箭头的数字微调控件，新增 `Views/Controls/NumberSpinner.xaml(.cs)`（支持输入、回车、失焦校正、长按连续调整）。
+- 启动卡片展开区右侧控件（截图模式、截图间隔、图像捕获按钮）右边距 16 → 40，与卡片头的「启动」按钮右边缘对齐。
+- 启动卡片按钮文案：「挂载辅助」→「启动」，「停止辅助」→「停止」，相关提示文案同步修改。
+- 权限：`app.manifest` 由 `requireAdministrator` 改为 `asInvoker`，默认普通权限启动；仅使用插件时由既有检测逻辑提示以管理员身份重启。启动日志改为普通权限说明（Info）。
+- 安装程序：向导改为简体中文（`ChineseSimplified.isl`），窗口标题、欢迎页 / 完成页文案与微软雅黑字体适配程序风格；卸载显示名改为 NG_bear；README 同步普通权限与标点数据位置说明。
+- 文件：`Views/Pages/RealtimeTriggerView.xaml(.cs)`、`Views/Pages/IndependentTaskView.xaml(.cs)`、`Views/Controls/NumberSpinner.xaml(.cs)`（新增）、`Views/Windows/MainWindow.xaml(.cs)`、`Views/Pages/SettingsView.xaml.cs`、`app.manifest`、`NG_bear.csproj`、`App.xaml.cs`、`installer/NG_bear.iss`、`installer/README.txt`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。界面、普通权限启动与安装向导需实机验收（安装包需 Inno Setup 6 + 中文语言文件）。
+- 回滚：恢复 manifest 为 requireAdministrator、卡片原布局与按钮文案，安装脚本恢复英文语言与旧文案即可。
+
+### 2026-12-03 新增实时触发 / 独立任务 / 快捷键三个页面
+
+- 导航栏新增三项：实时触发（Flash24）、独立任务（Timer24）、快捷键（Keyboard24），页面按需创建。
+- 实时触发页：半自动钓鱼开关，直接复用 `FishingController` 手动模式（玩家抛竿、程序识别上钩并收杆），开关常驻；全自动任务运行中时禁止打开，并提示去「独立任务」停止。
+- 独立任务页：全自动钓鱼启动 / 停止按钮，卡片参数区可展开：钓鱼数量、上钩超时（秒，±1 微调）、钓鱼超时（秒，±1 微调）；启动时校验并夹取范围（数量 1–999，超时 3–300 秒），状态实时显示。
+- `FishingController.Start` 新增 `biteTimeoutMs` / `reelTimeoutMs` 可选参数（默认 30s / 20s，内部夹取 3–300s），原 HUD 控制台调用保持兼容。
+- 新增 `core/Platform/HotkeySettings.cs`：五个已有热键的默认值、用户修改、JSON 持久化（`%AppData%\NG_bear\hotkeys.json`）与变更通知；`VirtualKeys` 补充 F12 / LWin / RWin。
+- 快捷键页：列出主控台、HUD 控制台、标点 HUD、停止任务、样式目录五项，点击按键框按下新组合即生效；录入时抑制旧热键误触发。
+- 主窗口、HUD 控制台、标点 HUD 改为从 `HotkeySettings` 注册热键并监听变更即时重新注册；标题栏 / 首页横幅 / 多开标题 / 标点 HUD 标题中的热键提示同步更新。HUD 控制台键盘钩子的热键判断与抑制也改为读取当前配置。
+- 文件：`Views/Pages/RealtimeTriggerView.xaml(.cs)`、`Views/Pages/IndependentTaskView.xaml(.cs)`、`Views/Pages/HotkeySettingsView.xaml(.cs)`、`core/Platform/HotkeySettings.cs`（新增）、`core/Fishing/FishingController.cs`、`core/Platform/VirtualKeys.cs`、`Views/Windows/MainWindow.xaml(.cs)`、`Views/Windows/HudConsoleWindow.xaml(.cs)`、`Views/Windows/WaypointHudWindow.xaml.cs`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。界面与热键修改需重启应用实机验收。
+- 回滚：删除三个页面与 `HotkeySettings`，恢复各窗口写死的热键注册即可。
+
+### 2026-12-03 滚动条、账号编辑、标点数据与自定义对话框
+
+- 主窗口滚动条默认隐藏：新增 `Views/Controls/ScrollBarAutoHide.cs`，鼠标进入滚动区域或发生滚动时显示，停止滚动 1.2 秒后隐藏；窗口加载及每次页面切换时挂载，不替换 WPF-UI 滚动条样式。
+- 账号页：移除点击密码栏的操作与说明弹窗；「撤回」按钮改名为「取消」；点击编辑行以外区域直接退出编辑，有未保存修改时弹出「保存 / 取消」对话框（保存则写盘，取消恢复原内容）。
+- 标点页默认世界改为「暮色森林」（编号 1）。
+- 标点数据迁入项目：`Assets/waypoints.json`、`Assets/waypoint_folders.json`（从 `%AppData%\NG_bear` 复制），csproj 随构建复制到输出目录，`WaypointService` 改为读写输出目录 `Assets/` 下的这份文件；标点路径 `waypoint_paths.json` 仍在 AppData。
+- 新增统一自定义对话框 `Views/Dialogs/MessageDialog`（FluentWindow，信息 / 警告图标，确定 / 确认 / 保存三套按钮），替换全项目所有 `MessageBox.Show`（启动、账号、标点、图标导入等）。
+- HUD 相关提示不再弹窗：设置页「布局调整」未启动 HUD 时改为页面内警告文字；HUD 运行提示继续走 `NotificationService` 提示条。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。滚动条、编辑交互与对话框需重启应用实机验收。
+- 回滚：删除 `ScrollBarAutoHide` / `MessageDialog`，恢复上述文件原逻辑，并将标点路径改回 AppData 即可。
+
+### 2026-12-03 取消主窗口黑白灰限制
+
+- 恢复主窗口彩色配色：DesignTokens 中强调色、选中色、语义色、路线 / 标记点、预览描边、品牌渐变、横幅兜底渐变全部还原为原来的彩色值。
+- 移除启动时把 WPF-UI 强调色固定为灰色的 `ApplicationAccentColorManager.Apply` 调用，控件强调色回到系统主题色。
+- Emoji 图标渲染不再转灰度；`ImageTone.ToGrayscale` 随之删除（已无调用方）。
+- 保留上一轮的「卡片图标无底色」与「图像保留原色」改动不变。
+- 文件：`Views/Styles/App/DesignTokens.xaml`、`Views/Assets/WaypointIcons.cs`、`App.xaml.cs`；删除 `Views/Assets/ImageTone.cs`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。效果需重启应用实机验收。
+- 回滚：恢复上述文件的灰阶值并重新添加 `ImageTone` 即可。
+
+### 2026-12-03 图像恢复彩色 + 卡片图标去底色
+
+- 图像保留原色：地图底图、首页横幅、多开实时预览恢复彩色；标点图片图标也直接使用原图。删除 `GrayscaleImageConverter`，Emoji 图标仍渲染为灰度位图（图标保持黑白灰）。
+- 卡片左侧图标底座 `AppCardIconTile` 去掉背景色、描边与圆角，只保留 36×36 占位对齐；所有使用该样式的卡片（启动、设置、插件、账号、标点页头部）图标不再带底板。
+- 清理 DesignTokens 中不再使用的 `AppCardIconBackgroundBrush` / `AppCardIconBorderBrush`。
+- 文件：`Views/Assets/MapBackgrounds.cs`、`Views/Assets/WaypointIcons.cs`、`Views/Styles/App/Components.xaml`、`Views/Styles/App/DesignTokens.xaml`、`Views/Windows/MainWindow.xaml(.cs)`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。效果需重启应用实机验收。
+- 回滚：恢复上述文件的灰度转换与图标底座样式即可。
+
+### 2026-12-03 标点页细节修复 + 主窗口灰度主题
+
+- 标点页右上角按钮设置 `Padding="0"`，修复 WPF-UI 按钮默认内边距把 32×32 图标按钮内容压扁的问题；头部新增「删除选中」按钮，支持批量删除并一次撤回。
+- 左侧列表标点图标移除圆形底板；文件夹改用 Segoe Fluent Icons 白色文件夹图标（展开 / 收起两态）。
+- 地图标记外层固定 60×60（避免描边显隐时布局跳动），选中描边由 70 缩到与标记同尺寸 60、线宽 2.5 → 2。
+- 主窗口灰度主题：DesignTokens 中的强调色、选中色、语义色、路线/标记点、徽标与横幅渐变全部改为黑白灰；启动时调用 `ApplicationAccentColorManager.Apply` 把 WPF-UI 强调色固定为灰色。
+- 图标与图片灰度化：新增 `ImageTone.ToGrayscale`（保留 Alpha）与 `WaypointIcons.LoadIcon`（图片转灰度、Emoji 渲染成灰度位图），标点列表、地图标记、图标选择器统一使用；地图底图、首页横幅、多开实时预览同步转灰度。HUD 保持原色，不受影响。
+- 文件：`Views/Pages/WaypointManagerView.xaml(.cs)`、`Views/Controls/WaypointMapControl.xaml(.cs)`、`Views/Controls/WaypointIconPicker.xaml(.cs)`、`Views/Assets/WaypointIcons.cs`、`Views/Assets/MapBackgrounds.cs`、`Views/Assets/ImageTone.cs`（新增）、`Views/Converters/GrayscaleImageConverter.cs`（新增）、`Views/Styles/App/DesignTokens.xaml`、`Views/Styles/App/Components.xaml`、`Views/Windows/MainWindow.xaml(.cs)`、`App.xaml.cs`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。图标与灰度效果需重启应用实机验收。
+- 回滚：还原上述文件，删除新增的 `ImageTone` / `GrayscaleImageConverter` 即可。
+
+### 2026-12-03 标点页地图吃满高度
+
+- 左右布局改为「地图优先」：右侧列改为 Auto，地图宽高都绑定内容区实际高度（`Viewbox` 显式 Width/Height = `WaypointContent.ActualHeight`），保证地图撑满可用高度且始终正方形。
+- 剩余宽度全部给左侧列表，窗口缩放时地图随高度等比变化，列表宽度自动伸缩。
+- 文件：`Views/Pages/WaypointManagerView.xaml`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。界面效果需重启应用实机验收。
+- 回滚：恢复内容区列定义（1.08* / 16 / *）与原来的顶部对齐 Viewbox 即可。
+
+### 2026-12-03 标点页按参考图重排
+
+- 页面结构改为参考图布局：顶部整行「标点列表」标题（右侧添加标点 / 新建文件夹两个图标按钮），其下整行世界筛选（世界名下拉占满剩余宽度 + 90px 世界编号下拉），下方左侧列表、右侧地图。
+- 列表从「面板 + 左强调条」改为独立行卡片：新增 `AppListCardItem` 列表项样式（圆角卡片、行间 6px、悬停提亮、选中淡强调色底 + 强调色描边），行内使用 28px 圆形图标底座 + 名称/坐标两行文字，文件夹展开箭头移到右侧。
+- 地图移除外层卡片，直接以 Viewbox 等比缩放并顶部对齐，与列表同一起始位置。
+- 文件：`Views/Pages/WaypointManagerView.xaml`、`Views/Styles/App/Components.xaml`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。界面效果需重启应用实机验收。
+- 回滚：还原上述两个文件即可。
+
+### 2026-12-03 标点页列表移出浮层 + 标点跟随缩放
+
+- 标点页改回常驻两列布局：左侧 260px 列表卡片、10px 间隔、右侧地图卡片，列表不再以浮层覆盖地图；移除悬停长条按钮、浮层渐显渐隐动画与关闭按钮。
+- 列表头部改为两行避免控件被挤压：第一行为「标点列表」标题 + 添加标点 / 新建文件夹两个 32×32 按钮，第二行为世界名下拉（占满剩余宽度）+ 世界编号下拉（60px）。
+- 地图标点取消反向缩放（移除 `MarkerScale` 与 `SyncMarkerScale`），滚轮放大时标记随地图一起放大；路径线宽仍按倍率反向换算以保持屏幕粗细。
+- 移除地图标点下方的名称文字，只保留图标标记；列表选中后的 1.3 倍放大与强调色描边保留。
+- 文件：`Views/Pages/WaypointManagerView.xaml(.cs)`、`Views/Controls/WaypointMapControl.xaml(.cs)`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。布局与缩放效果需重启应用实机验收。
+- 回滚：还原上述文件，并恢复浮层布局与 `MarkerScale` 反向缩放即可。
+
+### 2026-12-03 复选框修复 + 标点页浮层地图
+
+- 账号表复选框改用自定义模板 `AppTableCheckBox`（固定 20×20，自带描边与勾选态），修复主题复选框在窄列中被裁切、只剩左边框的问题。
+- 标点页改为地图全幅显示，左侧标点列表改为覆盖在地图上的浮层，默认收起，不再挤压地图。
+- 地图左边缘 30px 悬停区：鼠标进入时 12×88 强调色长条按钮 150ms 渐显，离开 250ms 渐隐；点击按钮列表浮层 180ms 渐显并以 20px 位移滑入，面板右上角 X 收起。
+- 列表选中单个标点时，地图对应标记放大到 1.3 倍并显示强调色描边、名称高亮；取消选中、多选或选中文件夹时恢复普通样式。
+- 文件：`Views/Styles/App/Components.xaml`、`Views/Pages/AccountManagerView.xaml`、`Views/Controls/WaypointMapControl.xaml(.cs)`、`Views/Pages/WaypointManagerView.xaml(.cs)`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。悬停动画与标记高亮需重启后实机验收。
+- 回滚：还原上述文件，并移除 `WaypointMapControl.SelectedWaypointId` 与浮层动画代码即可。
+
+### 2026-12-03 页面标题精简 + 标点页去重 + 账号多开
+
+- 移除设置、账号、插件、标点四个页面的顶部标题/说明区（`AppPageTitleText`），由卡片头承担分区标题，页面内容占满可用高度。
+- 标点页：删除独立的世界筛选工具栏与重复操作提示；世界筛选并入左侧「标点列表」卡片头（左栏 268 → 320），完整的右键 / 拖动 / 多选提示改为列表 ToolTip，避免与卡片说明重复。
+- 账号表：复选框列 36 → 48，复选框增加 4 / 12 边距；账号 / 密码 / 备注改为 1.4* / 1.1* / 1.1* 比例分布，账号信息与复选框不再重叠。
+- 账号页新增「多开启动（N）」：按勾选数量，从当前运行中的 `netcraft.exe` 读取客户端路径，批量启动游戏窗口；窗口出现后依次激活并调用 `AccountSwitcher` 填写对应账号。没有运行中的客户端时提示先手动进入一次游戏。
+- 多开启动为顺序填表、同时拉起窗口；受游戏自身多开限制影响，若客户端阻止多实例，状态行会提示窗口未出现。
+- 文件：`Views/Pages/SettingsView.xaml`、`Views/Pages/PluginManagerView.xaml`、`Views/Pages/WaypointManagerView.xaml`、`Views/Pages/AccountManagerView.xaml(.cs)`、`ViewModels/AccountManagerViewModel.cs`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过。界面仍需重启实机窗口验收，多开启动需在实际游戏环境验证。
+- 回滚：恢复各页面顶部标题区、标点页工具栏，移除账号页「多开启动」按钮与 `MultiLaunchSelectedAsync` 即可。
+
+### 2026-12-03 启动页截图设置 + 账号页表格化
+
+- 启动页：卡片标题改为「NG_bear 启动」，移除未启动/已启动状态提示，只保留一个启停按钮；卡片头可点击展开/收起（Chevron 图标同步）。
+- 展开内容新增截图设置：截图模式下拉框（BitBlt / PrintWindow / CopyFromScreen）、截图间隔（毫秒，默认 50，范围 50~1000）、「测试图像捕获」。
+- 测试图像捕获：枚举可见顶层窗口 → 选择目标 → 单帧截图（使用当前截图模式）→ 新窗口预览尺寸与画面。
+- 新增 `CaptureSettings`（持久化到 `%AppData%\NG_bear\capture_settings.json`）：`BitBltScreenCapture` 按设置切换后端；`FrameHub` 按设置间隔取帧；共享帧缓存 TTL 100ms → 40ms，保证默认 50ms 间隔下每轮都能拿到新帧。
+- HUD 布局入口从首页移到设置页；设置页新增「HUD 布局」卡片（调整 / 重置），仍通过 `HudManager` 控制，运行中才能在实机上调整。
+- 账号管理页改为表格：列（勾选 / 账号 / 密码 / 备注 / 操作），双击行进入行内编辑，编辑态显示「保存 / 撤回」；查看态右侧为「切换」。
+- 密码列：查看态点击弹出「修改密码需要清空已存储密码，清空操作不可逆」说明；编辑态需先点「清空密码」并二次确认，才会出现新密码输入框；未清空时保存不改动旧密码。
+- 批量操作：行首复选框 + 卡片头「删除选中（n）」；表格底部「添加账号」展开内联新增行，填写后直接保存。
+- 文件：`core/Capture/CaptureSettings.cs`、`core/Capture/BitBltScreenCapture.cs`、`core/Capture/FrameImage.cs`、`core/Platform/FrameHub.cs`、`core/Window/VisibleWindowCatalog.cs`、`core/Platform/NativeMethods.cs`、`Views/Dialogs/CaptureTargetWindow.*`、`Views/Dialogs/CapturePreviewWindow.*`、`Views/Windows/MainWindow.xaml(.cs)`、`Views/Pages/SettingsView.xaml(.cs)`、`Views/Pages/AccountManagerView.xaml(.cs)`、`ViewModels/AccountManagerViewModel.cs`、`ViewModels/AccountRowViewModel.cs`、`Views/Styles/App/Components.xaml`、`App.xaml.cs`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 164 / 164 通过（新增 CaptureSettings 6 个用例）。界面效果仍需重启实机窗口验收。
+- 回滚：还原上述文件并删除新增的 CaptureSettings / 对话框 / AccountRowViewModel 即可；截图设置文件可保留，旧版本会忽略。
+
+### 2026-12-03 主窗口布局优化与统一卡片
+
+- 主窗口默认尺寸改为 900×600（最小 860×540），导航栏展开宽度 180；所有页面在 900×600 下可滚动使用。
+- 背景分区：导航区 `AppBackgroundBrush`（#101010）、内容区 `AppSurfaceBackgroundBrush`（#191919）、卡片 `AppCardBackgroundBrush`（#232323），导航右侧加 1px 分隔线；页面内边距收紧为 24,16,24,20。
+- 新增统一卡片控件 `Views/Controls/AppCardRow.cs`（`ContentControl` + `Components.xaml` 隐式模板）：固定高 64、左图标 36、中间标题/说明/可选第三行、右侧操作区；设置页、插件页、首页全部改用。
+- 首页：启动与 HUD 布局改为两行统一卡片（状态胶囊 + 启停按钮并入右侧操作区）；横幅压缩到 132；多开控制台头部与卡片同高。
+- 账号页：左侧列表与右侧编辑改为「卡片头（图标 + 标题 + 操作）+ 内容」，新建按钮移入列表卡片头，账号行增加头像图标；标点页同样加卡片头，添加/新建文件夹按钮移入列表卡片头，静态地图包进卡片容器。
+- 列表行高统一为 64（`AppListBoxItemWithAccent`），与卡片行保持一致。
+- 文件：`Views/Styles/App/DesignTokens.xaml`、`Views/Styles/App/Components.xaml`、`Views/Controls/AppCardRow.cs`、`Views/Windows/MainWindow.xaml`、`Views/Pages/SettingsView.xaml`、`Views/Pages/PluginManagerView.xaml`、`Views/Pages/AccountManagerView.xaml`、`Views/Pages/WaypointManagerView.xaml`。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 158 / 158 通过。界面效果尚未在重启后的实机窗口截图验收（当前运行的旧实例未关闭）。
+- 回滚：还原上述 XAML/样式改动并删除 `AppCardRow.cs` 即可恢复旧布局。
+
 ### 2026-12-02 阶段 5：诊断与测试
 
 - 模板自检：新增 `TemplateSelfCheckTests`，校验 15 张模板可加载、尺寸有效，关键模板尺寸与预期一致（9 张 in_world、6 张 login_flow）。
@@ -488,7 +648,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ### 当前状态
 
 - 基线：`5cc6bf5`（2026-11-21 13:06）；11-21 晚 ~ 11-22 的功能改动与本次文档清理一并提交推送。
-- 测试：158 / 158 通过；构建 0 警告（2026-12-02 阶段 5 后验证）。
+- 测试：164 / 164 通过；构建 0 警告（2026-12-03 启动页 / 账号页改造后验证）。
 - 统一尺度能力：`ViewportMetrics` 提供参考尺寸/ScaleX/ScaleY/异常检测；`ScaledTemplateCache` 提供有界缩放缓存；聊天与钓鱼的缩放模板匹配统一走 `RoiMatcher.Find`。
 - 新增功能文件：`Views/Pages/SettingsView`、`Views/Hud/NotificationHudView`、`core/Hud/NotificationService`（随本次提交入库）。
 - HudManager 约 1060 行；原拆分计划已清理，当前没有执行中的拆分计划。
@@ -515,8 +675,10 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 1. 先补齐现有功能（含实机验收 11-22 改动）。
 2. 钓鱼。
-3. 找怪（日常任务）。
-4. 脚本编辑器。
+3. 主窗口 WPF-UI 布局优化（2026-12-03 完成）。
+4. 启动页截图设置 + 账号管理表格化（2026-12-03 完成）。
+5. 找怪（日常任务）：V1 暂缓，需外部训练 YOLO 模型，预定 V3 加入。
+6. 脚本编辑器。
 
 不做：自动登录、自动行走/导航、纯视觉寻路。
 

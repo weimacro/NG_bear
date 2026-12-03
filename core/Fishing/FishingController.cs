@@ -137,6 +137,8 @@ namespace NG_bear.core.Fishing
         private bool _autoCast = true;
         private int _targetCount = 1;
         private int _completedCount;
+        private int _biteTimeoutMs = BiteTimeoutMs;
+        private int _reelTimeoutMs = ReelTimeoutMs;
         private bool _disposed;
 
         // ===== 循环状态（循环线程读写；跨线程读的只有 Phase / StatusText）=====
@@ -216,7 +218,10 @@ namespace NG_bear.core.Fishing
         /// <param name="autoCast">
         /// true = 程序右键抛竿；false = 玩家手动抛竿，程序只负责检测进入钓鱼模式、上钩识别与收杆。
         /// </param>
-        public void Start(bool autoCast = true, int targetCount = 1)
+        /// <param name="biteTimeoutMs">等待上钩超时（毫秒），默认 30 秒。</param>
+        /// <param name="reelTimeoutMs">收杆阶段超时（毫秒），默认 20 秒。</param>
+        public void Start(bool autoCast = true, int targetCount = 1,
+            int biteTimeoutMs = BiteTimeoutMs, int reelTimeoutMs = ReelTimeoutMs)
         {
             if (_disposed || IsRunning) return;
 
@@ -228,6 +233,8 @@ namespace NG_bear.core.Fishing
 
             _autoCast = autoCast;
             _targetCount = Math.Max(1, targetCount);
+            _biteTimeoutMs = Math.Clamp(biteTimeoutMs, 3000, 300_000);
+            _reelTimeoutMs = Math.Clamp(reelTimeoutMs, 3000, 300_000);
             _completedCount = 0;
             CleanupRun();
             ResetRunState();
@@ -642,7 +649,7 @@ namespace NG_bear.core.Fishing
                 return;
             }
 
-            if (now - _waitStartedAt > BiteTimeoutMs)
+            if (now - _waitStartedAt > _biteTimeoutMs)
                 Fail($"等待上钩超时（气泡峰值 {_bitePeakRatio:P1}）");
         }
 
@@ -677,7 +684,7 @@ namespace NG_bear.core.Fishing
                 return;
             }
 
-            if (now - _reelStartedAt > ReelTimeoutMs)
+            if (now - _reelStartedAt > _reelTimeoutMs)
                 Fail("收杆超时");
         }
 

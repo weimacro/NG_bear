@@ -65,6 +65,13 @@ namespace NG_bear.Views.Controls
                 typeof(WaypointMapControl),
                 new PropertyMetadata(null, OnWaypointsChanged));
 
+        public static readonly DependencyProperty SelectedWaypointIdProperty =
+            DependencyProperty.Register(
+                nameof(SelectedWaypointId),
+                typeof(Guid?),
+                typeof(WaypointMapControl),
+                new PropertyMetadata(null, OnSelectedWaypointChanged));
+
         /// <summary>当前世界名，用来挑选地图底图</summary>
         public string WorldName
         {
@@ -90,6 +97,13 @@ namespace NG_bear.Views.Controls
         {
             get => (IReadOnlyList<WaypointPathPoint>?)GetValue(PathPointsProperty);
             set => SetValue(PathPointsProperty, value);
+        }
+
+        /// <summary>列表里选中的标点；对应标记会放大并加描边，为空则全部恢复普通样式</summary>
+        public Guid? SelectedWaypointId
+        {
+            get => (Guid?)GetValue(SelectedWaypointIdProperty);
+            set => SetValue(SelectedWaypointIdProperty, value);
         }
 
         public ObservableCollection<WaypointDisplay> DisplayWaypoints { get; } = new();
@@ -147,6 +161,15 @@ namespace NG_bear.Views.Controls
             if (d is WaypointMapControl control) control.UpdatePositions();
         }
 
+        private static void OnSelectedWaypointChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is not WaypointMapControl control) return;
+
+            foreach (WaypointDisplay item in control.DisplayWaypoints)
+                item.IsSelected = control.SelectedWaypointId != null &&
+                                  item.Id == control.SelectedWaypointId;
+        }
+
         private void UpdatePositions()
         {
             double mapSize = MapSize > 0 ? MapSize : 10000.0;
@@ -166,12 +189,12 @@ namespace NG_bear.Views.Controls
 
                 DisplayWaypoints.Add(new WaypointDisplay
                 {
+                    Id = wp.Id,
+                    IsSelected = SelectedWaypointId == wp.Id,
                     Name = wp.Name,
-                    IconText = WaypointIcons.IsImageIcon(wp.Icon) ? "" : wp.Icon,
-                    IconImage = WaypointIcons.LoadImage(wp.Icon),
+                    IconImage = WaypointIcons.LoadIcon(wp.Icon),
                     UiX = uiX,
-                    UiY = uiY,
-                    MarkerScale = 1.0 / _zoom
+                    UiY = uiY
                 });
             }
         }
@@ -230,7 +253,6 @@ namespace NG_bear.Views.Controls
             MapScale.ScaleX = zoom;
             MapScale.ScaleY = zoom;
             PathLine.StrokeThickness = PathThickness / zoom;
-            SyncMarkerScale();
 
             // 缩放后把同一个地图点挪回鼠标下方，再由 SetTranslate 做边界钳制
             SetTranslate(
@@ -287,13 +309,6 @@ namespace NG_bear.Views.Controls
             MapTranslate.Y = Math.Min(h * (_zoom - 1.0), Math.Max(0.0, y));
         }
 
-        /// <summary>标记反向缩放，保证放大后标记还是原来的大小，不挡地图</summary>
-        private void SyncMarkerScale()
-        {
-            foreach (var item in DisplayWaypoints)
-                item.MarkerScale = 1.0 / _zoom;
-        }
-
         /// <summary>回到 1x：倍率、平移、路径线宽全部复位</summary>
         private void ResetView()
         {
@@ -303,32 +318,31 @@ namespace NG_bear.Views.Controls
             PathLine.StrokeThickness = PathThickness;
             MapTranslate.X = 0;
             MapTranslate.Y = 0;
-            SyncMarkerScale();
         }
     }
 
     /// <summary>标点在画布上的展示副本（坐标已经换算成像素）</summary>
     public class WaypointDisplay : INotifyPropertyChanged
     {
-        private double _markerScale = 1.0;
+        private bool _isSelected;
 
+        public Guid Id { get; set; }
         public string Name { get; set; } = "";
-        public string IconText { get; set; } = "";
         public ImageSource? IconImage { get; set; }
         public bool HasIconImage => IconImage != null;
         public double UiX { get; set; }
         public double UiY { get; set; }
 
-        /// <summary>地图缩放时用来反向缩放标记，恒等于 1/倍率</summary>
-        public double MarkerScale
+        /// <summary>是否被列表选中：选中后地图标记放大并显示描边</summary>
+        public bool IsSelected
         {
-            get => _markerScale;
+            get => _isSelected;
             set
             {
-                if (Math.Abs(_markerScale - value) < 0.0001) return;
+                if (_isSelected == value) return;
 
-                _markerScale = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MarkerScale)));
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
             }
         }
 

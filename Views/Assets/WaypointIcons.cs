@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -20,6 +22,9 @@ namespace NG_bear.Views.Assets
             new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".bmp", ".gif" };
 
         private static readonly Dictionary<string, ImageSource> ImageCache = new();
+
+        // 主窗口使用的灰度图标（图片和 Emoji 都折算成黑白灰）
+        private static readonly Dictionary<string, ImageSource> IconCache = new();
 
         // 内置图标（随程序发布）
         private static readonly string BuiltInDirectory =
@@ -91,6 +96,62 @@ namespace NG_bear.Views.Assets
                 bitmap.EndInit();
                 bitmap.Freeze();
                 return bitmap;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 主窗口专用图标：图片图标与 Emoji 都按原样显示（Emoji 先渲染成位图）。
+        /// HUD 仍用 <see cref="LoadImage"/>。
+        /// </summary>
+        public static ImageSource? LoadIcon(string? icon)
+        {
+            if (string.IsNullOrEmpty(icon)) return null;
+            if (IconCache.TryGetValue(icon, out var cached)) return cached;
+
+            ImageSource? result = IsImageIcon(icon)
+                ? LoadImage(icon)
+                : RenderTextIcon(icon);
+
+            if (result != null) IconCache[icon] = result;
+            return result;
+        }
+
+        /// <summary>把 Emoji 文字渲染成位图；文件字体缺失等异常时返回 null</summary>
+        private static ImageSource? RenderTextIcon(string text)
+        {
+            try
+            {
+                var typeface = new Typeface(
+                    new FontFamily("Segoe UI Emoji"),
+                    FontStyles.Normal,
+                    FontWeights.Normal,
+                    FontStretches.Normal);
+
+                var formatted = new FormattedText(
+                    text,
+                    CultureInfo.CurrentUICulture,
+                    FlowDirection.LeftToRight,
+                    typeface,
+                    56.0,
+                    Brushes.White,
+                    1.0);
+
+                int width = Math.Max(1, (int)Math.Ceiling(formatted.WidthIncludingTrailingWhitespace));
+                int height = Math.Max(1, (int)Math.Ceiling(formatted.Height));
+
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                    dc.DrawText(formatted, new Point(0, 0));
+
+                var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                target.Render(visual);
+                target.Freeze();
+
+                return target;
             }
             catch
             {

@@ -6,203 +6,215 @@
              UseLayoutRounding="True"
              SnapsToDevicePixels="True">
 
-    <Grid Margin="{StaticResource AppPagePadding}">
+    <!-- 布局：顶部整行标题 + 世界筛选，下方左侧标点列表、右侧地图 -->
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 页头：与首页保持同一套标题层级 -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock Text="地图标点" Style="{StaticResource AppPageTitleText}" />
-            <TextBlock Text="按世界整理传送点与资源点，HUD 会随游戏视角实时对齐。"
-                       Style="{StaticResource AppCaptionText}"
-                       Margin="0,6,0,0" />
-        </StackPanel>
+        <!-- 头部：标题靠左，添加标点 / 新建文件夹靠右 -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="标点列表"
+                       Style="{StaticResource AppSectionTitleText}"
+                       VerticalAlignment="Center" />
 
-        <!-- 顶部工具栏：世界筛选 + 新增标点 / 文件夹 -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="{StaticResource AppToolbarMargin}">
-            <ComboBox x:Name="WorldNameCombo"
-                      Width="120" Margin="0,0,10,0"
-                      SelectionChanged="OnWorldChanged" />
-            <ComboBox x:Name="WorldNumCombo"
-                      Width="80" Margin="0,0,20,0"
-                      SelectionChanged="OnWorldChanged" />
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <ui:Button Width="32" Height="32" Margin="0,0,6,0"
+                           Padding="0"
+                           ToolTip="添加标点"
+                           Click="OnAddClick">
+                    <ui:SymbolIcon Symbol="Add24"
+                                   FontSize="15"
+                                   Foreground="{StaticResource AppAccentBrush}" />
+                </ui:Button>
+                <ui:Button Width="32" Height="32"
+                           Padding="0"
+                           ToolTip="新建文件夹"
+                           Click="OnCreateFolderClick">
+                    <ui:SymbolIcon Symbol="Folder24" FontSize="15" />
+                </ui:Button>
+                <ui:Button Width="32" Height="32" Margin="6,0,0,0"
+                           Padding="0"
+                           ToolTip="删除选中"
+                           Click="OnDeleteSelectedClick">
+                    <ui:SymbolIcon Symbol="Delete24" FontSize="15" />
+                </ui:Button>
+            </StackPanel>
+        </Grid>
 
-            <ui:Button Width="38" Margin="0,0,8,0"
-                       ToolTip="添加标点"
-                       Click="OnAddClick">
-                <ui:SymbolIcon Symbol="Add24" />
-            </ui:Button>
-
-            <ui:Button Width="38" Margin="0,0,10,0"
-                       ToolTip="新建文件夹"
-                       Click="OnCreateFolderClick">
-                <ui:SymbolIcon Symbol="Folder24" />
-            </ui:Button>
-
-            <TextBlock Text="右键可编辑 / 删除，拖动可排序，Ctrl / Shift 可多选"
-                       Style="{StaticResource AppStatusText}" />
-        </StackPanel>
-
-        <!-- 主体：左列表，右静态地图 -->
-        <Grid Grid.Row="2">
+        <!-- 世界筛选：世界名占满剩余宽度，编号固定窄列 -->
+        <Grid Grid.Row="1" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="280" />
-                <!-- 固定 10px 列间距，比给左侧套 Margin 更直观，两侧高度也自然对齐 -->
-                <ColumnDefinition Width="10" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="90" />
             </Grid.ColumnDefinitions>
 
-            <!-- 左侧列表：比页面底色再暗一档，圆角包住，和右侧地图区分开 -->
-            <Border Grid.Column="0"
-                    Style="{StaticResource AppCardBorder}"
-                    Padding="8">
-                <Grid>
-                    <ListBox x:Name="WaypointList"
-                             Style="{StaticResource AppStandardListBox}"
-                             ItemContainerStyle="{StaticResource AppListBoxItemWithAccent}"
-                             SelectionMode="Extended"
-                             AllowDrop="True"
-                             SelectionChanged="OnWaypointSelectionChanged"
-                             PreviewMouseLeftButtonDown="OnListPreviewMouseLeftButtonDown"
-                             PreviewMouseRightButtonDown="OnListPreviewMouseRightButtonDown"
-                             PreviewMouseMove="OnListPreviewMouseMove"
-                             DragOver="OnListDragOver"
-                             Drop="OnListDrop"
-                             ContextMenuOpening="OnListContextMenuOpening">
+            <ComboBox x:Name="WorldNameCombo"
+                      Grid.Column="0"
+                      Height="32"
+                      FontSize="{StaticResource AppFontSizeSmall}"
+                      SelectionChanged="OnWorldChanged" />
+            <ComboBox x:Name="WorldNumCombo"
+                      Grid.Column="2"
+                      Height="32"
+                      FontSize="{StaticResource AppFontSizeSmall}"
+                      SelectionChanged="OnWorldChanged" />
+        </Grid>
 
-                        <!-- 文件夹 / 标点共用一套行模板，靠 WaypointRow 的属性区分 -->
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Margin="{Binding RowMargin}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="14" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
+        <!-- 内容区：左侧列表（行卡片），右侧地图。
+             右侧列宽跟随内容区高度，保证地图吃满高度且始终是正方形，剩余宽度全部给列表 -->
+        <Grid Grid.Row="2" x:Name="WaypointContent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0"
-                                               Text="{Binding Chevron}"
-                                               FontSize="{StaticResource AppFontSizeSmall}"
-                                               Foreground="{StaticResource AppTextSecondaryBrush}"
-                                               VerticalAlignment="Center"
-                                               Visibility="{Binding IsFolder, Converter={StaticResource BoolToVis}}" />
+            <Grid Grid.Column="0">
+                <ListBox x:Name="WaypointList"
+                         Margin="0"
+                         Style="{StaticResource AppStandardListBox}"
+                         ItemContainerStyle="{StaticResource AppListCardItem}"
+                         SelectionMode="Extended"
+                         AllowDrop="True"
+                         ToolTip="右键可编辑 / 删除，拖动可排序，Ctrl / Shift 可多选"
+                         SelectionChanged="OnWaypointSelectionChanged"
+                         PreviewMouseLeftButtonDown="OnListPreviewMouseLeftButtonDown"
+                         PreviewMouseRightButtonDown="OnListPreviewMouseRightButtonDown"
+                         PreviewMouseMove="OnListPreviewMouseMove"
+                         DragOver="OnListDragOver"
+                         Drop="OnListDrop"
+                         ContextMenuOpening="OnListContextMenuOpening">
 
-                                    <Grid Grid.Column="1"
-                                          Width="40" Height="40"
-                                          Margin="0,0,10,0"
-                                          VerticalAlignment="Center">
-                                        <Image x:Name="RowIconImage"
-                                               Source="{Binding IconImage}"
-                                               Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                        <TextBlock x:Name="RowIconText"
-                                                   Text="{Binding IconText}"
-                                                   FontSize="32"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
-
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Name}"
-                                                   Style="{StaticResource AppBodyText}"
-                                                   FontWeight="Bold"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Subtitle}"
-                                                   Style="{StaticResource AppCaptionText}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </Grid>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding HasIconImage}" Value="True">
-                                        <Setter TargetName="RowIconText" Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding HasIconImage}" Value="False">
-                                        <Setter TargetName="RowIconImage" Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-
-                        <!-- 右键菜单：按行类型显示对应的操作 -->
-                        <ListBox.ContextMenu>
-                            <ContextMenu>
-                                <MenuItem x:Name="EditWaypointMenuItem" Header="编辑标点" Click="OnEditClick" />
-                                <MenuItem x:Name="DeleteWaypointMenuItem" Header="删除标点" Click="OnDeleteClick" />
-                                <MenuItem x:Name="RenameFolderMenuItem" Header="重命名文件夹" Click="OnRenameFolderClick" />
-                                <MenuItem x:Name="DeleteFolderMenuItem" Header="删除文件夹" Click="OnDeleteFolderClick" />
-                            </ContextMenu>
-                        </ListBox.ContextMenu>
-                    </ListBox>
-
-                    <!-- 删除提示：只在列表底部出现，5 秒后自动消失；期间可以点「撤回」把标点加回来 -->
-                    <Border x:Name="DeleteToast"
-                            Style="{StaticResource AppToastBorder}"
-                            VerticalAlignment="Bottom"
-                            Margin="0,0,0,4"
-                            Visibility="Collapsed">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="3" />
-                            </Grid.RowDefinitions>
-
-                            <!-- 图标 + 提示词 + 按钮 -->
-                            <Grid Grid.Row="0" Margin="10,8,10,7">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="{Binding RowMargin}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <ui:SymbolIcon Grid.Column="0"
-                                               Symbol="Delete24"
+                                <!-- 图标：标点直接用图标本身（无底板）；文件夹用白色 Fluent 图标 -->
+                                <Grid Grid.Column="0"
+                                      Width="28" Height="28"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,10,0">
+                                    <Image Source="{Binding IconImage}"
+                                           Width="24" Height="24"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding HasIconImage, Converter={StaticResource BoolToVis}}" />
+                                    <TextBlock Text="{Binding IconText}"
+                                               FontFamily="Segoe Fluent Icons"
                                                FontSize="16"
+                                               Foreground="{StaticResource AppTextPrimaryBrush}"
+                                               HorizontalAlignment="Center"
                                                VerticalAlignment="Center"
-                                               Margin="0,0,8,0" />
+                                               Visibility="{Binding IsFolder, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
 
-                                <TextBlock x:Name="DeleteToastText"
-                                           Grid.Column="1"
-                                           Text="已删除标点"
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}"
+                                               Style="{StaticResource AppBodyText}"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Subtitle}"
+                                               Style="{StaticResource AppCaptionText}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,1,0,0" />
+                                </StackPanel>
+
+                                <!-- 文件夹展开箭头：标点行不显示 -->
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Chevron}"
                                            FontSize="{StaticResource AppFontSizeCaption}"
+                                           Foreground="{StaticResource AppTextSecondaryBrush}"
                                            VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis"
-                                           Margin="0,0,10,0" />
-
-                                <ui:Button Grid.Column="2"
-                                           Content="撤回"
-                                           Appearance="Primary"
-                                           Padding="10,2"
-                                           Click="OnUndoDeleteClick" />
+                                           Margin="6,0,0,0"
+                                           Visibility="{Binding IsFolder, Converter={StaticResource BoolToVis}}" />
                             </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
 
-                            <!-- 倒计时进度条：贴在提示底边，随剩余时间平滑缩短 -->
-                            <Border Grid.Row="1"
-                                    Background="{StaticResource AppBorderBrush}"
-                                    CornerRadius="0,0,7,7">
-                                <Border x:Name="ToastCountdownBar"
-                                        Background="{StaticResource AppAccentBrush}"
-                                        CornerRadius="0,0,7,7"
-                                        RenderTransformOrigin="0,0.5">
-                                    <Border.RenderTransform>
-                                        <ScaleTransform x:Name="ToastCountdownScale" ScaleX="1" />
-                                    </Border.RenderTransform>
-                                </Border>
-                            </Border>
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem x:Name="EditWaypointMenuItem" Header="编辑标点" Click="OnEditClick" />
+                            <MenuItem x:Name="DeleteWaypointMenuItem" Header="删除标点" Click="OnDeleteClick" />
+                            <MenuItem x:Name="RenameFolderMenuItem" Header="重命名文件夹" Click="OnRenameFolderClick" />
+                            <MenuItem x:Name="DeleteFolderMenuItem" Header="删除文件夹" Click="OnDeleteFolderClick" />
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                </ListBox>
+
+                <!-- 删除提示：只在列表底部出现，5 秒后自动消失 -->
+                <Border x:Name="DeleteToast"
+                        Style="{StaticResource AppToastBorder}"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,4"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="3" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="10,8,10,7">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <ui:SymbolIcon Grid.Column="0"
+                                           Symbol="Delete24"
+                                           FontSize="16"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0" />
+
+                            <TextBlock x:Name="DeleteToastText"
+                                       Grid.Column="1"
+                                       Text="已删除标点"
+                                       FontSize="{StaticResource AppFontSizeCaption}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,10,0" />
+
+                            <ui:Button Grid.Column="2"
+                                       Content="撤回"
+                                       Appearance="Primary"
+                                       Padding="10,2"
+                                       Click="OnUndoDeleteClick" />
                         </Grid>
-                    </Border>
-                </Grid>
-            </Border>
 
-            <!-- 右侧静态地图：Viewbox 让地图在剩余空间里等比居中缩放，
-                 既不会拉成长方形，控件的实际宽高也固定 800，坐标映射不用跟着窗口变 -->
-            <Grid Grid.Column="2">
-                <Viewbox Stretch="Uniform">
-                    <controls:WaypointMapControl x:Name="MapControl" Width="800" Height="800" />
-                </Viewbox>
+                        <Border Grid.Row="1"
+                                Background="{StaticResource AppBorderBrush}"
+                                CornerRadius="0,0,7,7">
+                            <Border x:Name="ToastCountdownBar"
+                                    Background="{StaticResource AppAccentBrush}"
+                                    CornerRadius="0,0,7,7"
+                                    RenderTransformOrigin="0,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="ToastCountdownScale" ScaleX="1" />
+                                </Border.RenderTransform>
+                            </Border>
+                        </Border>
+                    </Grid>
+                </Border>
             </Grid>
+
+            <!-- 右侧地图：宽高都取内容区高度，Viewbox 等比缩放保持正方形 -->
+            <Viewbox Grid.Column="2"
+                     Width="{Binding ActualHeight, ElementName=WaypointContent}"
+                     Height="{Binding ActualHeight, ElementName=WaypointContent}"
+                     Stretch="Uniform">
+                <controls:WaypointMapControl x:Name="MapControl" Width="800" Height="800" />
+            </Viewbox>
         </Grid>
     </Grid>
 </UserControl>

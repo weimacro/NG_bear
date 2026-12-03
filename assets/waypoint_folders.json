@@ -1,0 +1,51 @@
+[
+  {
+    "Id": "57f243d5-20fa-408e-a370-28f706ffea9e",
+    "Name": "寒冰宫殿",
+    "WorldName": "极寒之境",
+    "WorldNumber": 1,
+    "Order": 0
+  },
+  {
+    "Id": "3f24e64a-cb00-4c1c-9ff3-a6687b50cd76",
+    "Name": "火山",
+    "WorldName": "极寒之境",
+    "WorldNumber": 1,
+    "Order": 1
+  },
+  {
+    "Id": "fc135f5f-c64a-4444-ac5b-d1ad88b4fb7e",
+    "Name": "金字塔",
+    "WorldName": "炽热大陆",
+    "WorldNumber": 1,
+    "Order": 0
+  },
+  {
+    "Id": "08de77ea-1095-49af-a67c-708bbe1c2f22",
+    "Name": "狮身人面像",
+    "WorldName": "炽热大陆",
+    "WorldNumber": 1,
+    "Order": 1
+  },
+  {
+    "Id": "b7d78d6c-391e-45eb-ad7d-f01813915d98",
+    "Name": "城堡",
+    "WorldName": "遗忘之境",
+    "WorldNumber": 1,
+    "Order": 0
+  },
+  {
+    "Id": "844ae957-717f-42a8-9c8d-2b750bc952c0",
+    "Name": "熔岩树",
+    "WorldName": "遗忘之境",
+    "WorldNumber": 1,
+    "Order": 1
+  },
+  {
+    "Id": "ea7b1c11-6dc9-439d-95ae-dbcb50fe7fa9",
+    "Name": "新标点",
+    "WorldName": "天空之城",
+    "WorldNumber": 1,
+    "Order": 0
+  }
+]

@@ -10,11 +10,13 @@ namespace NG_bear.core.Capture
     public class BitBltScreenCapture : IScreenCapture, IDisposable
     {
         private readonly IWindowManager _windowManager;
+        private readonly CaptureSettings? _settings;
 
         // 缓存最近一次整帧截图：登录状态机、坐标识别、账号切换共用同一个实例，
-        // 同一小段时间内取图时只真正执行一次 PrintWindow，其余请求从缓存帧裁剪。
-        // 100ms 足够覆盖几路识别的接近同时取图，又不会让画面明显过期。
-        private const int CacheTtlMs = 100;
+        // 同一小段时间内取图时只真正执行一次截图，其余请求从缓存帧裁剪。
+        // 40ms 略小于默认截图间隔 50ms：FrameHub 每轮都能拿到新帧，
+        // 同时仍能合并几路识别模块几乎同时发起的截图请求。
+        private const int CacheTtlMs = 40;
 
         private readonly object _frameLock = new();
         private Mat? _cachedFrame;
@@ -22,9 +24,10 @@ namespace NG_bear.core.Capture
         private IntPtr _cachedHwnd;
 
 
-        public BitBltScreenCapture(IWindowManager windowManager)
+        public BitBltScreenCapture(IWindowManager windowManager, CaptureSettings? settings = null)
         {
             _windowManager = windowManager;
+            _settings = settings;
         }
 
         public Mat Capture(IntPtr windowHandle)
@@ -185,17 +188,51 @@ namespace NG_bear.core.Capture
         /// <summary>
         /// 截取指定窗口的客户区画面，失败返回 null。
         /// 结果图仍然是「客户区坐标系」，Mat 上的坐标即客户区坐标。
+        /// 具体后端由设置决定：BitBlt / PrintWindow / CopyFromScreen。
         /// </summary>
         private Bitmap? CaptureClientArea(IntPtr windowHandle)
         {
-            var windowRect = _windowManager.GetWindowRect(windowHandle);
-            var clientRect = _windowManager.GetClientScreenRect(windowHandle);
+            return (_settings?.Mode ?? CaptureMode.PrintWindow) switch
+            {
+                CaptureMode.CopyFromScreen => CaptureClientFromScreen(windowHandle),
+                CaptureMode.BitBlt => CaptureWindowArea(windowHandle, useBitBlt: true),
+                _ => CaptureWindowArea(windowHandle, useBitBlt: false),
+            };
+        }
 
-            if (windowRect.Width <= 0 || windowRect.Height <= 0) return null;
+        /// <summary>直接从屏幕拷贝整个客户区；要求窗口在前台且未被遮挡。</summary>
+        private Bitmap? CaptureClientFromScreen(IntPtr windowHandle)
+        {
+            var clientRect = _windowManager.GetClientScreenRect(windowHandle);
             if (clientRect.Width <= 0 || clientRect.Height <= 0) return null;
 
-            // PrintWindow 默认画的是「整个窗口」（含标题栏和边框），
-            // 所以先按窗口尺寸开画布，稍后再裁掉非客户区
+            try
+            {
+                var bitmap = new Bitmap(clientRect.Width, clientRect.Height);
+                using (var g = Graphics.FromImage(bitmap))
+                {
+                    g.CopyFromScreen(
+                        clientRect.X, clientRect.Y,
+                        0, 0, bitmap.Size);
+                }
+
+                return bitmap;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 按窗口尺寸画一张图（BitBlt 或 PrintWindow），再裁到客户区。
+        /// PrintWindow 失败时降级 CopyFromScreen；BitBlt 失败同样降级，避免返回纯黑图。
+        /// </summary>
+        private Bitmap? CaptureWindowArea(IntPtr windowHandle, bool useBitBlt)
+        {
+            var windowRect = _windowManager.GetWindowRect(windowHandle);
+            if (windowRect.Width <= 0 || windowRect.Height <= 0) return null;
+
             using var windowBitmap = new Bitmap(windowRect.Width, windowRect.Height);
             using (var g = Graphics.FromImage(windowBitmap))
             {
@@ -203,31 +240,56 @@ namespace NG_bear.core.Capture
                 bool ok;
                 try
                 {
-                    ok = PrintWindow(windowHandle, hdc, PW_RENDERFULLCONTENT);
+                    if (useBitBlt)
+                    {
+                        IntPtr sourceDc = GetWindowDC(windowHandle);
+                        try
+                        {
+                            ok = sourceDc != IntPtr.Zero && BitBlt(
+                                hdc, 0, 0, windowRect.Width, windowRect.Height,
+                                sourceDc, 0, 0, SRCCOPY);
+                        }
+                        finally
+                        {
+                            if (sourceDc != IntPtr.Zero)
+                                ReleaseDC(windowHandle, sourceDc);
+                        }
+                    }
+                    else
+                    {
+                        ok = PrintWindow(windowHandle, hdc, PW_RENDERFULLCONTENT);
+                    }
                 }
                 finally
                 {
                     g.ReleaseHdc(hdc);
                 }
 
-                // PrintWindow 失败时降级用 CopyFromScreen（推流/兼容模式下仍可用）
+                // 两种窗口截图都可能失败（最小化 / 特殊渲染）：统一用屏幕拷贝兜底
                 if (!ok)
-                {
                     g.CopyFromScreen(windowRect.X, windowRect.Y, 0, 0, windowRect.Size);
-                }
             }
 
-            // 裁掉非客户区：保证 Mat 与「客户区屏幕矩形」是同一套坐标系，
-            // 下游的坐标换算（屏幕坐标 = 客户区屏幕偏移 + 文字块坐标）才不会整体偏移
+            return CropToClientArea(windowBitmap, windowHandle, windowRect);
+        }
+
+        /// <summary>
+        /// 裁掉非客户区：保证 Mat 与「客户区屏幕矩形」是同一套坐标系，
+        /// 下游的坐标换算（屏幕坐标 = 客户区屏幕偏移 + 文字块坐标）才不会整体偏移。
+        /// </summary>
+        private Bitmap CropToClientArea(Bitmap windowBitmap, IntPtr windowHandle,
+            Rectangle windowRect)
+        {
+            var clientRect = _windowManager.GetClientScreenRect(windowHandle);
             int offsetX = clientRect.X - windowRect.X;
             int offsetY = clientRect.Y - windowRect.Y;
 
             var area = Rectangle.Intersect(
                 new Rectangle(offsetX, offsetY, clientRect.Width, clientRect.Height),
-                new Rectangle(0, 0, windowRect.Width, windowRect.Height));
+                new Rectangle(0, 0, windowBitmap.Width, windowBitmap.Height));
 
             if (area.Width <= 0 || area.Height <= 0)
-                area = new Rectangle(0, 0, windowRect.Width, windowRect.Height);
+                area = new Rectangle(0, 0, windowBitmap.Width, windowBitmap.Height);
 
             return windowBitmap.Clone(area, windowBitmap.PixelFormat);
         }

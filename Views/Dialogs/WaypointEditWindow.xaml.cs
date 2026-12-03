@@ -129,7 +129,8 @@ namespace NG_bear.Views.Dialogs
             string name = NameBox.Text?.Trim() ?? "";
             if (name.Length == 0)
             {
-                MessageBox.Show(this, "请填写标点名称。", "标点", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageDialog.Show(this, "标点", "请填写标点名称。",
+                    MessageDialogButtons.Ok, MessageDialogIcon.Warning);
                 NameBox.Focus();
                 return;
             }
@@ -165,7 +166,8 @@ namespace NG_bear.Views.Dialogs
             if (box.Value is not double number)
             {
                 value = 0;
-                MessageBox.Show(this, $"{label} 坐标不能为空。", "标点", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageDialog.Show(this, "标点", $"{label} 坐标不能为空。",
+                    MessageDialogButtons.Ok, MessageDialogIcon.Warning);
                 box.Focus();
                 return false;
             }

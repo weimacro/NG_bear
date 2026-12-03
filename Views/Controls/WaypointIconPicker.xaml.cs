@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 
 using NG_bear.Views.Assets;
+using NG_bear.Views.Dialogs;
 
 namespace NG_bear.Views.Controls
 {
@@ -48,13 +49,13 @@ namespace NG_bear.Views.Controls
 
         private static WaypointIconOption CreateOption(string value)
         {
-            bool isImage = WaypointIcons.IsImageIcon(value);
+            // 主窗口只允许黑白灰：Emoji 也先渲染成灰度位图，统一按图片显示
             return new WaypointIconOption
             {
                 Value = value,
-                IsImage = isImage,
-                Image = isImage ? WaypointIcons.LoadImage(value) : null,
-                Text = isImage ? "" : value
+                IsImage = true,
+                Image = WaypointIcons.LoadIcon(value),
+                Text = ""
             };
         }
 
@@ -87,8 +88,10 @@ namespace NG_bear.Views.Controls
 
             if (firstImported == null)
             {
-                MessageBox.Show(Window.GetWindow(this), "无法导入选中的图片。", "图标",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageDialog.Show(Window.GetWindow(this), "图标",
+                    "无法导入选中的图片。",
+                    MessageDialogButtons.Ok,
+                    MessageDialogIcon.Warning);
                 return;
             }
 
@@ -97,8 +100,10 @@ namespace NG_bear.Views.Controls
 
             if (failed > 0)
             {
-                MessageBox.Show(Window.GetWindow(this), $"有 {failed} 张图片导入失败（格式不支持或文件被占用）。", "图标",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageDialog.Show(Window.GetWindow(this), "图标",
+                    $"有 {failed} 张图片导入失败（格式不支持或文件被占用）。",
+                    MessageDialogButtons.Ok,
+                    MessageDialogIcon.Warning);
             }
         }
     }

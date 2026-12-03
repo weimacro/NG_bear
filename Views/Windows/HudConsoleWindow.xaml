@@ -187,7 +187,7 @@
 
                     <Button Grid.Column="1"
                             Content="✕"
-                            ToolTip="关闭（Esc / F6）"
+                            ToolTip="关闭（Esc）"
                             Style="{StaticResource HudConsoleCloseButton}"
                             VerticalAlignment="Center"
                             Click="OnCloseClick" />
@@ -301,7 +301,7 @@
                                            MaxWidth="240"
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                            <TextBlock Text="自动：按设定次数循环抛竿 → 收杆，次数到达或连续失败 3 次停止；手动开关：开启后持续等待你抛竿，每轮完成后继续等待，直到关闭。F12 停止任务"
+                            <TextBlock Text="自动：按设定次数循环抛竿 → 收杆，次数到达或连续失败 3 次停止；手动开关：开启后持续等待你抛竿，每轮完成后继续等待，直到关闭。停止任务热键可在主窗口「快捷键」页查看与修改"
                                        Style="{StaticResource HudOverlayCaptionText}"
                                        TextWrapping="Wrap"
                                        Margin="0,6,0,0" />

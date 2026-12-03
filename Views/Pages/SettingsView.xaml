@@ -2,59 +2,72 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:NG_bear.Views.Controls"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True">
 
     <Grid Margin="{StaticResource AppPagePadding}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-
-        <!-- 页头：与其他页面保持同一套标题层级 -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock Text="设置" Style="{StaticResource AppPageTitleText}" />
-            <TextBlock Text="调整 HUD 提示与辅助行为，改动立即生效。"
-                       Style="{StaticResource AppCaptionText}"
-                       Margin="0,6,0,0" />
-        </StackPanel>
-
-        <ScrollViewer Grid.Row="1"
-                      VerticalScrollBarVisibility="Auto"
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
-                <!-- ===== 功能运行提示 ===== -->
-                <Border Style="{StaticResource AppCardBorder}" Padding="18,16">
-                    <StackPanel>
-                        <TextBlock Text="功能运行提示"
-                                   Style="{StaticResource AppSectionTitleText}" />
-                        <TextBlock Text="功能运行结果（账号填写、标点到达等）会显示在游戏画面顶部。提示为矩形背景，宽度随文字长度变化，固定内边距。"
-                                   Style="{StaticResource AppCaptionText}"
-                                   TextWrapping="Wrap"
-                                   Margin="0,4,0,0" />
+                <TextBlock Text="提示"
+                           Style="{StaticResource AppSectionTitleText}"
+                           Margin="4,2,0,8" />
 
-                        <StackPanel Margin="0,16,0,0">
-                            <TextBlock Text="显示时长"
-                                       Style="{StaticResource AppFieldLabelText}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <ui:TextBox x:Name="DurationInput"
-                                            Width="96"
-                                            MaxLength="2"
-                                            TextAlignment="Center"
-                                            VerticalAlignment="Center"
-                                            PreviewKeyDown="OnDurationInputKeyDown"
-                                            LostFocus="OnDurationInputLostFocus" />
-                                <TextBlock Text="秒"
-                                           Style="{StaticResource AppBodyText}"
-                                           VerticalAlignment="Center"
-                                           Margin="8,0,0,0" />
-                            </StackPanel>
-                            <TextBlock Text="输入 1 ~ 30 的整数，按回车或离开输入框后生效；默认 3 秒。"
-                                       Style="{StaticResource AppCaptionText}"
-                                       Margin="0,6,0,0" />
-                        </StackPanel>
+                <!-- 功能运行提示：左图标、中间说明、右侧输入框 -->
+                <controls:AppCardRow Icon="Timer24"
+                                     Title="提示显示时长"
+                                     Description="游戏画面顶部功能提示的停留时间（1 ~ 30 秒）。">
+                        <ui:TextBox x:Name="DurationInput"
+                                    Width="72"
+                                    Height="32"
+                                    MaxLength="2"
+                                    TextAlignment="Center"
+                                    VerticalContentAlignment="Center"
+                                    PreviewKeyDown="OnDurationInputKeyDown"
+                                    LostFocus="OnDurationInputLostFocus" />
+                    </controls:AppCardRow>
+
+                <TextBlock Text="输入 1 ~ 30 的整数，按回车或离开输入框后生效；默认 3 秒。"
+                           Style="{StaticResource AppCaptionText}"
+                           Margin="4,8,0,0" />
+
+                <TextBlock Text="HUD"
+                           Style="{StaticResource AppSectionTitleText}"
+                           Margin="4,20,0,8" />
+
+                <!-- 原首页的 HUD 布局入口，移动到设置页集中管理 -->
+                <controls:AppCardRow Icon="LayoutRowTwo24"
+                                     Title="HUD 布局"
+                                     Description="在游戏画面上直接拖动、缩放日志与地图面板。">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button x:Name="ResetHudLayoutButton"
+                                   Content="重置位置"
+                                   Appearance="Secondary"
+                                   Height="34"
+                                   Margin="0,0,8,0"
+                                   Visibility="Collapsed"
+                                   Click="OnResetHudLayoutClick" />
+                        <ui:Button x:Name="EditLogLayoutButton"
+                                   Content="调整 HUD 布局"
+                                   Appearance="Secondary"
+                                   Height="34"
+                                   Click="OnEditLogLayoutClick" />
                     </StackPanel>
-                </Border>
+                </controls:AppCardRow>
+
+                <TextBlock Text="需要先启动辅助才能进入布局调整；拖动或缩放后自动保存。"
+                           Style="{StaticResource AppCaptionText}"
+                           Margin="4,8,0,2"
+                           TextWrapping="Wrap" />
+
+                <!-- HUD 未启动时的提示：页面内展示，不弹窗 -->
+                <TextBlock x:Name="HudLayoutHint"
+                           Style="{StaticResource AppCaptionText}"
+                           Foreground="{StaticResource AppWarningBrush}"
+                           Margin="4,6,0,0"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
             </StackPanel>
         </ScrollViewer>
     </Grid>

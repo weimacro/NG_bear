@@ -5,146 +5,333 @@
              UseLayoutRounding="True"
              SnapsToDevicePixels="True">
 
-    <Grid Margin="{StaticResource AppPagePadding}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+    <UserControl.Resources>
+        <!-- 复选框与操作列固定，其余列按比例分布，窗口变宽变窄时不会互相挤压 -->
+        <GridLength x:Key="AccountCheckColumnWidth">48</GridLength>
+        <GridLength x:Key="AccountActionColumnWidth">150</GridLength>
+    </UserControl.Resources>
 
-        <!-- 页头：与首页保持同一套标题层级 -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock Text="账号管理" Style="{StaticResource AppPageTitleText}" />
-            <TextBlock Text="保存多个奶块账号，切换时自动填写账号和密码，登录由你点击完成。"
-                       Style="{StaticResource AppCaptionText}"
-                       Margin="0,6,0,0" />
-        </StackPanel>
+    <Grid Margin="{StaticResource AppPagePadding}"
+          PreviewMouseLeftButtonDown="OnPagePreviewMouseLeftButtonDown">
+        <Border Style="{StaticResource AppCardBorder}" Padding="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-        <!-- 顶部工具栏 -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="{StaticResource AppToolbarMargin}">
-            <ui:Button Content="新建账号"
-                       Width="110"
-                       Margin="0,0,10,0"
-                       Appearance="Primary"
-                       Click="OnAddClick" />
+                <!-- 卡片头：标题 + 批量删除 -->
+                <Grid Grid.Row="0"
+                      Height="{StaticResource AppCardRowHeight}"
+                      Margin="16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-            <TextBlock Text="切换账号走后台消息输入：不激活游戏窗口、不移动鼠标（游戏需运行且未最小化）"
-                       Style="{StaticResource AppStatusText}" />
-        </StackPanel>
+                    <Border Grid.Column="0" Style="{StaticResource AppCardIconTile}">
+                        <ui:SymbolIcon Symbol="Person24"
+                                       FontSize="18"
+                                       Foreground="{StaticResource AppAccentBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                    </Border>
 
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320" />
-                <ColumnDefinition Width="10" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="1"
+                                Margin="12,0,10,0"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="账号表格"
+                                   Style="{StaticResource AppBodyText}"
+                                   FontWeight="SemiBold" />
+                        <TextBlock Text="密码默认隐藏，双击行进入编辑"
+                                   Style="{StaticResource AppCaptionText}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
 
-            <!-- 左侧账号列表 -->
-            <Border Grid.Column="0" Style="{StaticResource AppCardBorder}" Padding="8">
-                <ListBox x:Name="AccountList"
-                         Style="{StaticResource AppStandardListBox}"
-                         ItemContainerStyle="{StaticResource AppListBoxItemWithAccent}"
-                         ItemsSource="{Binding Accounts}"
-                         SelectedItem="{Binding SelectedAccount, Mode=TwoWay}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <ui:Button Height="32"
+                                   Margin="0,0,8,0"
+                                   Appearance="Secondary"
+                                   Content="{Binding MultiLaunchText}"
+                                   IsEnabled="{Binding CanMultiLaunch}"
+                                   Click="OnMultiLaunchClick" />
+                        <ui:Button Height="32"
+                                   Appearance="Danger"
+                                   Content="{Binding DeleteSelectedText}"
+                                   IsEnabled="{Binding HasSelection}"
+                                   Click="OnDeleteSelectedClick" />
+                    </StackPanel>
+                </Grid>
 
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding ListDisplayName}"
-                                               Style="{StaticResource AppBodyText}"
-                                               FontWeight="SemiBold"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding MaskedAccountName}"
-                                               Style="{StaticResource AppCaptionText}"
-                                               Margin="0,2,0,0" />
-                                </StackPanel>
+                <Border Grid.Row="1" Style="{StaticResource AppDividerBorder}" />
 
-                                <Border Grid.Column="1"
-                                        Style="{StaticResource AppStatusBadgeBorder}"
-                                        VerticalAlignment="Center"
-                                        Visibility="{Binding HasPassword, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock Text="已设密码" Style="{StaticResource AppStatusBadgeText}" />
-                                </Border>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </Border>
+                <!-- 表头 -->
+                <Grid Grid.Row="2" Height="34" Margin="12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{StaticResource AccountCheckColumnWidth}" />
+                        <ColumnDefinition Width="1.4*" />
+                        <ColumnDefinition Width="1.1*" />
+                        <ColumnDefinition Width="1.1*" />
+                        <ColumnDefinition Width="{StaticResource AccountActionColumnWidth}" />
+                    </Grid.ColumnDefinitions>
 
-            <!-- 右侧编辑面板 -->
-            <Border Grid.Column="2" Style="{StaticResource AppInfoPanelBorder}" Padding="16">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Column="1" Text="账号" Style="{StaticResource AppTableHeaderText}" />
+                    <TextBlock Grid.Column="2" Text="密码" Style="{StaticResource AppTableHeaderText}" />
+                    <TextBlock Grid.Column="3" Text="备注" Style="{StaticResource AppTableHeaderText}" />
+                    <TextBlock Grid.Column="4"
+                               Text="操作"
+                               Style="{StaticResource AppTableHeaderText}"
+                               HorizontalAlignment="Right"
+                               Margin="0,0,4,0" />
+                </Grid>
 
-                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
-                            <TextBlock Text="{Binding EditorTitle}"
-                                       Style="{StaticResource AppSectionTitleText}"
-                                       Margin="{StaticResource AppSectionMargin}" />
+                <Border Grid.Row="2" Style="{StaticResource AppDividerBorder}" VerticalAlignment="Bottom" />
 
-                            <TextBlock Text="备注名（可选）" Style="{StaticResource AppFieldLabelText}" />
-                            <ui:TextBox Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}"
-                                        Margin="0,0,0,12" />
+                <!-- 数据行 -->
+                <Grid Grid.Row="3">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource AppDividerBrush}"
+                                            BorderThickness="0,0,0,1">
+                                        <Grid Height="52"
+                                              Margin="12,0"
+                                              Background="Transparent"
+                                              MouseLeftButtonDown="OnRowMouseLeftButtonDown">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="{StaticResource AccountCheckColumnWidth}" />
+                                                <ColumnDefinition Width="1.4*" />
+                                                <ColumnDefinition Width="1.1*" />
+                                                <ColumnDefinition Width="1.1*" />
+                                                <ColumnDefinition Width="{StaticResource AccountActionColumnWidth}" />
+                                            </Grid.ColumnDefinitions>
 
-                            <TextBlock Text="账号" Style="{StaticResource AppFieldLabelText}" />
-                            <ui:TextBox Text="{Binding EditAccountName, UpdateSourceTrigger=PropertyChanged}"
-                                        Margin="0,0,0,12" />
+                                            <CheckBox Grid.Column="0"
+                                                      IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                      Style="{StaticResource AppTableCheckBox}"
+                                                      HorizontalAlignment="Left"
+                                                      VerticalAlignment="Center"
+                                                      Margin="4,0,12,0" />
 
-                            <TextBlock Text="密码（可留空）" Style="{StaticResource AppFieldLabelText}" />
-                            <ui:PasswordBox Password="{Binding EditPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            Margin="0,0,0,16" />
+                                            <!-- 账号 -->
+                                            <Grid Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="AccountText"
+                                                           Text="{Binding AccountName}"
+                                                           Style="{StaticResource AppBodyText}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <ui:TextBox x:Name="AccountEdit"
+                                                            Height="32"
+                                                            Visibility="Collapsed"
+                                                            VerticalContentAlignment="Center"
+                                                            Text="{Binding EditAccountName, UpdateSourceTrigger=PropertyChanged}" />
+                                            </Grid>
 
-                            <StackPanel Orientation="Horizontal">
-                                <ui:Button Content="保存"
-                                           Width="90"
-                                           Margin="0,0,10,0"
-                                           Appearance="Primary"
-                                           Click="OnSaveClick" />
-                                <ui:Button Content="还原"
-                                           Width="90"
-                                           Margin="0,0,10,0"
-                                           Click="OnCancelClick" />
-                                <ui:Button Content="删除"
-                                           Width="90"
-                                           Appearance="Danger"
-                                           Click="OnDeleteClick" />
-                            </StackPanel>
+                                            <!-- 密码：查看态只显示圆点；编辑态必须先清空才能输入新密码 -->
+                                            <Grid Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="PasswordText"
+                                                           Text="{Binding PasswordMask}"
+                                                           Style="{StaticResource AppBodyText}"
+                                                           Foreground="{StaticResource AppTextSecondaryBrush}" />
 
-                            <Rectangle Height="1"
-                                       Fill="{StaticResource AppBorderBrush}"
-                                       Margin="0,20,0,16" />
+                                                <StackPanel x:Name="PasswordEditPanel"
+                                                            Orientation="Horizontal"
+                                                            Visibility="Collapsed">
+                                                    <ui:Button x:Name="ClearPasswordButton"
+                                                               Content="清空密码"
+                                                               Height="28"
+                                                               Padding="8,0"
+                                                               Appearance="Secondary"
+                                                               Visibility="Collapsed"
+                                                               Click="OnClearPasswordClick" />
+                                                    <ui:PasswordBox x:Name="PasswordEditBox"
+                                                                    Width="118"
+                                                                    Height="30"
+                                                                    Visibility="Collapsed"
+                                                                    Password="{Binding EditPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+                                            </Grid>
 
-                            <TextBlock Text="切换账号"
-                                       Style="{StaticResource AppSectionTitleText}"
-                                       Margin="{StaticResource AppSectionMargin}" />
-                            <TextBlock Text="切换时通过后台消息把账号 / 密码填进登录界面，不抢焦点、不移动光标；需要游戏窗口未最小化。"
-                                       Style="{StaticResource AppCaptionText}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,0,0,10" />
+                                            <!-- 备注 -->
+                                            <Grid Grid.Column="3" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="NoteText"
+                                                           Text="{Binding ListDisplayName}"
+                                                           Style="{StaticResource AppBodyText}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <ui:TextBox x:Name="NoteEdit"
+                                                            Height="32"
+                                                            Visibility="Collapsed"
+                                                            VerticalContentAlignment="Center"
+                                                            Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}" />
+                                            </Grid>
 
-                            <ui:Button Content="切换到此账号"
-                                       HorizontalAlignment="Stretch"
-                                       Appearance="Primary"
-                                       Click="OnSwitchClick" />
-                        </StackPanel>
+                                            <!-- 操作：查看态「切换」，编辑态「保存 / 取消」 -->
+                                            <Grid Grid.Column="4">
+                                                <ui:Button x:Name="SwitchButton"
+                                                           Content="切换"
+                                                           Width="72"
+                                                           Height="30"
+                                                           HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center"
+                                                           Click="OnSwitchClick" />
+
+                                                <StackPanel x:Name="EditActions"
+                                                            Orientation="Horizontal"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="Collapsed">
+                                                    <ui:Button Content="保存"
+                                                               Width="64"
+                                                               Height="30"
+                                                               Margin="0,0,6,0"
+                                                               Appearance="Primary"
+                                                               Click="OnSaveRowClick" />
+                                                    <ui:Button Content="取消"
+                                                               Width="64"
+                                                               Height="30"
+                                                               Click="OnCancelRowClick" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                            <Setter TargetName="AccountText" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="AccountEdit" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="PasswordText" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="PasswordEditPanel" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="NoteText" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="NoteEdit" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="SwitchButton" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="EditActions" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+
+                                        <!-- 有旧密码且未清空：只显示「清空密码」 -->
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding HasPassword}" Value="True" />
+                                                <Condition Binding="{Binding PasswordCleared}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter TargetName="ClearPasswordButton" Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+
+                                        <!-- 没有旧密码，或已经清空：直接显示新密码输入框 -->
+                                        <DataTrigger Binding="{Binding PasswordCleared}" Value="True">
+                                            <Setter TargetName="PasswordEditBox" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding HasPassword}" Value="False">
+                                            <Setter TargetName="PasswordEditBox" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </ScrollViewer>
 
-                    <!-- 状态行：切换结果 / 保存结果 -->
-                    <TextBlock Grid.Row="1"
+                    <TextBlock Text="暂无账号，点击底部「添加账号」开始"
+                               Style="{StaticResource AppStatusText}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Visibility="{Binding HasRows, Converter={StaticResource InverseBoolToVis}}" />
+                </Grid>
+
+                <!-- 新增账号：出现在表格底部的「新一行」 -->
+                <Border Grid.Row="4"
+                        Background="{StaticResource AppSubtleFillBrush}"
+                        BorderBrush="{StaticResource AppBorderBrush}"
+                        BorderThickness="0,1,0,1"
+                        Padding="12,8"
+                        Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{StaticResource AccountCheckColumnWidth}" />
+                            <ColumnDefinition Width="1.4*" />
+                            <ColumnDefinition Width="1.1*" />
+                            <ColumnDefinition Width="1.1*" />
+                            <ColumnDefinition Width="{StaticResource AccountActionColumnWidth}" />
+                        </Grid.ColumnDefinitions>
+
+                        <ui:TextBox Grid.Column="1"
+                                    Height="32"
+                                    Margin="0,0,10,0"
+                                    VerticalContentAlignment="Center"
+                                    ToolTip="登录账号"
+                                    Text="{Binding NewAccountName, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <ui:PasswordBox Grid.Column="2"
+                                        Height="32"
+                                        Margin="0,0,10,0"
+                                        VerticalContentAlignment="Center"
+                                        ToolTip="登录密码（可留空）"
+                                        Password="{Binding NewPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <ui:TextBox Grid.Column="3"
+                                    Height="32"
+                                    Margin="0,0,10,0"
+                                    VerticalContentAlignment="Center"
+                                    ToolTip="备注（可选，例如「主号」）"
+                                    Text="{Binding NewDisplayName, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <StackPanel Grid.Column="4"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <ui:Button Content="保存"
+                                       Width="64"
+                                       Height="30"
+                                       Margin="0,0,6,0"
+                                       Appearance="Primary"
+                                       Click="OnSaveNewClick" />
+                            <ui:Button Content="取消"
+                                       Width="64"
+                                       Height="30"
+                                       Click="OnCancelNewClick" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="5" Style="{StaticResource AppDividerBorder}" />
+
+                <!-- 底部：添加账号 + 状态提示 -->
+                <Grid Grid.Row="6" Margin="12,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <ui:Button Grid.Column="0"
+                               Height="32"
+                               Appearance="Secondary"
+                               Visibility="{Binding IsAdding, Converter={StaticResource InverseBoolToVis}}"
+                               Click="OnAddAccountClick">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Add24"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0" />
+                            <TextBlock Text="添加账号" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
+
+                    <TextBlock Grid.Column="1"
                                Text="{Binding StatusMessage}"
                                Style="{StaticResource AppStatusText}"
-                               TextWrapping="Wrap"
-                               Margin="0,12,0,0" />
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Right"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="12,0,0,0" />
                 </Grid>
-            </Border>
-        </Grid>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>

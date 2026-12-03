@@ -47,8 +47,8 @@ namespace NG_bear.Views.Pages
         private readonly DispatcherTimer _deleteToastTimer;
         private readonly Stopwatch _deleteToastWatch = new();
 
-        // 只保留最近一次删除的标点，供「撤回」使用
-        private Waypoint? _lastDeletedWaypoint;
+        // 只保留最近一次删除的标点，供「撤回」使用；批量删除时整组一起撤回
+        private readonly List<Waypoint> _lastDeletedWaypoints = new();
 
         public WaypointManagerView(WaypointService service, WaypointPathService pathService)
         {
@@ -60,7 +60,8 @@ namespace NG_bear.Views.Pages
             _deleteToastTimer.Tick += OnDeleteToastTick;
 
             WorldNameCombo.ItemsSource = MapWorlds.Names;
-            WorldNameCombo.SelectedItem = MapWorlds.MainWorldName;
+            // 默认展示暮色森林地图，编号从 1 开始
+            WorldNameCombo.SelectedItem = "暮色森林";
             RebuildWorldNumbers(1);
 
             // 外部直接编辑 JSON 时服务会重新加载并通知，这里刷新列表和地图
@@ -129,6 +130,7 @@ namespace NG_bear.Views.Pages
             MapControl.Waypoints = waypoints;
             WaypointList.ItemsSource = BuildRows(waypoints, folders);
             UpdatePathPreview();
+            UpdateMapSelection();
         }
 
         /// <summary>选中单个标点时，把 HUD 录制好的路径画到静态地图上</summary>
@@ -148,6 +150,17 @@ namespace NG_bear.Views.Pages
         private void OnWaypointSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdatePathPreview();
+            UpdateMapSelection();
+        }
+
+        /// <summary>列表选中单个标点时，地图上对应标记放大并加描边</summary>
+        private void UpdateMapSelection()
+        {
+            MapControl.SelectedWaypointId =
+                WaypointList.SelectedItems.Count == 1 &&
+                WaypointList.SelectedItems[0] is WaypointRow { Waypoint: not null } row
+                    ? row.Waypoint.Id
+                    : null;
         }
 
         /// <summary>
@@ -307,11 +320,40 @@ namespace NG_bear.Views.Pages
             var waypoint = _contextRow.Waypoint;
 
             // 直接删，不再弹确认框；误删靠底部提示里的「撤回」找回
-            _lastDeletedWaypoint = waypoint;
+            _lastDeletedWaypoints.Clear();
+            _lastDeletedWaypoints.Add(waypoint);
             _service.Delete(waypoint.Id);
             Refresh();
 
-            ShowDeleteToast(waypoint.Name);
+            ShowDeleteToast($"已删除标点「{waypoint.Name}」");
+        }
+
+        /// <summary>顶部删除按钮：删除列表里选中的全部标点，支持一次撤回</summary>
+        private void OnDeleteSelectedClick(object sender, RoutedEventArgs e)
+        {
+            List<WaypointRow> selected = GetSelectedWaypointRows();
+            if (selected.Count == 0)
+            {
+                ShowSelectHint();
+                return;
+            }
+
+            _lastDeletedWaypoints.Clear();
+            foreach (var row in selected)
+            {
+                if (row.Waypoint == null) continue;
+
+                _lastDeletedWaypoints.Add(row.Waypoint);
+                _service.Delete(row.Waypoint.Id);
+            }
+
+            if (_lastDeletedWaypoints.Count == 0) return;
+
+            Refresh();
+
+            ShowDeleteToast(_lastDeletedWaypoints.Count == 1
+                ? $"已删除标点「{_lastDeletedWaypoints[0].Name}」"
+                : $"已删除 {_lastDeletedWaypoints.Count} 个标点");
         }
 
         private void OnRenameFolderClick(object sender, RoutedEventArgs e)
@@ -342,12 +384,10 @@ namespace NG_bear.Views.Pages
 
         private void ShowSelectHint()
         {
-            MessageBox.Show(
+            MessageDialog.Show(
                 Window.GetWindow(this),
-                "请先在列表里选择一个标点。",
                 "标点",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+                "请先在列表里选择一个标点。");
         }
 
         // ===== 列表交互：展开 / 右键 / 拖动 =====
@@ -507,9 +547,9 @@ namespace NG_bear.Views.Pages
         // ===== 删除提示（底部提示 + 撤回 + 倒计时） =====
 
         /// <summary>底部弹出删除提示，并开始 5 秒倒计时</summary>
-        private void ShowDeleteToast(string name)
+        private void ShowDeleteToast(string message)
         {
-            DeleteToastText.Text = $"已删除标点「{name}」";
+            DeleteToastText.Text = message;
             DeleteToast.Visibility = Visibility.Visible;
 
             // 进度条由计时器按 Stopwatch 的剩余时间刷新，主体（是否消失）也只认这个计时器，
@@ -538,19 +578,22 @@ namespace NG_bear.Views.Pages
             ToastCountdownScale.ScaleX = 1;
 
             DeleteToast.Visibility = Visibility.Collapsed;
-            _lastDeletedWaypoint = null;
+            _lastDeletedWaypoints.Clear();
         }
 
         private void OnUndoDeleteClick(object sender, RoutedEventArgs e)
         {
-            if (_lastDeletedWaypoint == null) return;
+            if (_lastDeletedWaypoints.Count == 0) return;
 
             // Id 已从列表里移除，AddOrUpdate 会当作新增，等于把原来的标点原样加回去
-            _service.AddOrUpdate(_lastDeletedWaypoint);
+            foreach (var waypoint in _lastDeletedWaypoints)
+            {
+                _service.AddOrUpdate(waypoint);
 
-            // 原来在文件夹里的，撤回后把那个文件夹展开，免得找不到
-            if (_lastDeletedWaypoint.FolderId is Guid folderId)
-                _expandedFolders.Add(folderId);
+                // 原来在文件夹里的，撤回后把那个文件夹展开，免得找不到
+                if (waypoint.FolderId is Guid folderId)
+                    _expandedFolders.Add(folderId);
+            }
 
             HideDeleteToast();
             Refresh();
@@ -580,7 +623,8 @@ namespace NG_bear.Views.Pages
             {
                 IsFolder = true,
                 Folder = folder,
-                IconText = expanded ? "📂" : "📁",
+                // Segoe Fluent Icons 的文件夹 / 打开文件夹，配合白色前景
+                IconText = expanded ? "\uE838" : "\uE8B7",
                 Name = folder.Name,
                 Subtitle = $"{count} 个标点",
                 Chevron = expanded ? "▾" : "▸",
@@ -590,13 +634,11 @@ namespace NG_bear.Views.Pages
 
         public static WaypointRow CreateWaypoint(Waypoint waypoint, bool inFolder)
         {
-            bool isImage = WaypointIcons.IsImageIcon(waypoint.Icon);
-
             return new WaypointRow
             {
                 Waypoint = waypoint,
-                IconText = isImage ? "" : waypoint.Icon,
-                IconImage = isImage ? WaypointIcons.LoadImage(waypoint.Icon) : null,
+                IconText = "",
+                IconImage = WaypointIcons.LoadIcon(waypoint.Icon),
                 Name = waypoint.Name,
                 Subtitle = $"X: {waypoint.X}  Y: {waypoint.Y}  Z: {waypoint.Z}",
                 // 文件夹里的标点缩进一级；根部的标点靠空的 chevron 列自然对齐

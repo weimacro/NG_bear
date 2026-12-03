@@ -7,6 +7,7 @@ using Cv2 = OpenCvSharp.Cv2;
 using Mat = OpenCvSharp.Mat;
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using static NG_bear.core.Platform.NativeMethods;
@@ -35,9 +36,7 @@ namespace NG_bear.Views.Windows
     /// </summary>
     public partial class HudConsoleWindow : Window
     {
-        // F6：游戏按键图里未绑定，和标点 HUD 的 Alt+V 一样用轮询而不是 RegisterHotKey
-        private const int Vk_F6 = 0x75;
-        private const int Vk_F12 = 0x7B;
+        // 控制台热键（默认 F6）：游戏按键图里未绑定，和标点 HUD 一样用轮询而不是 RegisterHotKey
         private const int VkEscape = 0x1B;
         private const int VkTab = 0x09;
 
@@ -144,15 +143,37 @@ namespace NG_bear.Views.Windows
                 HideAnimated();
             };
 
-            // F6 统一由 HotkeyService 轮询；控制台打开期间钩子也会处理 F6 并调用 SuppressUntilRelease 防止双触发
-            _f6Hotkey = _hotkeyService.Register(
-                new[] { VirtualKeys.F6 }, OnHotkeyPressed, () => CanHandleHotkey?.Invoke() != false);
-
-            // F12：停止当前任务（目前只有钓鱼），任务运行期间才响应
-            _f12Hotkey = _hotkeyService.Register(
-                new[] { Vk_F12 }, OnStopHotkey, () => _fishing?.IsRunning == true);
+            // HUD 控制台 / 停止任务热键来自 HotkeySettings，用户修改后立即重新注册
+            RegisterHotkeys();
+            HotkeySettings.Changed += OnHotkeySettingsChanged;
 
             UpdateFishingStatus();
+        }
+
+        /// <summary>当前 HUD 控制台热键（取组合键的最后一个主键，供键盘钩子使用）</summary>
+        private static int HudConsoleVk => HotkeySettings.Get(HotkeyAction.HudConsole).Last();
+
+        private void RegisterHotkeys()
+        {
+            _f6Hotkey?.Dispose();
+            _f12Hotkey?.Dispose();
+
+            // 控制台打开期间钩子也会处理该热键并调用 SuppressUntilRelease 防止双触发
+            _f6Hotkey = _hotkeyService.Register(
+                HotkeySettings.Get(HotkeyAction.HudConsole),
+                OnHotkeyPressed,
+                () => CanHandleHotkey?.Invoke() != false);
+
+            // 停止任务：任务运行期间才响应
+            _f12Hotkey = _hotkeyService.Register(
+                HotkeySettings.Get(HotkeyAction.StopTask),
+                OnStopHotkey,
+                () => _fishing?.IsRunning == true);
+        }
+
+        private void OnHotkeySettingsChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(RegisterHotkeys));
         }
 
         /// <summary>当前是否处于打开状态（Overlay 层面；动画中仍算打开）</summary>
@@ -357,7 +378,7 @@ namespace NG_bear.Views.Windows
 
             // 关闭控制台的那次 F6 抬起被钩子吞了，异步键状态可能还没复位：
             // 先等一次抬起，避免轮询把这次按键再当成「新按下」重新打开
-            _hotkeyService.SuppressUntilRelease(VirtualKeys.F6);
+            _hotkeyService.SuppressUntilRelease(HudConsoleVk);
 
             UnhookWindowsHookEx(hook);
         }
@@ -405,14 +426,14 @@ namespace NG_bear.Views.Windows
                 return (IntPtr)1;
             }
 
-            // F6：这里直接处理，避免和轮询触发两次；同时同步轮询边沿状态
-            if (vk == Vk_F6)
+            // 控制台热键：这里直接处理，避免和轮询触发两次；同时同步轮询边沿状态
+            if (vk == HudConsoleVk)
             {
                 if (down && !_keyDown)
                 {
                     _keyDown = true;
                     // 这次 F6 由钩子处理：告诉轮询跳过，避免同一次按键再触发一次
-                    _hotkeyService.SuppressUntilRelease(VirtualKeys.F6);
+                    _hotkeyService.SuppressUntilRelease(HudConsoleVk);
                     Dispatcher.BeginInvoke(new Action(Toggle));
                 }
                 else if (!down)

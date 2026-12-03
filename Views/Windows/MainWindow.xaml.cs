@@ -1,24 +1,31 @@
 using NG_bear.core;
+using NG_bear.core.Capture;
+using NG_bear.core.Fishing;
 using NG_bear.core.Hud;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Platform;
 using NG_bear.core.Plugins;
 using NG_bear.core.Window;
+using NG_bear.Views.Controls;
 using NG_bear.Views.Dev;
+using NG_bear.Views.Dialogs;
 using NG_bear.Views.Pages;
 using NG_bear.ViewModels;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using static NG_bear.core.Platform.NativeMethods;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Wpf.Ui.Controls;
+using CaptureMode = NG_bear.core.Capture.CaptureMode;
 
 namespace NG_bear.Views.Windows
 {
@@ -36,6 +43,8 @@ namespace NG_bear.Views.Windows
         private readonly WaypointPathService _waypointPathService;
         private readonly AccountManagerViewModel _accountViewModel;
         private readonly NotificationService _notificationService;
+        private readonly CaptureSettings _captureSettings;
+        private readonly IScreenCapture _capture;
 
         // 标点页按需创建：没点过「地图标点」就不必先建一遍控件
         private WaypointManagerView? _waypointPage;
@@ -51,6 +60,14 @@ namespace NG_bear.Views.Windows
 
         // 设置页同样按需创建
         private SettingsView? _settingsPage;
+
+        // 实时触发 / 独立任务 / 快捷键页
+        private RealtimeTriggerView? _realtimePage;
+        private IndependentTaskView? _independentPage;
+        private HotkeySettingsView? _hotkeyPage;
+
+        // 钓鱼托管器：半自动与全自动两个页共用同一个实例
+        private readonly FishingController _fishing;
 
         // 运行中检测插件目录是否出现
         private DispatcherTimer? _pluginWatchTimer;
@@ -69,6 +86,14 @@ namespace NG_bear.Views.Windows
 
         private bool _isRunning = false;
 
+        // 截图模式下拉框的显示文本，顺序与 CaptureMode 的选项一一对应
+        private static readonly (CaptureMode Mode, string Name)[] CaptureModeOptions =
+        {
+            (CaptureMode.BitBlt, "BitBlt"),
+            (CaptureMode.PrintWindow, "PrintWindow（推荐）"),
+            (CaptureMode.CopyFromScreen, "CopyFromScreen"),
+        };
+
         public MainWindow(
             HudManager hudManager,
             IWindowManager windowManager,
@@ -78,10 +103,16 @@ namespace NG_bear.Views.Windows
             WaypointService waypointService,
             WaypointPathService waypointPathService,
             AccountManagerViewModel accountViewModel,
+            FishingController fishing,
             HotkeyService hotkeyService,
-            NotificationService notificationService)
+            NotificationService notificationService,
+            CaptureSettings captureSettings,
+            IScreenCapture capture)
         {
             InitializeComponent();
+
+            // 滚动条默认隐藏：窗口首次加载和每个页面切换后都挂上行为
+            Loaded += (_, _) => ScrollBarAutoHide.Attach(this);
             _hudManager = hudManager;
             _windowManager = windowManager;
             _instanceManager = instanceManager;
@@ -89,6 +120,10 @@ namespace NG_bear.Views.Windows
             _inputCompatService = inputCompatService;
             _hotkeyService = hotkeyService;
             _notificationService = notificationService;
+            _captureSettings = captureSettings;
+            _capture = capture;
+
+            InitializeCaptureControls();
 
             // 插件页只在用户安装了可选插件后出现：默认不显示，首页不再挂任何插件入口
             NavPlugins.Visibility = Directory.Exists(_pluginHost.InstallDirectory)
@@ -102,6 +137,7 @@ namespace NG_bear.Views.Windows
             _waypointService = waypointService;
             _waypointPathService = waypointPathService;
             _accountViewModel = accountViewModel;
+            _fishing = fishing;
 
             LoadBanner();
             ShowVersion();
@@ -111,19 +147,17 @@ namespace NG_bear.Views.Windows
             _instanceManager.AllInstances.CollectionChanged += (_, _) => UpdateInstanceHeader();
             UpdateInstanceHeader();
 
-            // F9 只在辅助运行中生效；Ctrl+Shift+D 是开发用样式目录，任何时候都能开
-            _consoleHotkey = _hotkeyService.Register(
-                new[] { VirtualKeys.F9 }, ToggleConsole, () => _isRunning);
-            _catalogHotkey = _hotkeyService.Register(
-                new[] { VirtualKeys.Control, VirtualKeys.Shift, VirtualKeys.D }, ShowStyleCatalog);
+            // 热键组合来自 HotkeySettings，用户修改后自动重新注册
+            RegisterMainHotkeys();
+            HotkeySettings.Changed += OnHotkeySettingsChanged;
 
-            // 右键「完成调整」等入口也会改变编辑态，按钮文案跟着同步
-            _hudManager.LogEditModeChanged += OnLogEditModeChanged;
-            UpdateResetLayoutVisibility();
+            // 右键「完成调整」等入口也会改变编辑态，按钮文案由设置页同步
+            // （HUD 布局入口已移到设置页，见 SettingsView）
 
             // 主窗口关闭后不再需要预览帧
             Closed += (_, _) =>
             {
+                HotkeySettings.Changed -= OnHotkeySettingsChanged;
                 _consoleHotkey?.Dispose();
                 _consoleHotkey = null;
                 _catalogHotkey?.Dispose();
@@ -144,9 +178,39 @@ namespace NG_bear.Views.Windows
         {
             int count = _instanceManager.AllInstances.Count;
             InstanceHeaderText.Text =
-                $"多开窗口：{count} · 按 F9 唤出主控台"
+                $"多开窗口：{count} · 按 {HotkeySettings.Describe(HotkeyAction.Console)} 唤出主控台"
                 + (_consoleVisible ? " · 预览中" : "");
             EmptyInstanceHint.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>按 HotkeySettings 注册主窗口热键；设置变更后重新调用</summary>
+        private void RegisterMainHotkeys()
+        {
+            _consoleHotkey?.Dispose();
+            _catalogHotkey?.Dispose();
+            _consoleHotkey = null;
+            _catalogHotkey = null;
+
+            // 主控台只在辅助运行中生效；样式目录任何时候都能开
+            _consoleHotkey = _hotkeyService.Register(
+                HotkeySettings.Get(HotkeyAction.Console), ToggleConsole, () => _isRunning);
+            _catalogHotkey = _hotkeyService.Register(
+                HotkeySettings.Get(HotkeyAction.Catalog), ShowStyleCatalog);
+
+            UpdateHotkeyHints();
+        }
+
+        private void OnHotkeySettingsChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(RegisterMainHotkeys));
+        }
+
+        /// <summary>把标题栏和首页横幅里的热键提示同步成当前设置</summary>
+        private void UpdateHotkeyHints()
+        {
+            string console = HotkeySettings.Describe(HotkeyAction.Console);
+            ConsoleHotkeyText.Text = console;
+            BannerHotkeyText.Text = $"{console} · 实时多开预览";
         }
 
         /// <summary>导航：回到启动页</summary>
@@ -157,6 +221,15 @@ namespace NG_bear.Views.Windows
 
         /// <summary>导航：地图标点页</summary>
         private void OnNavWaypointsClick(object sender, RoutedEventArgs e) => ShowWaypoints();
+
+        /// <summary>导航：实时触发页</summary>
+        private void OnNavRealtimeClick(object sender, RoutedEventArgs e) => ShowRealtime();
+
+        /// <summary>导航：独立任务页</summary>
+        private void OnNavTasksClick(object sender, RoutedEventArgs e) => ShowIndependentTasks();
+
+        /// <summary>导航：快捷键页</summary>
+        private void OnNavHotkeysClick(object sender, RoutedEventArgs e) => ShowHotkeys();
 
         /// <summary>导航：插件页（只有安装插件后才会出现）</summary>
         private void OnNavPluginsClick(object sender, RoutedEventArgs e) => ShowPlugins();
@@ -179,6 +252,7 @@ namespace NG_bear.Views.Windows
             // 但每次进入都必须重新挂到 PageHost，否则会停留在上一个页面
             _accountPage ??= new AccountManagerView(_accountViewModel);
             PageHost.Content = _accountPage;
+            ScrollBarAutoHide.Attach(_accountPage);
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;
@@ -191,6 +265,43 @@ namespace NG_bear.Views.Windows
             // 首次进入才创建页面：WaypointService 由 DI 传进来，页面内部再用它查数据
             _waypointPage ??= new WaypointManagerView(_waypointService, _waypointPathService);
             PageHost.Content = _waypointPage;
+            ScrollBarAutoHide.Attach(_waypointPage);
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+        }
+
+        private void ShowRealtime()
+        {
+            SetActiveNav(NavRealtime);
+
+            _realtimePage ??= new RealtimeTriggerView(_fishing);
+            PageHost.Content = _realtimePage;
+            ScrollBarAutoHide.Attach(_realtimePage);
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+        }
+
+        private void ShowIndependentTasks()
+        {
+            SetActiveNav(NavTasks);
+
+            _independentPage ??= new IndependentTaskView(_fishing);
+            PageHost.Content = _independentPage;
+            ScrollBarAutoHide.Attach(_independentPage);
+
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+        }
+
+        private void ShowHotkeys()
+        {
+            SetActiveNav(NavHotkeys);
+
+            _hotkeyPage ??= new HotkeySettingsView(_hotkeyService);
+            PageHost.Content = _hotkeyPage;
+            ScrollBarAutoHide.Attach(_hotkeyPage);
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;
@@ -202,6 +313,7 @@ namespace NG_bear.Views.Windows
 
             _pluginPage ??= new PluginManagerView(_pluginHost, _inputCompatService);
             PageHost.Content = _pluginPage;
+            ScrollBarAutoHide.Attach(_pluginPage);
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;
@@ -211,8 +323,9 @@ namespace NG_bear.Views.Windows
         {
             SetActiveNav(NavSettings);
 
-            _settingsPage ??= new SettingsView(_notificationService);
+            _settingsPage ??= new SettingsView(_notificationService, _hudManager);
             PageHost.Content = _settingsPage;
+            ScrollBarAutoHide.Attach(_settingsPage);
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;
@@ -248,21 +361,22 @@ namespace NG_bear.Views.Windows
         private void PromptPluginRestart()
         {
             string adminHint = IsElevated() ? "" : "，并以管理员身份运行";
-            var result = System.Windows.MessageBox.Show(
+            bool restart = MessageDialog.Show(
+                this,
+                "插件已安装",
                 "检测到插件已安装。\n\n" +
                 $"需要重启助手{adminHint}后插件才会加载；" +
                 "否则后台功能仍然不可用。\n\n是否现在重启？",
-                "插件已安装",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Information);
+                MessageDialogButtons.Confirm,
+                MessageDialogIcon.Info,
+                "立即重启");
 
-            if (result != System.Windows.MessageBoxResult.Yes)
+            if (!restart)
             {
-                System.Windows.MessageBox.Show(
-                    "可以在方便时关闭助手，再以管理员身份重新启动。",
+                MessageDialog.Show(
+                    this,
                     "提示",
-                    System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Information);
+                    "可以在方便时关闭助手，再以管理员身份重新启动。");
                 return;
             }
 
@@ -280,11 +394,12 @@ namespace NG_bear.Views.Windows
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show(
-                    $"重启失败：{ex.Message}\n请手动以管理员身份重新启动助手。",
+                MessageDialog.Show(
+                    this,
                     "重启失败",
-                    System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Warning);
+                    $"重启失败：{ex.Message}\n请手动以管理员身份重新启动助手。",
+                    MessageDialogButtons.Ok,
+                    MessageDialogIcon.Warning);
             }
         }
 
@@ -302,8 +417,11 @@ namespace NG_bear.Views.Windows
         private void SetActiveNav(NavigationViewItem? active)
         {
             NavDashboard.IsActive = ReferenceEquals(active, NavDashboard);
-            NavAccounts.IsActive = ReferenceEquals(active, NavAccounts);
+            NavRealtime.IsActive = ReferenceEquals(active, NavRealtime);
+            NavTasks.IsActive = ReferenceEquals(active, NavTasks);
             NavWaypoints.IsActive = ReferenceEquals(active, NavWaypoints);
+            NavHotkeys.IsActive = ReferenceEquals(active, NavHotkeys);
+            NavAccounts.IsActive = ReferenceEquals(active, NavAccounts);
             NavPlugins.IsActive = ReferenceEquals(active, NavPlugins);
             NavSettings.IsActive = ReferenceEquals(active, NavSettings);
         }
@@ -350,6 +468,7 @@ namespace NG_bear.Views.Windows
 
             _catalogPage ??= new StyleCatalogView();
             PageHost.Content = _catalogPage;
+            ScrollBarAutoHide.Attach(_catalogPage);
 
             DashboardPage.Visibility = Visibility.Collapsed;
             PageHost.Visibility = Visibility.Visible;
@@ -391,38 +510,14 @@ namespace NG_bear.Views.Windows
             }
         }
 
-        /// <summary>开关日志 / 地图悬浮层的布局编辑</summary>
-        private void OnEditLogLayoutClick(object sender, RoutedEventArgs e)
+        /// <summary>卡片头点击：展开 / 收起截图设置。</summary>
+        private void OnStartCardHeaderClick(object sender, MouseButtonEventArgs e)
         {
-            if (!_isRunning)
-            {
-                System.Windows.MessageBox.Show("请先启动辅助，HUD 悬浮层才会出现。", "提示",
-                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
-                return;
-            }
-
-            _hudManager.SetLogEditMode(!_hudManager.IsLogEditMode);
-        }
-
-        private void OnLogEditModeChanged(bool editing)
-        {
-            EditLogLayoutButton.Content = editing ? "完成 HUD 布局调整" : "调整 HUD 布局";
-            UpdateResetLayoutVisibility();
-        }
-
-        /// <summary>把日志 / 地图面板恢复到默认位置</summary>
-        private void OnResetHudLayoutClick(object sender, RoutedEventArgs e)
-        {
-            _hudManager.ResetLayout();
-            UpdateResetLayoutVisibility();
-        }
-
-        /// <summary>只有调整过布局才显示「重置位置」</summary>
-        private void UpdateResetLayoutVisibility()
-        {
-            ResetHudLayoutButton.Visibility = _hudManager.HasCustomLayout()
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            bool expand = StartSettingsPanel.Visibility != Visibility.Visible;
+            StartSettingsPanel.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+            StartExpandIcon.Symbol = expand
+                ? SymbolRegular.ChevronUp24
+                : SymbolRegular.ChevronDown24;
         }
 
         // 启动/停止 逻辑。
@@ -437,8 +532,7 @@ namespace NG_bear.Views.Windows
                 _hudManager.Stop();
                 _inputCompatService.Disable();
                 _isRunning = false;
-                UpdateUI(false, "已停止");
-                UpdateResetLayoutVisibility();
+                UpdateUI(false);
                 return;
             }
 
@@ -446,7 +540,7 @@ namespace NG_bear.Views.Windows
             var hwnd = _windowManager.FindWindow(GameProfile.ProcessName);
             if (hwnd != IntPtr.Zero)
             {
-                StartHelper("运行中 - 监听登录界面", hwnd);
+                StartHelper(hwnd);
                 return;
             }
 
@@ -455,23 +549,22 @@ namespace NG_bear.Views.Windows
             if (IsGameProcessRunning())
             {
                 ToggleRunButton.IsEnabled = false; // 禁用按钮防抖
-                StatusTextBlock.Text = "等待游戏窗口...";
-                StatusTextBlock.Foreground = GetBrush("AppWarningBrush", Brushes.Orange);
-                StatusDot.Fill = GetBrush("AppWarningBrush", Brushes.Orange);
+                RunButtonText.Text = "等待游戏窗口...";
 
                 try
                 {
                     IntPtr gameHwnd = await WaitForGameWindowAsync(GameProfile.ProcessName, 30);
                     if (gameHwnd != IntPtr.Zero)
                     {
-                        StartHelper("运行中 - 监听登录界面", gameHwnd);
+                        StartHelper(gameHwnd);
                     }
                     else
                     {
-                        UpdateUI(false, "等待超时：请进入游戏后再挂载");
-                        System.Windows.MessageBox.Show(
+                        UpdateUI(false);
+                        MessageDialog.Show(this, "提示",
                             "等待游戏窗口超时，请确认已经通过官方启动器进入游戏。",
-                            "提示", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                            MessageDialogButtons.Ok,
+                            MessageDialogIcon.Warning);
                     }
                 }
                 finally
@@ -483,22 +576,22 @@ namespace NG_bear.Views.Windows
             }
 
             // 没有游戏进程：辅助不负责拉起启动器，提示用户先自己进入游戏
-            UpdateUI(false, "未检测到游戏，请先通过官方启动器进入");
-            System.Windows.MessageBox.Show(
-                "请先通过官方启动器进入游戏，再点「挂载辅助」。",
-                "提示", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+            UpdateUI(false);
+            MessageDialog.Show(this, "提示",
+                "请先通过官方启动器进入游戏，再点「启动」。",
+                MessageDialogButtons.Ok,
+                MessageDialogIcon.Warning);
         }
 
         // 辅助方法：启动管理器并更新 UI。gameHwnd 就是本次启动的那个游戏窗口，
         // 后台兼容插件只对它注入一次。
-        private void StartHelper(string statusText, IntPtr gameHwnd)
+        private void StartHelper(IntPtr gameHwnd)
         {
             _inputCompatService.InjectForGame(gameHwnd);
             _hudManager.Start();
             _isRunning = true;
             StartGameExitWatch();
-            UpdateUI(true, statusText);
-            UpdateResetLayoutVisibility();
+            UpdateUI(true);
         }
 
         /// <summary>
@@ -570,7 +663,7 @@ namespace NG_bear.Views.Windows
             }
         }
 
-        /// <summary>游戏已关闭：停止辅助（HUD 与识别全部退出），主窗口保留并更新状态</summary>
+        /// <summary>游戏已关闭：停止辅助（HUD 与识别全部退出），主窗口保留</summary>
         private void StopHelperAfterGameExit()
         {
             // 先复位运行标记再 Stop：Stop 会清空实例集合，避免再次进入停止流程
@@ -578,40 +671,118 @@ namespace NG_bear.Views.Windows
             StopGameExitWatch();
             _hudManager.Stop();
             _inputCompatService.Disable();
-            UpdateUI(false, "游戏已关闭，辅助已停止");
-            UpdateResetLayoutVisibility();
+            UpdateUI(false);
         }
 
-        // 辅助方法：统一更新按钮和状态栏
-        private void UpdateUI(bool running, string statusText)
+        // 辅助方法：统一更新启停按钮
+        private void UpdateUI(bool running)
         {
             if (running)
             {
                 RunButtonIcon.Symbol = SymbolRegular.Dismiss24;
-                RunButtonText.Text = "停止辅助";
+                RunButtonText.Text = "停止";
                 ToggleRunButton.Appearance = ControlAppearance.Danger;
-                StatusTextBlock.Text = statusText;
-                StatusTextBlock.Foreground = GetBrush("AppSuccessBrush", Brushes.MediumSeaGreen);
-                StatusDot.Fill = GetBrush("AppSuccessBrush", Brushes.MediumSeaGreen);
             }
             else
             {
                 RunButtonIcon.Symbol = SymbolRegular.Play24;
-                RunButtonText.Text = "挂载辅助";
+                RunButtonText.Text = "启动";
                 ToggleRunButton.Appearance = ControlAppearance.Primary;
-                StatusTextBlock.Text = statusText;
-                StatusTextBlock.Foreground = GetBrush("AppTextMutedBrush", Brushes.Gray);
-                StatusDot.Fill = GetBrush("AppTextMutedBrush", Brushes.Gray);
             }
         }
 
-        /// <summary>
-        /// 从设计变量里取画笔。资源缺失时退回传入的默认值，
-        /// 避免样式字典调整期间因为缺键直接抛异常。
-        /// </summary>
-        private Brush GetBrush(string resourceKey, Brush fallback)
+        // ===== 测试图像捕获 =====
+
+        /// <summary>初始化启动卡片里的截图设置控件。</summary>
+        private void InitializeCaptureControls()
         {
-            return TryFindResource(resourceKey) as Brush ?? fallback;
+            CaptureModeCombo.ItemsSource = CaptureModeOptions.Select(o => o.Name).ToArray();
+
+            int index = Array.FindIndex(
+                CaptureModeOptions, o => o.Mode == _captureSettings.Mode);
+            CaptureModeCombo.SelectedIndex = index >= 0 ? index : 1;
+
+            CaptureIntervalInput.Text = _captureSettings.IntervalMs.ToString();
+        }
+
+        private void OnCaptureModeChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            int index = CaptureModeCombo.SelectedIndex;
+            if (index < 0 || index >= CaptureModeOptions.Length) return;
+
+            _captureSettings.SetMode(CaptureModeOptions[index].Mode);
+        }
+
+        private void OnCaptureIntervalKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+
+            e.Handled = true;
+            CommitCaptureInterval();
+        }
+
+        private void OnCaptureIntervalLostFocus(object sender, RoutedEventArgs e)
+            => CommitCaptureInterval();
+
+        private void CommitCaptureInterval()
+        {
+            if (!int.TryParse(CaptureIntervalInput.Text.Trim(), out int milliseconds))
+            {
+                CaptureIntervalInput.Text = _captureSettings.IntervalMs.ToString();
+                return;
+            }
+
+            _captureSettings.SetIntervalMs(milliseconds);
+            CaptureIntervalInput.Text = _captureSettings.IntervalMs.ToString();
+        }
+
+        /// <summary>选择窗口 → 截取单帧 → 新窗口预览，不改动游戏进程或 HUD。</summary>
+        private async void OnCaptureTestClick(object sender, RoutedEventArgs e)
+        {
+            var windows = VisibleWindowCatalog.GetVisibleWindows();
+            if (windows.Count == 0)
+            {
+                MessageDialog.Show(this, "测试图像捕获", "没有找到可捕获的窗口。");
+                return;
+            }
+
+            var picker = new CaptureTargetWindow(windows) { Owner = this };
+            if (picker.ShowDialog() != true || picker.SelectedWindow == null)
+                return;
+
+            var target = picker.SelectedWindow;
+            try
+            {
+                (BitmapSource? bitmap, int width, int height) = await Task.Run(() =>
+                {
+                    using var frame = _capture.Capture(target.Handle);
+                    if (frame.Empty()) return ((BitmapSource?)null, 0, 0);
+
+                    return (FrameImage.ToBitmapSource(frame), frame.Width, frame.Height);
+                });
+
+                if (bitmap == null)
+                {
+                    MessageDialog.Show(this, "测试图像捕获",
+                        "捕获失败：目标窗口没有返回画面。",
+                        MessageDialogButtons.Ok,
+                        MessageDialogIcon.Warning);
+                    return;
+                }
+
+                var preview = new CapturePreviewWindow(bitmap, target.Title, width, height)
+                {
+                    Owner = this
+                };
+                preview.Show();
+            }
+            catch (Exception ex)
+            {
+                MessageDialog.Show(this, "测试图像捕获",
+                    $"捕获失败：{ex.Message}",
+                    MessageDialogButtons.Ok,
+                    MessageDialogIcon.Warning);
+            }
         }
 
         // 轮询等待游戏主窗口出现：返回找到的窗口句柄；

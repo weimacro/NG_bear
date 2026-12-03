@@ -1,0 +1,89 @@
+<UserControl x:Class="NG_bear.Views.Controls.NumberSpinner"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <UserControl.Resources>
+        <!-- 箭头按钮：与数字同处一个圆角容器内，悬停提亮 -->
+        <Style x:Key="SpinnerArrowButton" TargetType="RepeatButton">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="3">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource AppControlHoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 一个整体容器：左侧数字，右侧并排的上下箭头 -->
+    <Border Width="120"
+            Height="32"
+            Background="{StaticResource AppControlBackgroundBrush}"
+            BorderBrush="{StaticResource AppBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="6">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox x:Name="ValueBox"
+                     Grid.Column="0"
+                     Text="1"
+                     FontSize="13"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Foreground="{StaticResource AppTextPrimaryBrush}"
+                     CaretBrush="{StaticResource AppTextPrimaryBrush}"
+                     SelectionBrush="{StaticResource AppAccentBrush}"
+                     TextAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     FocusVisualStyle="{x:Null}"
+                     LostFocus="OnValueLostFocus"
+                     PreviewKeyDown="OnValueKeyDown" />
+
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="0,0,5,0">
+                <RepeatButton Style="{StaticResource SpinnerArrowButton}"
+                              Delay="300"
+                              Interval="80"
+                              Click="OnUpClick"
+                              ToolTip="增加">
+                    <Path Data="M0,4 L4,0 8,4"
+                          Stroke="{StaticResource AppTextSecondaryBrush}"
+                          StrokeThickness="1.4"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" />
+                </RepeatButton>
+                <RepeatButton Style="{StaticResource SpinnerArrowButton}"
+                              Delay="300"
+                              Interval="80"
+                              Click="OnDownClick"
+                              ToolTip="减少">
+                    <Path Data="M0,0 L4,4 8,0"
+                          Stroke="{StaticResource AppTextSecondaryBrush}"
+                          StrokeThickness="1.4"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" />
+                </RepeatButton>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

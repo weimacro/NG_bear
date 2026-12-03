@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
     <Platforms>x64</Platforms>
-    <!-- 强制以管理员身份启动：游戏以管理员运行时，普通权限读不到键盘状态（UIPI），热键会失效 -->
+    <!-- 默认普通权限启动；仅在安装/运行插件时才提示以管理员身份重启 -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 版本唯一来源：发布脚本从这里读取，同步 AssemblyVersion / FileVersion / InformationalVersion、
          安装程序版本与安装包文件名。升级版本只改这一处。 -->
@@ -66,6 +66,19 @@
   <ItemGroup>
     <None Remove="Assets\treasure_map\*.png" />
     <Content Include="Assets\treasure_map\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- 标点数据：随项目维护，构建时复制到输出目录的 Assets/；
+       运行期读写输出目录里的这份文件，后续新增标点直接改仓库里的 JSON -->
+  <ItemGroup>
+    <None Remove="Assets\waypoints.json" />
+    <Content Include="Assets\waypoints.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <None Remove="Assets\waypoint_folders.json" />
+    <Content Include="Assets\waypoint_folders.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

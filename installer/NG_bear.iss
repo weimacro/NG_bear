@@ -7,8 +7,8 @@
 ;   向导小图 55×55 24bpp BMP。
 ;
 ; 版本号由发布脚本通过 /DMyAppVersion=0.1.0 传入，默认值与 NG_bear.csproj 的 <Version> 一致。
-; 安装程序本身不要求管理员权限（当前用户安装）；NG_bear.exe 启动时仍按 app.manifest
-; 请求管理员权限，这是项目原有设计，不在安装层降低。
+; 安装程序不要求管理员权限（当前用户安装）；NG_bear.exe 默认也以普通权限启动，
+; 只有使用插件时程序才会提示以管理员身份重新启动。
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0"
@@ -32,6 +32,9 @@ DefaultDirName={localappdata}\Programs\NG_bear
 DefaultGroupName=NG_bear
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+UsePreviousAppDir=yes
+WizardStyle=modern
+SetupWindowTitle={#MyAppName} 安装程序
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\artifacts\release
@@ -41,6 +44,7 @@ WizardImageFile=assets\wizard_large.bmp
 WizardSmallImageFile=assets\wizard_small.bmp
 WizardImageStretch=no
 UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
 Compression=lzma2/max
 SolidCompression=yes
 VersionInfoVersion={#MyAppVersion}
@@ -51,7 +55,7 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -69,6 +73,34 @@ Name: "{autodesktop}\NG_bear"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktop
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,NG_bear}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// 向导文案与字体：适配 NG_bear 的中文界面
+procedure InitializeWizard();
+var
+  UiFont: TFont;
+begin
+  UiFont := TFont.Create;
+  try
+    UiFont.Name := 'Microsoft YaHei UI';
+    UiFont.Size := 9;
+    WizardForm.WelcomeLabel1.Font.Assign(UiFont);
+    WizardForm.WelcomeLabel2.Font.Assign(UiFont);
+    WizardForm.FinishedLabel.Font.Assign(UiFont);
+  finally
+    UiFont.Free;
+  end;
+
+  WizardForm.WelcomeLabel1.Caption := '欢迎安装 NG_bear';
+  WizardForm.WelcomeLabel2.Caption :=
+    'NG_bear 是奶块助手，提供账号管理、地图标点、多开控制、HUD 与自动钓鱼。' + #13#10#13#10 +
+    '本程序将以当前用户身份安装到本地目录，不会修改系统全局设置。' + #13#10 +
+    '点击「下一步」继续。';
+
+  WizardForm.FinishedLabel.Caption :=
+    'NG_bear 已安装完成。' + #13#10#13#10 +
+    '直接启动即可使用；使用插件时程序会提示以管理员身份重新启动。' + #13#10 +
+    '卸载时不会删除 %AppData%\NG_bear 下的账号与标点数据。';
+end;
+
 // 初次安装前检测 VC++ 运行库：PaddleInference 依赖 msvcp140 / vcruntime140。
 // Windows 10/11 通常已随系统组件安装；缺失时给出明确引导，而不是让程序启动后报缺 DLL。
 function InitializeSetup(): Boolean;

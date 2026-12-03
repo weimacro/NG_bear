@@ -190,6 +190,9 @@ namespace NG_bear.core
         /// <summary>日志悬浮层的布局编辑态是否开启</summary>
         public bool IsLogEditMode { get; private set; }
 
+        /// <summary>辅助是否已经启动（HUD 悬浮层是否存在）</summary>
+        public bool IsRunning => _hudWindow != null;
+
         /// <summary>布局编辑态变化（主界面按钮据此更新文案）</summary>
         public event Action<bool>? LogEditModeChanged;
 

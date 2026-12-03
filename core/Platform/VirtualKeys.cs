@@ -14,6 +14,9 @@ namespace NG_bear.core.Platform
         public const int D = 0x44;
         public const int F6 = 0x75;
         public const int F9 = 0x78;
+        public const int F12 = 0x7B;
         public const int V = 0x56;
+        public const int LWin = 0x5B;
+        public const int RWin = 0x5C;
     }
 }

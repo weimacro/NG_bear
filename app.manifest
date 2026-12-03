@@ -2,13 +2,14 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="NG_bear.app" />
 
-  <!-- 必须与游戏保持同一权限级别：
-       奶块以管理员身份运行时，普通权限进程的 GetAsyncKeyState 会被 UIPI 拦截，
-       F6 / F12 热键与后台鼠标输入全部失效。这里强制以管理员身份启动。 -->
+  <!-- 默认以普通权限启动，不再强制 UAC。
+       仅在使用插件（输入兼容 / 注入）时才需要管理员权限：主窗口检测到插件目录后会提示
+       以管理员身份重新启动。游戏本身以管理员运行时，F6 / F12 热键与后台输入可能被 UIPI 拦截，
+       这属于插件的使用条件，不影响普通功能。 -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

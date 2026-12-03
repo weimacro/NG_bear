@@ -1,12 +1,14 @@
+using NG_bear.core;
 using NG_bear.core.Hud;
 using System;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace NG_bear.Views.Pages
 {
     /// <summary>
-    /// 设置页：目前只包含「功能运行提示」的显示时长。
+    /// 设置页：功能提示显示时长 + HUD 布局调整入口。
     ///
     /// 时长以文字输入方式修改（回车或离开输入框生效），
     /// 直接写回 NotificationService（1~30 秒自动夹取并持久化），
@@ -15,13 +17,19 @@ namespace NG_bear.Views.Pages
     public partial class SettingsView : UserControl
     {
         private readonly NotificationService _notificationService;
+        private readonly HudManager _hudManager;
 
-        public SettingsView(NotificationService notificationService)
+        public SettingsView(NotificationService notificationService, HudManager hudManager)
         {
             InitializeComponent();
 
             _notificationService = notificationService;
+            _hudManager = hudManager;
             DurationInput.Text = notificationService.DurationSeconds.ToString();
+
+            // HUD 可能从右键菜单退出编辑态，按钮文案与「重置位置」可见性跟着同步
+            _hudManager.LogEditModeChanged += OnLogEditModeChanged;
+            UpdateResetLayoutVisibility();
         }
 
         private void OnDurationInputKeyDown(object sender, KeyEventArgs e)
@@ -32,7 +40,7 @@ namespace NG_bear.Views.Pages
             CommitDuration();
         }
 
-        private void OnDurationInputLostFocus(object sender, System.Windows.RoutedEventArgs e)
+        private void OnDurationInputLostFocus(object sender, RoutedEventArgs e)
             => CommitDuration();
 
         /// <summary>把输入框文字写回服务；非法内容恢复为当前生效值</summary>
@@ -48,6 +56,42 @@ namespace NG_bear.Views.Pages
                 NotificationService.MinDurationSeconds, NotificationService.MaxDurationSeconds);
             _notificationService.DurationSeconds = seconds;
             DurationInput.Text = seconds.ToString();
+        }
+
+        // ===== HUD 布局 =====
+
+        private void OnEditLogLayoutClick(object sender, RoutedEventArgs e)
+        {
+            if (!_hudManager.IsRunning)
+            {
+                // HUD 相关提示统一走页面内提示，不弹窗
+                HudLayoutHint.Text = "请先在启动页启动辅助，HUD 悬浮层才会出现。";
+                HudLayoutHint.Visibility = Visibility.Visible;
+                return;
+            }
+
+            HudLayoutHint.Visibility = Visibility.Collapsed;
+            _hudManager.SetLogEditMode(!_hudManager.IsLogEditMode);
+        }
+
+        private void OnLogEditModeChanged(bool editing)
+        {
+            EditLogLayoutButton.Content = editing ? "完成 HUD 布局调整" : "调整 HUD 布局";
+            UpdateResetLayoutVisibility();
+        }
+
+        private void OnResetHudLayoutClick(object sender, RoutedEventArgs e)
+        {
+            _hudManager.ResetLayout();
+            UpdateResetLayoutVisibility();
+        }
+
+        /// <summary>只有调整过布局才显示「重置位置」</summary>
+        private void UpdateResetLayoutVisibility()
+        {
+            ResetHudLayoutButton.Visibility = _hudManager.HasCustomLayout()
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
     }
 }

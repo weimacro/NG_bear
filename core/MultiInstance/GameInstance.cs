@@ -136,7 +136,7 @@ namespace NG_bear.core.MultiInstance
         /// </summary>
         private void PublishPreview(Mat frame)
         {
-            BitmapSource bitmap = ToFrozenBitmap(frame);
+            BitmapSource bitmap = FrameImage.ToBitmapSource(frame);
 
             Dispatcher? dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null) return;
@@ -151,35 +151,6 @@ namespace NG_bear.core.MultiInstance
             dispatcher.BeginInvoke(
                 new Action(() => PreviewImage = bitmap),
                 DispatcherPriority.Background);
-        }
-
-        private static BitmapSource ToFrozenBitmap(Mat frame)
-        {
-            Mat source = frame;
-            Mat? clone = null;
-
-            if (!frame.IsContinuous())
-            {
-                clone = frame.Clone();
-                source = clone;
-            }
-
-            try
-            {
-                int stride = (int)source.Step();
-                BitmapSource bitmap = BitmapSource.Create(
-                    source.Width, source.Height,
-                    96, 96,
-                    PixelFormats.Bgr24, null,
-                    source.Data, stride * source.Height, stride);
-
-                bitmap.Freeze();
-                return bitmap;
-            }
-            finally
-            {
-                clone?.Dispose();
-            }
         }
 
         public void Dispose()

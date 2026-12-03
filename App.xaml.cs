@@ -67,7 +67,16 @@ public partial class App : Application
         builder.Services.AddSingleton(templateStore);
 
         // 注册服务
-        builder.Services.AddSingleton<IScreenCapture, BitBltScreenCapture>();//注册屏幕捕获服务
+        // 截图运行参数：模式与间隔，持久化到 %AppData%\NG_bear\capture_settings.json
+        builder.Services.AddSingleton(sp =>
+            new CaptureSettings(System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "NG_bear",
+                "capture_settings.json")));
+        builder.Services.AddSingleton<IScreenCapture>(sp =>
+            new BitBltScreenCapture(
+                sp.GetRequiredService<IWindowManager>(),
+                sp.GetRequiredService<CaptureSettings>()));//注册屏幕捕获服务
         builder.Services.AddSingleton<ITemplateMatcher, OpenCvTemplateMatcher>();//注册模板匹配服务
         builder.Services.AddSingleton<IOcrEngine, PaddleOcrEngine>();//注册 OCR 引擎服务
         builder.Services.AddSingleton<IWindowManager, WindowManager>();//注册窗口管理服务
@@ -244,12 +253,12 @@ public partial class App : Application
         // 坐标识别器：截图 + OCR 解析游戏内坐标，后续给地图 HUD 用
         builder.Services.AddSingleton<CoordinateRecognizer>();
 
-        // 标点仓储：手动标注的地图点，按世界隔离存到 %AppData%\NG_bear\waypoints.json，
-        // 和账号 / 日志一样放在 AppData，程序升级或换路径都不会丢
+        // 标点仓储：手动标注的地图点，数据文件随项目维护（Assets/waypoints.json），
+        // 构建时复制到输出目录，运行期读写输出目录里的这份
         builder.Services.AddSingleton(sp =>
             new WaypointService(System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear",
+                AppContext.BaseDirectory,
+                "Assets",
                 "waypoints.json")));
 
         // 标点路径：HUD 录制出来的行走轨迹，一个标点一条，存 waypoint_paths.json
@@ -338,18 +347,18 @@ public partial class App : Application
         {
             await _host!.StartAsync();
 
-            // 热键链路依赖权限级别：游戏（奶块）以管理员身份运行时，
-            // 普通权限进程的 GetAsyncKeyState / 后台鼠标消息都会被 UIPI 拦截，F6 完全没反应。
-            // app.manifest 已要求管理员权限，这里记录实际权限，排查“热键失效”时直接看日志。
+            // 默认以普通权限运行；只有使用插件时才需要管理员权限。
+            // 游戏（奶块）以管理员身份运行时，普通权限进程的 GetAsyncKeyState / 后台鼠标消息
+            // 会被 UIPI 拦截，F6 / F12 热键与后台输入可能失效，安装插件后按提示重启即可。
             var startupLog = _host.Services.GetRequiredService<ILogService>();
             using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
             {
                 bool elevated = new System.Security.Principal.WindowsPrincipal(identity)
                     .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
                 if (elevated)
-                    startupLog.Info("启动", "以管理员身份运行");
+                    startupLog.Info("启动", "以管理员身份运行（插件模式）");
                 else
-                    startupLog.Warning("启动", "未以管理员身份运行：游戏以管理员权限运行时 F6 / F12 热键与后台输入会失效");
+                    startupLog.Info("启动", "以普通权限运行；使用插件时需以管理员身份重新启动");
             }
 
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
@@ -369,7 +378,12 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show($"启动失败：\n{ex.Message}\n\n{ex.StackTrace}");
+            NG_bear.Views.Dialogs.MessageDialog.Show(
+                null,
+                "启动失败",
+                $"启动失败：\n{ex.Message}\n\n{ex.StackTrace}",
+                NG_bear.Views.Dialogs.MessageDialogButtons.Ok,
+                NG_bear.Views.Dialogs.MessageDialogIcon.Warning);
         }
 
         base.OnStartup(e);

@@ -2,7 +2,6 @@ using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.Window;
 using OpenCvSharp;
-
 namespace NG_bear.core.Platform
 {
     /// <summary>
@@ -25,6 +24,7 @@ namespace NG_bear.core.Platform
         private readonly IWindowManager _windowManager;
         private readonly IScreenCapture _capture;
         private readonly ILogService _logService;
+        private readonly CaptureSettings? _settings;
         private readonly object _sync = new();
 
         private Frame? _latest;
@@ -38,13 +38,18 @@ namespace NG_bear.core.Platform
             IWindowTarget target,
             IWindowManager windowManager,
             IScreenCapture capture,
-            ILogService logService)
+            ILogService logService,
+            CaptureSettings? settings = null)
         {
             _target = target;
             _windowManager = windowManager;
             _capture = capture;
             _logService = logService;
+            _settings = settings;
         }
+
+        /// <summary>当前截图间隔：设置页修改后下一轮循环立即生效。</summary>
+        private int CurrentIntervalMs => _settings?.IntervalMs ?? CaptureIntervalMs;
 
         /// <summary>是否已经在产生帧。</summary>
         public bool IsRunning
@@ -137,7 +142,7 @@ namespace NG_bear.core.Platform
 
                 try
                 {
-                    await Task.Delay(CaptureIntervalMs, token).ConfigureAwait(false);
+                    await Task.Delay(CurrentIntervalMs, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {

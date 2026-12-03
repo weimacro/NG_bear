@@ -83,6 +83,7 @@
             <!-- 自定义图标：从本地选一张图，复制到用户数据目录后立即加入列表并选中 -->
             <ui:Button Grid.Column="1"
                        Width="36" Height="36"
+                       Padding="0"
                        Margin="6,0,0,0"
                        VerticalAlignment="Top"
                        ToolTip="上传自定义图标"

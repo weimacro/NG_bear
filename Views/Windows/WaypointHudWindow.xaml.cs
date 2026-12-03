@@ -87,11 +87,27 @@ namespace NG_bear.Views.Windows
             _notificationService = notificationService;
             _waypointService.Changed += OnWaypointDataChanged;
 
-            // 热键不依赖窗口是否可见：窗口创建后就开始监听 Alt+V（IsTextInputFocused 在轮询时再判断）
+            // 热键不依赖窗口是否可见：窗口创建后就开始监听（默认 Alt+V），修改后立即重新注册
+            RegisterHotkey();
+            HotkeySettings.Changed += OnHotkeySettingsChanged;
+        }
+
+        private void RegisterHotkey()
+        {
+            _hotkey?.Dispose();
             _hotkey = _hotkeyService.Register(
-                new[] { VirtualKeys.Menu, VirtualKeys.V },
+                HotkeySettings.Get(HotkeyAction.WaypointHud),
                 TogglePinned,
                 () => CanHandleHotkey?.Invoke() != false && !IsTextInputFocused());
+        }
+
+        private void OnHotkeySettingsChanged()
+        {
+            Dispatcher.BeginInvoke(new System.Action(() =>
+            {
+                RegisterHotkey();
+                UpdateTitle();
+            }));
         }
 
         /// <summary>
@@ -601,7 +617,8 @@ namespace NG_bear.Views.Windows
         private void UpdateTitle()
         {
             string world = _viewModel?.WorldName ?? "";
-            string suffix = _pinned ? "（Alt+V 收起）" : "（Alt+V 固定）";
+            string hotkey = HotkeySettings.Describe(HotkeyAction.WaypointHud);
+            string suffix = _pinned ? $"（{hotkey} 收起）" : $"（{hotkey} 固定）";
             WaypointHudTitle.Text = string.IsNullOrEmpty(world)
                 ? $"标点{suffix}"
                 : $"{world} · 标点{suffix}";
