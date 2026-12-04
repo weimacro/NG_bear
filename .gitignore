@@ -27,3 +27,6 @@ crashReports/
 
 # ===== 发布产物（自包含发布目录与安装包体积大，由 scripts/publish-release.ps1 本地生成）=====
 artifacts/
+
+# ===== AI 任务文档（仅本地保留，不入库）=====
+AITask/
