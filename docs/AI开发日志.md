@@ -88,7 +88,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 持久化 | `core/Platform/JsonFile.cs`、`DataStore.cs`、`core/Overlay/OverlayLayout.cs` | 原子写、损坏隔离、热重载、布局比例 |
 | 日志 | `core/Logging/LogService.cs` | 200 条内存 + 异步写盘 + 7 天清理 |
 | 插件 | `core/Plugins/PluginHost.cs`、`InputCompatService.cs` | 可选 Hook 插件目录/注入，主程序零注入 |
-| 发布 / 安装 | `scripts/publish-release.ps1`、`installer/NG_bear.iss` | 版本唯一来源是 csproj `<Version>`；Release + 测试 + win-x64 Self-contained 发布 + 资源/原生 DLL/x64 校验 + Inno 当前用户安装包 |
+| 发布 / 安装 | `scripts/publish-release.ps1`、`installer/mica/micasetup.template.json` | 版本唯一来源是 csproj `<Version>`；Release + 测试 + win-x64 Self-contained 发布 + 资源/原生 DLL/x64 校验 + MicaSetup（7z + makemica）当前用户安装包 |
 
 ---
 
@@ -226,6 +226,15 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ---
 
 ## 9. 变更日志（最新在上）
+
+### 2026-12-04 安装程序切换为 MicaSetup
+
+- 移除 Inno Setup 方案：删除 `installer/NG_bear.iss`、`installer/ChineseSimplified.isl` 与两张向导占位图，安装包不再依赖本机 Inno。
+- 新增 `installer/mica/MicaTools.proj`（仅用于还原 MicaSetup.Tools 2.6.1）与 `installer/mica/micasetup.template.json`：应用名 / KeyName 为 NG_bear、ExeName 为 NG_bear.exe、当前用户安装（无 UAC）、默认 `%LOCALAPPDATA%\Programs\NG_bear`、创建开始菜单与可选桌面快捷方式、安装/卸载前关闭运行中的 NG_bear、右侧主图标沿用 `installer_icon.ico`。
+- `scripts/publish-release.ps1` 第 11 步改为 MicaSetup 流程：`dotnet restore` 还原工具 → 用内置 7z 将发布目录归档为 NG_bear.7z（lzma2/BCJ2）→ 生成带版本号的 `micasetup.json` → 调用 `makemica.exe` 编译安装程序 → 移动到 `artifacts/release/NG_bear_Setup_v版本_x64.exe`，成功后清理 staging。
+- 构建机要求：Visual Studio 2022+ / Build Tools 的 MSBuild、.NET Framework 4.7.2 目标包；首次构建需联网还原 NuGet 包。安装程序界面语言随系统，中文系统显示简体中文。
+- 验证：完整脚本跑通，单元测试 164/164，MicaSetup 安装包生成成功（约 147 MB）。
+- 回滚：从 git 恢复 `installer/NG_bear.iss` 等文件，并把发布脚本第 11 步换回 ISCC 编译。
 
 ### 2026-12-03 安装包实机打包（v0.1.0）
 

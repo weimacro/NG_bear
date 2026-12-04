@@ -1,17 +1,18 @@
 ﻿<#
 .SYNOPSIS
-    NG_bear 一键发布：Release 构建 → 单元测试 → win-x64 Self-contained 发布 → 产物校验 → Inno Setup 安装包。
+    NG_bear 一键发布：Release 构建 → 单元测试 → win-x64 Self-contained 发布 → 产物校验 → MicaSetup 安装包。
 
 .DESCRIPTION
     - 版本唯一来源：NG_bear.csproj 的 <Version>，同时用于程序文件版本与安装包文件名。
     - 任何一步失败都立即中止，不会在测试失败后继续生成安装包。
     - 只从 artifacts\publish\win-x64 打包，绝不读取 bin\Debug 或源码目录。
+    - 安装包使用 MicaSetup（7z 归档 + makemica 编译），需要 Visual Studio 2022+ 的 MSBuild。
 
 .PARAMETER SkipTests
     跳过单元测试。默认必须运行测试；跳过时会输出醒目警告。
 
 .PARAMETER SkipInstaller
-    只生成发布目录，不编译 Inno Setup 安装包。
+    只生成发布目录，不编译 MicaSetup 安装包。
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-release.ps1
@@ -28,7 +29,10 @@ $project = Join-Path $root 'NG_bear.csproj'
 $publishDir = Join-Path $root 'artifacts\publish\win-x64'
 $releaseDir = Join-Path $root 'artifacts\release'
 $assetsRoot = Join-Path $root 'assets'
-$installerScript = Join-Path $root 'installer\NG_bear.iss'
+$micaToolsProj = Join-Path $root 'installer\mica\MicaTools.proj'
+$micaTemplate = Join-Path $root 'installer\mica\micasetup.template.json'
+$micaStage = Join-Path $root 'artifacts\mica'
+$micaSetupVersion = '2.6.1'
 $installerReadme = Join-Path $root 'installer\README.txt'
 $testScript = Join-Path $root 'scripts\run-tests.ps1'
 
@@ -74,6 +78,7 @@ if (Get-Process -Name 'NG_bear' -ErrorAction SilentlyContinue) {
 Write-Step "清理旧发布目录"
 Remove-Item $publishDir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item $releaseDir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $micaStage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 Write-Host ("已清理：" + $publishDir)
@@ -201,7 +206,7 @@ $publishMb = [math]::Round($publishStats.Sum / 1MB, 1)
 Write-Host ("发布目录：" + $publishDir)
 Write-Host ("文件数：" + $publishStats.Count + "，总大小：" + $publishMb + " MB")
 
-# ---------- 11. 安装包 ----------
+# ---------- 11. 安装包（MicaSetup） ----------
 Copy-Item $installerReadme (Join-Path $releaseDir 'README.txt') -Force
 Write-Host ("已复制使用说明：README.txt")
 
@@ -210,22 +215,59 @@ if ($SkipInstaller) {
     Write-Host "已通过 -SkipInstaller 跳过安装包编译。" -ForegroundColor Yellow
 }
 else {
-    Write-Step "编译 Inno Setup 安装包"
-    $isccCandidates = @(
-        (Join-Path $env:LOCALAPPDATA 'Programs\InnoSetup6\ISCC.exe'),
-        'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
-        'C:\Program Files\Inno Setup 6\ISCC.exe'
-    )
-    $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if (-not $iscc) {
-        Fail "未找到 Inno Setup 的 ISCC.exe。请安装 Inno Setup 6（https://jrsoftware.org/isdl.php），或加 -SkipInstaller 只生成发布目录。"
-    }
-    Write-Host ("ISCC：" + $iscc)
-    & $iscc ("/DMyAppVersion=" + $version) $installerScript
-    if ($LASTEXITCODE -ne 0) { Fail ("Inno Setup 编译失败（exit " + $LASTEXITCODE + "）。") }
+    Write-Step "编译 MicaSetup 安装包"
 
-    $setupPath = Join-Path $releaseDir ("NG_bear_Setup_v" + $version + "_x64.exe")
-    if (-not (Test-Path $setupPath)) { Fail ("安装包未生成：" + $setupPath) }
+    if (-not (Test-Path $micaToolsProj)) { Fail ("找不到 MicaSetup 工具工程：" + $micaToolsProj) }
+    if (-not (Test-Path $micaTemplate)) { Fail ("找不到 MicaSetup 配置模板：" + $micaTemplate) }
+
+    $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path $vswhere)) {
+        Fail "未找到 Visual Studio Installer（vswhere.exe）。MicaSetup 需要 Visual Studio 2022+ / Build Tools 的 MSBuild 才能编译安装包。"
+    }
+
+    Write-Host "还原 MicaSetup.Tools ..."
+    & dotnet restore $micaToolsProj --nologo
+    if ($LASTEXITCODE -ne 0) { Fail ("MicaSetup.Tools 还原失败（exit " + $LASTEXITCODE + "）。请检查 NuGet 网络后重试。") }
+
+    $globalPackagesLine = (& dotnet nuget locals global-packages --list) | Out-String
+    $globalPackages = ($globalPackagesLine -split ':\s*', 2)[1]
+    if (-not $globalPackages) { Fail "无法解析 NuGet 全局包目录。" }
+    $globalPackages = $globalPackages.Trim()
+
+    $micaDir = Join-Path $globalPackages ('micasetup.tools\' + $micaSetupVersion + '\build')
+    $makemica = Join-Path $micaDir 'makemica.exe'
+    $sevenZip = Join-Path $micaDir 'bin\7z.exe'
+    if (-not (Test-Path $makemica)) { Fail ("未找到 makemica.exe：" + $makemica) }
+    if (-not (Test-Path $sevenZip)) { Fail ("未找到 7z.exe：" + $sevenZip) }
+
+    New-Item -ItemType Directory -Force -Path $micaStage | Out-Null
+    Copy-Item (Join-Path $root 'installer\assets\installer_icon.ico') (Join-Path $micaStage 'installer_icon.ico') -Force
+
+    Write-Host "7z 归档发布目录 ..."
+    Push-Location $publishDir
+    try {
+        & $sevenZip a (Join-Path $micaStage 'NG_bear.7z') '.\*' -t7z -mx=5 -mf=BCJ2 -r -y | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail ("7z 归档失败（exit " + $LASTEXITCODE + "）。") }
+    }
+    finally {
+        Pop-Location
+    }
+
+    $configJson = (Get-Content $micaTemplate -Raw) -replace '\{\{VERSION\}\}', $version
+    $configPath = Join-Path $micaStage 'micasetup.json'
+    [System.IO.File]::WriteAllText($configPath, $configJson, (New-Object System.Text.UTF8Encoding($false)))
+
+    Write-Host ("生成安装包：makemica v" + $micaSetupVersion)
+    & $makemica $configPath
+    if ($LASTEXITCODE -ne 0) { Fail ("MicaSetup 编译失败（exit " + $LASTEXITCODE + "）。请确认已安装 Visual Studio 2022+（含 .NET Framework 4.7.2 目标包与 MSBuild）。") }
+
+    $builtSetup = Join-Path $micaStage ('NG_bear_Setup_v' + $version + '_x64.exe')
+    if (-not (Test-Path $builtSetup)) { Fail ("安装包未生成：" + $builtSetup) }
+
+    $setupPath = Join-Path $releaseDir ('NG_bear_Setup_v' + $version + '_x64.exe')
+    Move-Item $builtSetup $setupPath -Force
+    Remove-Item $micaStage -Recurse -Force -ErrorAction SilentlyContinue
+
     $setupMb = [math]::Round((Get-Item $setupPath).Length / 1MB, 1)
     Write-Host ("安装包：" + $setupPath + "（" + $setupMb + " MB）")
 }
@@ -240,7 +282,7 @@ Write-Host ("Assets      : 完整（" + $assetCount + " 个文件）")
 Write-Host ("原生 DLL    : 完整（" + $requiredNative.Count + " 个，x64）")
 Write-Host ("归档检查    : 未混入测试工程 / 源码")
 if (-not $SkipInstaller) {
-    Write-Host ("安装包      : " + (Join-Path $releaseDir ("NG_bear_Setup_v" + $version + "_x64.exe")))
+    Write-Host ("安装包      : " + (Join-Path $releaseDir ("NG_bear_Setup_v" + $version + "_x64.exe")) + "（MicaSetup）")
 }
 Write-Host ""
 Write-Host "提示：安装包只从 artifacts\publish\win-x64 打包，用户数据保存在 %AppData%\NG_bear，覆盖升级/卸载均不受影响。"
