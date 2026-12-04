@@ -162,6 +162,41 @@ namespace NG_bear.Tests
         }
 
         [Fact]
+        public void CanHandleException_DoesNotBreakOtherHotkeys()
+        {
+            // 门控回调读前台窗口 / 运行状态，异常时只能跳过这一条，不能中断同一轮其它热键
+            var keyboard = new FakeKeyboard();
+            using var service = new HotkeyService(keyboard.IsDown);
+            int secondPresses = 0;
+            service.Register(new[] { VirtualKeys.F6 }, () => { },
+                () => throw new InvalidOperationException("门控坏了"));
+            service.Register(new[] { VirtualKeys.F9 }, () => secondPresses++);
+
+            keyboard.Press(VirtualKeys.F6, VirtualKeys.F9);
+            service.PollOnce();
+
+            Assert.Equal(1, secondPresses);
+        }
+
+        [Fact]
+        public void KeyStateException_DoesNotBreakOtherHotkeys()
+        {
+            // 某个键读取失败时，其它键仍要在本轮完成判定
+            int f9Presses = 0;
+            using var service = new HotkeyService(vk =>
+            {
+                if (vk == VirtualKeys.F6) throw new InvalidOperationException("读取失败");
+                return vk == VirtualKeys.F9;
+            });
+            service.Register(new[] { VirtualKeys.F6 }, () => { });
+            service.Register(new[] { VirtualKeys.F9 }, () => f9Presses++);
+
+            service.PollOnce();
+
+            Assert.Equal(1, f9Presses);
+        }
+
+        [Fact]
         public void Dispose_StopsPolling()
         {
             var keyboard = new FakeKeyboard();

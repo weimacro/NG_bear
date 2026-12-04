@@ -28,7 +28,7 @@
                                        Style="{StaticResource AppBodyText}"
                                        FontWeight="SemiBold" />
                             <TextBlock x:Name="StatusText"
-                                       Text="关闭时待机；开启后持续识别钓鱼画面，自动处理上钩与收杆。"
+                                       Text="关闭时待机；开启后将在辅助运行时自动监测钓鱼画面。"
                                        Style="{StaticResource AppCaptionText}"
                                        Margin="0,3,0,0"
                                        TextWrapping="Wrap" />

@@ -118,7 +118,7 @@ namespace NG_bear.core.Platform
         public static extern IntPtr SetWindowsHookEx(
             int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         public static extern bool UnhookWindowsHookEx(IntPtr hhk);
 
         [DllImport("user32.dll")]
@@ -128,6 +128,32 @@ namespace NG_bear.core.Platform
 
         [DllImport("kernel32.dll")]
         public static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+        // ===== 进程 / 令牌只读查询（权限诊断，不申请提升） =====
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        public static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        public static extern bool GetTokenInformation(
+            IntPtr tokenHandle, int tokenInformationClass, IntPtr tokenInformation,
+            int tokenInformationLength, out int returnLength);
+
+        [DllImport("advapi32.dll")]
+        public static extern IntPtr GetSidSubAuthorityCount(IntPtr pSid);
+
+        [DllImport("advapi32.dll")]
+        public static extern IntPtr GetSidSubAuthority(IntPtr pSid, int nSubAuthority);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool CloseHandle(IntPtr hObject);
+
+        public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        public const uint TOKEN_QUERY = 0x0008;
+        public const int TokenElevation = 20;       // TOKEN_INFORMATION_CLASS.TokenElevation
+        public const int TokenIntegrityLevel = 25;  // TOKEN_INFORMATION_CLASS.TokenIntegrityLevel
 
         [DllImport("user32.dll")]
         public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
@@ -225,6 +251,19 @@ namespace NG_bear.core.Platform
             public int Flags;
             public int Time;
             public IntPtr ExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SID_AND_ATTRIBUTES
+        {
+            public IntPtr Sid;
+            public uint Attributes;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct TOKEN_MANDATORY_LABEL
+        {
+            public SID_AND_ATTRIBUTES Label;
         }
 
         [StructLayout(LayoutKind.Sequential)]

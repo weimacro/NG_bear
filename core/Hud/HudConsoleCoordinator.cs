@@ -69,7 +69,7 @@ namespace NG_bear.core.Hud
         {
             if (_window != null) return;
 
-            var window = new HudConsoleWindow(_windowManager, _hotkeyService, _trackedHwnd)
+            var window = new HudConsoleWindow(_windowManager, _hotkeyService, _trackedHwnd, _logService)
             {
                 ShowActivated = false,
                 Fishing = _fishing,

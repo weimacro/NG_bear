@@ -308,6 +308,23 @@ public partial class App : Application
                 chatOpenTemplatePath);
         });
 
+        // 实时功能启用配置：只保存用户开关，不保存任务运行状态；
+        // 辅助停止 / 重启程序都不会重置这里的状态。
+        builder.Services.AddSingleton(sp =>
+            new RealtimeTaskSettings(
+                System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "NG_bear",
+                    "realtime_tasks.json"),
+                sp.GetRequiredService<ILogService>()));
+
+        // 实时任务协调器：把启用配置翻译成辅助生命周期内的半自动任务启停
+        builder.Services.AddSingleton(sp =>
+            new RealtimeTaskCoordinator(
+                sp.GetRequiredService<FishingController>(),
+                sp.GetRequiredService<RealtimeTaskSettings>(),
+                sp.GetRequiredService<ILogService>()));
+
         // 可选插件宿主：主程序遵守项目规则，不注入、不 hook；
         // 需要后台导航的用户自行安装 %AppData%\NG_bear\plugins\compat.dll，缺失时相关入口自动隐藏。
         builder.Services.AddSingleton<PluginHost>();
@@ -347,19 +364,21 @@ public partial class App : Application
         {
             await _host!.StartAsync();
 
-            // 默认以普通权限运行；只有使用插件时才需要管理员权限。
-            // 游戏（奶块）以管理员身份运行时，普通权限进程的 GetAsyncKeyState / 后台鼠标消息
-            // 会被 UIPI 拦截，F6 / F12 热键与后台输入可能失效，安装插件后按提示重启即可。
+            // 默认以普通权限运行；只有使用插件 / 跨进程注入时才需要管理员权限。
+            // 注意：GetAsyncKeyState 按桌面读取按键状态，普通权限下通常可用；
+            // 但游戏以管理员身份运行并处于前台时，UIPI 可能使普通权限进程读取失败（返回 0）。
+            // 这与「后台窗口消息 / 跨进程注入」受限是两个独立通道，不能互相推断。
             var startupLog = _host.Services.GetRequiredService<ILogService>();
-            using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
-            {
-                bool elevated = new System.Security.Principal.WindowsPrincipal(identity)
-                    .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-                if (elevated)
-                    startupLog.Info("启动", "以管理员身份运行（插件模式）");
-                else
-                    startupLog.Info("启动", "以普通权限运行；使用插件时需以管理员身份重新启动");
-            }
+            var selfPermission = ProcessPermissionInfo.Current();
+            startupLog.Info("启动", selfPermission.Elevated == true
+                ? $"以管理员身份运行（完整性级别 {selfPermission.IntegrityLevel}）"
+                : $"以普通权限运行（完整性级别 {selfPermission.IntegrityLevel}）；只有插件 / 注入类功能才需要管理员");
+            startupLog.Detail("启动",
+                "输入通道独立判断：通用热键=GetAsyncKeyState 轮询（普通权限可用；前台为更高完整性进程时可能被 UIPI 拦截）；"
+                + "控制台按键拦截=WH_KEYBOARD_LL 钩子（安装结果见「控制台」日志）；"
+                + "后台消息 / 注入=按目标进程权限单独检查");
+
+            LogGameProcessPermissions(startupLog, "启动");
 
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
             mainWindow.Show();
@@ -410,11 +429,54 @@ public partial class App : Application
             bool activated = windowManager.Activate(hwnd);
             log.Info("窗口", $"启动时打开游戏窗口 0x{hwnd.ToInt64():X}" +
                              (activated ? "（已切到前台）" : "（切换失败，可能被系统前台锁拒绝）"));
+
+            LogGameProcessPermissions(log, "激活游戏窗口后：");
         }
         catch (Exception ex)
         {
             _host?.Services.GetService<ILogService>()
                 ?.Warning("窗口", $"启动时打开游戏窗口失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 记录游戏进程的权限快照：和本程序权限分开记录，支持多开逐个实例。
+    /// 游戏未启动时只写细节日志，挂载游戏窗口时 HudManager 会再记录一次。
+    /// </summary>
+    private static void LogGameProcessPermissions(ILogService log, string scene)
+    {
+        try
+        {
+            var snapshots = ProcessPermissionInfo.FindAllByName(GameProfile.ProcessName);
+            if (snapshots.Count == 0)
+            {
+                log.Detail("权限", $"{scene}未检测到游戏进程（{GameProfile.ProcessName}），游戏权限待启动后再记录");
+                return;
+            }
+
+            bool gameElevated = false;
+            foreach (var snapshot in snapshots)
+            {
+                log.Info("权限", $"{scene}{ProcessPermissionInfo.Describe(snapshot)}");
+                if (snapshot.Elevated == true) gameElevated = true;
+            }
+
+            if (gameElevated)
+            {
+                var self = ProcessPermissionInfo.Current();
+                if (self.Elevated == false)
+                {
+                    log.Warning("权限",
+                        "检测到游戏以管理员身份运行，而本程序是普通权限：游戏在前台时 UIPI 可能使 "
+                        + "GetAsyncKeyState / 低级键盘钩子读不到按键，F6 / F9 / F12 等热键可能失效；"
+                        + "需要热键时可单独以管理员身份重启本程序（不强制启动方式）");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            // 权限诊断失败不能影响启动流程
+            log.Warning("权限", $"{scene}读取进程权限失败：{ex.Message}");
         }
     }
 

@@ -43,6 +43,7 @@ namespace NG_bear.Views.Windows
         private readonly HotkeyService _hotkeyService;
         private readonly NotificationService _notificationService;
         private IDisposable? _hotkey;
+        private bool _closed;
 
         private MapViewModel? _viewModel;
         private MapHudView? _mapHud;
@@ -94,6 +95,9 @@ namespace NG_bear.Views.Windows
 
         private void RegisterHotkey()
         {
+            // 配置变更通过 Dispatcher.BeginInvoke 投递，窗口关闭后才执行时不能再注册
+            if (_closed) return;
+
             _hotkey?.Dispose();
             _hotkey = _hotkeyService.Register(
                 HotkeySettings.Get(HotkeyAction.WaypointHud),
@@ -697,7 +701,12 @@ namespace NG_bear.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            _closed = true;
             SaveRecordingIfAny();
+
+            // 防止静态事件把已关闭窗口留住，并在重建窗口后重复注册热键
+            HotkeySettings.Changed -= OnHotkeySettingsChanged;
+
             _hotkey?.Dispose();
             _hotkey = null;
 

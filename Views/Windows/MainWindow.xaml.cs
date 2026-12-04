@@ -1,4 +1,5 @@
 using NG_bear.core;
+using NG_bear.core.Automation;
 using NG_bear.core.Capture;
 using NG_bear.core.Fishing;
 using NG_bear.core.Hud;
@@ -69,6 +70,9 @@ namespace NG_bear.Views.Windows
         // 钓鱼托管器：半自动与全自动两个页共用同一个实例
         private readonly FishingController _fishing;
 
+        // 实时功能协调器：把启用配置翻译成辅助生命周期内的任务启停
+        private readonly RealtimeTaskCoordinator _realtimeTaskCoordinator;
+
         // 运行中检测插件目录是否出现
         private DispatcherTimer? _pluginWatchTimer;
 
@@ -104,6 +108,7 @@ namespace NG_bear.Views.Windows
             WaypointPathService waypointPathService,
             AccountManagerViewModel accountViewModel,
             FishingController fishing,
+            RealtimeTaskCoordinator realtimeTaskCoordinator,
             HotkeyService hotkeyService,
             NotificationService notificationService,
             CaptureSettings captureSettings,
@@ -138,6 +143,7 @@ namespace NG_bear.Views.Windows
             _waypointPathService = waypointPathService;
             _accountViewModel = accountViewModel;
             _fishing = fishing;
+            _realtimeTaskCoordinator = realtimeTaskCoordinator;
 
             LoadBanner();
             ShowVersion();
@@ -275,7 +281,7 @@ namespace NG_bear.Views.Windows
         {
             SetActiveNav(NavRealtime);
 
-            _realtimePage ??= new RealtimeTriggerView(_fishing);
+            _realtimePage ??= new RealtimeTriggerView(_realtimeTaskCoordinator);
             PageHost.Content = _realtimePage;
             ScrollBarAutoHide.Attach(_realtimePage);
 
@@ -528,11 +534,7 @@ namespace NG_bear.Views.Windows
             if (_isRunning)
             {
                 // 停止辅助
-                StopGameExitWatch();
-                _hudManager.Stop();
-                _inputCompatService.Disable();
-                _isRunning = false;
-                UpdateUI(false);
+                StopHelper();
                 return;
             }
 
@@ -592,6 +594,9 @@ namespace NG_bear.Views.Windows
             _isRunning = true;
             StartGameExitWatch();
             UpdateUI(true);
+
+            // 截图与输入能力已就绪：按已保存的启用配置恢复实时任务
+            _realtimeTaskCoordinator.OnHelperStarted();
         }
 
         /// <summary>
@@ -666,9 +671,24 @@ namespace NG_bear.Views.Windows
         /// <summary>游戏已关闭：停止辅助（HUD 与识别全部退出），主窗口保留</summary>
         private void StopHelperAfterGameExit()
         {
-            // 先复位运行标记再 Stop：Stop 会清空实例集合，避免再次进入停止流程
+            StopHelper();
+        }
+
+        /// <summary>
+        /// 统一的辅助停止入口：用户点击停止、游戏退出都走这里，
+        /// 保证实时任务与截图 / 输入能力的关闭顺序一致。
+        /// </summary>
+        private void StopHelper()
+        {
+            if (!_isRunning) return;
+
+            // 先复位运行标记，避免停止过程中再次进入
             _isRunning = false;
             StopGameExitWatch();
+
+            // 先停实时任务，再关闭截图与输入基础能力
+            _realtimeTaskCoordinator.OnHelperStopped();
+
             _hudManager.Stop();
             _inputCompatService.Disable();
             UpdateUI(false);

@@ -1,11 +1,14 @@
 using NG_bear.core.Fishing;
 using NG_bear.core.Capture;
+using NG_bear.core.Logging;
 using NG_bear.core.Platform;
 using NG_bear.core.Window;
 using NG_bear.Views.Hud;
 using Cv2 = OpenCvSharp.Cv2;
 using Mat = OpenCvSharp.Mat;
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -59,14 +62,21 @@ namespace NG_bear.Views.Windows
         private readonly IWindowManager _windowManager;
         private readonly Func<IntPtr> _trackedHwnd;
         private readonly HotkeyService _hotkeyService;
+        private readonly ILogService? _logService;
         private IDisposable? _f6Hotkey;
         private IDisposable? _f12Hotkey;
+        private bool _closed;
 
         private bool _keyDown;
         private bool _escapeDown;
 
         private IntPtr _keyboardHook;
         private LowLevelKeyboardProc? _keyboardProc;
+
+        // 钩子诊断：安装次数 / 回调次数 / 本次安装时间，只写「控制台」细节日志
+        private int _hookInstallCount;
+        private int _hookCallbackCount;
+        private DateTime? _hookInstalledAt;
 
         private bool _visible;
 
@@ -116,13 +126,14 @@ namespace NG_bear.Views.Windows
         public Func<(bool Account, bool Log, bool Map, bool EditMode, RadarSizePreset RadarSize)>? StateProvider { get; set; }
 
         public HudConsoleWindow(IWindowManager windowManager, HotkeyService hotkeyService,
-            Func<IntPtr> trackedHwnd)
+            Func<IntPtr> trackedHwnd, ILogService? logService = null)
         {
             InitializeComponent();
 
             _windowManager = windowManager;
             _hotkeyService = hotkeyService;
             _trackedHwnd = trackedHwnd;
+            _logService = logService;
 
             // 窗口尺寸由 Win32 SetWindowPos 驱动，WPF 的 Width/Height 不会自动跟着变；
             // 这里同步窗口属性，并按实际尺寸重算 70% 面板
@@ -155,6 +166,9 @@ namespace NG_bear.Views.Windows
 
         private void RegisterHotkeys()
         {
+            // 配置变更通过 Dispatcher.BeginInvoke 投递，窗口关闭后才执行时不能再注册
+            if (_closed) return;
+
             _f6Hotkey?.Dispose();
             _f12Hotkey?.Dispose();
 
@@ -361,8 +375,26 @@ namespace NG_bear.Views.Windows
             if (_keyboardHook != IntPtr.Zero) return;
 
             _keyboardProc ??= KeyboardHookProc;
+            IntPtr module = GetModuleHandle(null);
             _keyboardHook = SetWindowsHookEx(
-                WH_KEYBOARD_LL, _keyboardProc, GetModuleHandle(null), 0);
+                WH_KEYBOARD_LL, _keyboardProc, module, 0);
+
+            if (_keyboardHook == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+                _logService?.Error("控制台",
+                    $"键盘钩子安装失败：SetWindowsHookEx(WH_KEYBOARD_LL) 返回 NULL，"
+                    + $"Win32 错误码 {error}（{new Win32Exception(error).Message}），"
+                    + $"hMod=0x{module.ToInt64():X}，安装线程 {Environment.CurrentManagedThreadId}；"
+                    + "本次控制台打开期间按键拦截不可用（F6 / ESC 仍可关闭控制台），热键轮询本身不受影响");
+                return;
+            }
+
+            _hookInstallCount++;
+            _hookInstalledAt = DateTime.Now;
+            _logService?.Detail("控制台",
+                $"键盘钩子已安装：handle=0x{_keyboardHook.ToInt64():X}，hMod=0x{module.ToInt64():X}，"
+                + $"线程 {Environment.CurrentManagedThreadId}，第 {_hookInstallCount} 次");
         }
 
         private void UninstallKeyboardHook()
@@ -380,10 +412,68 @@ namespace NG_bear.Views.Windows
             // 先等一次抬起，避免轮询把这次按键再当成「新按下」重新打开
             _hotkeyService.SuppressUntilRelease(HudConsoleVk);
 
-            UnhookWindowsHookEx(hook);
+            bool uninstalled = UnhookWindowsHookEx(hook);
+            int error = uninstalled ? 0 : Marshal.GetLastWin32Error();
+
+            string alive = _hookInstalledAt is { } installedAt
+                ? $"{(DateTime.Now - installedAt).TotalMilliseconds:F0} ms"
+                : "未知";
+            _hookInstalledAt = null;
+
+            if (uninstalled)
+            {
+                _logService?.Detail("控制台",
+                    $"键盘钩子已卸载：handle=0x{hook.ToInt64():X}，存活 {alive}，"
+                    + $"累计回调 {_hookCallbackCount} 次；下次打开控制台会重新安装");
+            }
+            else
+            {
+                _logService?.Warning("控制台",
+                    $"键盘钩子卸载失败：UnhookWindowsHookEx(0x{hook.ToInt64():X}) 返回 false，"
+                    + $"Win32 错误码 {error}（{new Win32Exception(error).Message}）；"
+                    + "句柄已丢弃，下次打开控制台会重新安装");
+            }
         }
 
         private IntPtr KeyboardHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            _hookCallbackCount++;
+
+            if (_hookCallbackCount == 1)
+            {
+                _logService?.Detail("控制台", "键盘钩子回调已触发（钩子确实生效）");
+            }
+            else if (_hookCallbackCount % 500 == 0)
+            {
+                _logService?.Detail("控制台", $"键盘钩子回调累计 {_hookCallbackCount} 次");
+            }
+
+            try
+            {
+                long startedAt = Stopwatch.GetTimestamp();
+                IntPtr result = HandleKeyboardHook(nCode, wParam, lParam);
+                double elapsedMs = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+
+                // 低级钩子回调必须尽快返回，超过系统 LowLevelHooksTimeout 会被跳过；
+                // 这里只有几次窗口消息比较，出现大数值说明 UI 线程被其它逻辑拖住
+                if (elapsedMs > 100)
+                {
+                    _logService?.Warning("控制台",
+                        $"键盘钩子回调耗时 {elapsedMs:F1} ms，接近 / 超过系统钩子超时阈值，可能被系统跳过");
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                // 托管异常绝不能逃出原生回调；放行按键，避免整个键盘输入被卡住
+                _logService?.Error("控制台",
+                    $"键盘钩子回调异常（已放行）：{ex.GetType().Name}: {ex.Message}");
+                return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+            }
+        }
+
+        private IntPtr HandleKeyboardHook(int nCode, IntPtr wParam, IntPtr lParam)
         {
             if (nCode < 0)
                 return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
@@ -756,7 +846,12 @@ namespace NG_bear.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            _closed = true;
             UninstallKeyboardHook();
+
+            // 窗口关闭后不再接收配置变更：否则静态事件会把已关闭的窗口（和它的热键绑定）一直留住
+            HotkeySettings.Changed -= OnHotkeySettingsChanged;
+
             _f6Hotkey?.Dispose();
             _f6Hotkey = null;
             _f12Hotkey?.Dispose();

@@ -44,6 +44,9 @@ namespace NG_bear.core
         private readonly WaypointPathService _waypointPathService;
         private readonly NotificationService _notificationService;
 
+        // 游戏高于本程序权限时的提示只弹一次，避免每次重挂窗口都打扰
+        private bool _elevationNoticeShown;
+
         // 钓鱼运行状态：钓鱼时游戏会隐藏快捷栏/聊天按钮，聊天识别变成 Unknown，
         // 日志 HUD 需要据此继续显示（真正打开聊天仍然隐藏）
         private readonly FishingController _fishingController;
@@ -182,6 +185,40 @@ namespace NG_bear.core
         {
             _follower.Track(gameHwnd);
             _windowTarget.SetTracked(gameHwnd);
+
+            // 游戏窗口挂载 / 断开时记录目标进程权限：热键失效排查需要和本程序权限分开看
+            if (gameHwnd == IntPtr.Zero)
+            {
+                _logService.Detail("权限", "游戏窗口已断开");
+                return;
+            }
+
+            try
+            {
+                uint pid = NativeMethods.GetWindowThreadProcessId(gameHwnd, IntPtr.Zero);
+                var snapshot = ProcessPermissionInfo.Query((int)pid, GameProcessName);
+                _logService.Info("权限", $"已挂载游戏窗口：{ProcessPermissionInfo.Describe(snapshot)}");
+
+                // 权限边界只针对「热键读取」做提示：不强制整个程序管理员启动，
+                // 后台输入 / 插件注入是否需要提升由各自模块单独判断
+                if (snapshot.Elevated == true
+                    && ProcessPermissionInfo.Current().Elevated == false
+                    && !_elevationNoticeShown)
+                {
+                    _elevationNoticeShown = true;
+                    _logService.Warning("权限",
+                        "游戏以管理员身份运行，助手是普通权限：游戏在前台时 UIPI 可能使 "
+                        + "GetAsyncKeyState / 低级键盘钩子读不到按键，F6 / F9 / F12 等热键可能失效；"
+                        + "需要热键时可单独以管理员身份重启助手（后台输入 / 插件权限另行判断）");
+                    _notificationService.Show(
+                        "游戏是管理员权限，助手是普通权限：热键可能受限；需要时请以管理员身份重启助手");
+                }
+            }
+            catch (Exception ex)
+            {
+                // 诊断失败不能影响 HUD 挂载
+                _logService.Warning("权限", $"读取游戏进程权限失败：{ex.Message}");
+            }
         }
 
         private IntPtr GetHudWindowHandle()
