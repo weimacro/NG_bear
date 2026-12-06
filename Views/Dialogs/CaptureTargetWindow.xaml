@@ -3,12 +3,14 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="选择捕获窗口"
-                 Width="460" Height="520"
+                 Width="{StaticResource AppDialogWidthMedium}" Height="520"
                  WindowStartupLocation="CenterOwner"
                  ResizeMode="NoResize"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="Transparent">
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
 
     <Grid Background="{StaticResource AppSurfaceBackgroundBrush}">
         <Grid.RowDefinitions>
@@ -20,14 +22,14 @@
 
         <ui:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="选择捕获窗口" />
 
-        <StackPanel Grid.Row="1" Margin="20,8,20,12">
+        <StackPanel Grid.Row="1" Margin="{StaticResource AppDialogCaptionMargin}">
             <TextBlock Text="选择一个窗口，截取它的客户区单帧画面。"
                        Style="{StaticResource AppCaptionText}" />
         </StackPanel>
 
         <Border Grid.Row="2"
                 Style="{StaticResource AppCardBorder}"
-                Margin="20,0,20,0"
+                Margin="{StaticResource AppDialogBodyMargin}"
                 Padding="8">
             <ListBox x:Name="WindowList"
                      Style="{StaticResource AppStandardListBox}"
@@ -53,9 +55,9 @@
         <StackPanel Grid.Row="3"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
-                    Margin="20,14">
+                    Margin="{StaticResource AppDialogFooterMargin}">
             <ui:Button Content="取消"
-                       Margin="0,0,10,0"
+                       Margin="{StaticResource AppDialogButtonGap}"
                        Click="OnCancelClick" />
             <ui:Button x:Name="CaptureButton"
                        Content="开始捕获"

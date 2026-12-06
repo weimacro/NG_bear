@@ -5,15 +5,21 @@
              UseLayoutRounding="True"
              SnapsToDevicePixels="True">
 
-    <UserControl.Resources>
-        <!-- 复选框与操作列固定，其余列按比例分布，窗口变宽变窄时不会互相挤压 -->
-        <GridLength x:Key="AccountCheckColumnWidth">48</GridLength>
-        <GridLength x:Key="AccountActionColumnWidth">150</GridLength>
-    </UserControl.Resources>
-
     <Grid Margin="{StaticResource AppPagePadding}"
           PreviewMouseLeftButtonDown="OnPagePreviewMouseLeftButtonDown">
-        <Border Style="{StaticResource AppCardBorder}" Padding="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="{StaticResource AppPageHeaderMargin}">
+            <TextBlock Text="账号管理" Style="{StaticResource AppPageTitleText}" />
+            <TextBlock Text="添加、编辑、批量启动或删除账号；点击行尾「编辑」可修改账号信息。"
+                       Style="{StaticResource AppCaptionText}"
+                       Margin="{StaticResource AppPageHeaderTitleMargin}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource AppCardBorder}" Padding="0">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -37,19 +43,19 @@
 
                     <Border Grid.Column="0" Style="{StaticResource AppCardIconTile}">
                         <ui:SymbolIcon Symbol="Person24"
-                                       FontSize="18"
+                                       FontSize="{StaticResource AppIconSizeMedium}"
                                        Foreground="{StaticResource AppAccentBrush}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
                     </Border>
 
                     <StackPanel Grid.Column="1"
-                                Margin="12,0,10,0"
+                                Margin="{StaticResource AppCardTextMargin}"
                                 VerticalAlignment="Center">
                         <TextBlock Text="账号表格"
                                    Style="{StaticResource AppBodyText}"
                                    FontWeight="SemiBold" />
-                        <TextBlock Text="密码默认隐藏，双击行进入编辑"
+                        <TextBlock Text="密码默认隐藏，点击行尾「编辑」修改"
                                    Style="{StaticResource AppCaptionText}"
                                    Margin="0,2,0,0" />
                     </StackPanel>
@@ -57,15 +63,15 @@
                     <StackPanel Grid.Column="2"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
-                        <ui:Button Height="32"
+                        <ui:Button Height="{StaticResource AppControlHeightDefault}"
                                    Margin="0,0,8,0"
                                    Appearance="Secondary"
                                    Content="{Binding MultiLaunchText}"
                                    IsEnabled="{Binding CanMultiLaunch}"
                                    Click="OnMultiLaunchClick" />
-                        <ui:Button Height="32"
+                        <ui:Button Height="{StaticResource AppControlHeightDefault}"
                                    Appearance="Danger"
-                                   Content="{Binding DeleteSelectedText}"
+                                   Content="删除选中"
                                    IsEnabled="{Binding HasSelection}"
                                    Click="OnDeleteSelectedClick" />
                     </StackPanel>
@@ -74,26 +80,26 @@
                 <Border Grid.Row="1" Style="{StaticResource AppDividerBorder}" />
 
                 <!-- 表头 -->
-                <Grid Grid.Row="2" Height="34" Margin="12,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="{StaticResource AccountCheckColumnWidth}" />
-                        <ColumnDefinition Width="1.4*" />
-                        <ColumnDefinition Width="1.1*" />
-                        <ColumnDefinition Width="1.1*" />
-                        <ColumnDefinition Width="{StaticResource AccountActionColumnWidth}" />
-                    </Grid.ColumnDefinitions>
+                <Border Grid.Row="2" Style="{StaticResource AppTableHeaderBorder}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{StaticResource AppTableCheckColumnGridLength}" />
+                            <ColumnDefinition Width="1.4*" />
+                            <ColumnDefinition Width="1.1*" />
+                            <ColumnDefinition Width="1.1*" />
+                            <ColumnDefinition Width="{StaticResource AppTableActionColumnGridLength}" />
+                        </Grid.ColumnDefinitions>
 
-                    <TextBlock Grid.Column="1" Text="账号" Style="{StaticResource AppTableHeaderText}" />
-                    <TextBlock Grid.Column="2" Text="密码" Style="{StaticResource AppTableHeaderText}" />
-                    <TextBlock Grid.Column="3" Text="备注" Style="{StaticResource AppTableHeaderText}" />
-                    <TextBlock Grid.Column="4"
-                               Text="操作"
-                               Style="{StaticResource AppTableHeaderText}"
-                               HorizontalAlignment="Right"
-                               Margin="0,0,4,0" />
-                </Grid>
-
-                <Border Grid.Row="2" Style="{StaticResource AppDividerBorder}" VerticalAlignment="Bottom" />
+                        <TextBlock Grid.Column="1" Text="账号" Style="{StaticResource AppTableHeaderText}" />
+                        <TextBlock Grid.Column="2" Text="密码" Style="{StaticResource AppTableHeaderText}" />
+                        <TextBlock Grid.Column="3" Text="备注" Style="{StaticResource AppTableHeaderText}" />
+                        <TextBlock Grid.Column="4"
+                                   Text="操作"
+                                   Style="{StaticResource AppTableHeaderText}"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,0,4,0" />
+                    </Grid>
+                </Border>
 
                 <!-- 数据行 -->
                 <Grid Grid.Row="3">
@@ -102,18 +108,16 @@
                         <ItemsControl ItemsSource="{Binding Rows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource AppDividerBrush}"
-                                            BorderThickness="0,0,0,1">
-                                        <Grid Height="52"
-                                              Margin="12,0"
-                                              Background="Transparent"
-                                              MouseLeftButtonDown="OnRowMouseLeftButtonDown">
+                                    <Border Style="{StaticResource AppTableRowBorder}">
+                                        <Grid Height="{StaticResource AppTableRowHeight}"
+                                              Margin="{StaticResource AppTableRowPadding}"
+                                              Background="Transparent">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="{StaticResource AccountCheckColumnWidth}" />
+                                                <ColumnDefinition Width="{StaticResource AppTableCheckColumnGridLength}" />
                                                 <ColumnDefinition Width="1.4*" />
                                                 <ColumnDefinition Width="1.1*" />
                                                 <ColumnDefinition Width="1.1*" />
-                                                <ColumnDefinition Width="{StaticResource AccountActionColumnWidth}" />
+                                                <ColumnDefinition Width="{StaticResource AppTableActionColumnGridLength}" />
                                             </Grid.ColumnDefinitions>
 
                                             <CheckBox Grid.Column="0"
@@ -130,8 +134,10 @@
                                                            Style="{StaticResource AppBodyText}"
                                                            TextTrimming="CharacterEllipsis" />
                                                 <ui:TextBox x:Name="AccountEdit"
-                                                            Height="32"
+                                                            Height="{StaticResource AppInputHeight}"
                                                             Visibility="Collapsed"
+                                                            ClearButtonEnabled="False"
+                                                            TextAlignment="Center"
                                                             VerticalContentAlignment="Center"
                                                             Text="{Binding EditAccountName, UpdateSourceTrigger=PropertyChanged}" />
                                             </Grid>
@@ -148,14 +154,14 @@
                                                             Visibility="Collapsed">
                                                     <ui:Button x:Name="ClearPasswordButton"
                                                                Content="清空密码"
-                                                               Height="28"
+                                                               Height="{StaticResource AppControlHeightSmall}"
                                                                Padding="8,0"
                                                                Appearance="Secondary"
                                                                Visibility="Collapsed"
                                                                Click="OnClearPasswordClick" />
                                                     <ui:PasswordBox x:Name="PasswordEditBox"
                                                                     Width="118"
-                                                                    Height="30"
+                                                                    Height="{StaticResource AppInputHeight}"
                                                                     Visibility="Collapsed"
                                                                     Password="{Binding EditPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                                 </StackPanel>
@@ -168,21 +174,23 @@
                                                            Style="{StaticResource AppBodyText}"
                                                            TextTrimming="CharacterEllipsis" />
                                                 <ui:TextBox x:Name="NoteEdit"
-                                                            Height="32"
+                                                            Height="{StaticResource AppInputHeight}"
                                                             Visibility="Collapsed"
+                                                            ClearButtonEnabled="False"
+                                                            TextAlignment="Center"
                                                             VerticalContentAlignment="Center"
                                                             Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}" />
                                             </Grid>
 
-                                            <!-- 操作：查看态「切换」，编辑态「保存 / 取消」 -->
+                                            <!-- 操作：查看态「编辑」，编辑态「保存 / 取消」 -->
                                             <Grid Grid.Column="4">
                                                 <ui:Button x:Name="SwitchButton"
-                                                           Content="切换"
+                                                           Content="编辑"
                                                            Width="72"
-                                                           Height="30"
+                                                           Height="{StaticResource AppControlHeightDefault}"
                                                            HorizontalAlignment="Right"
                                                            VerticalAlignment="Center"
-                                                           Click="OnSwitchClick" />
+                                                           Click="OnEditRowClick" />
 
                                                 <StackPanel x:Name="EditActions"
                                                             Orientation="Horizontal"
@@ -191,13 +199,13 @@
                                                             Visibility="Collapsed">
                                                     <ui:Button Content="保存"
                                                                Width="64"
-                                                               Height="30"
+                                                               Height="{StaticResource AppControlHeightDefault}"
                                                                Margin="0,0,6,0"
                                                                Appearance="Primary"
                                                                Click="OnSaveRowClick" />
                                                     <ui:Button Content="取消"
                                                                Width="64"
-                                                               Height="30"
+                                                               Height="{StaticResource AppControlHeightDefault}"
                                                                Click="OnCancelRowClick" />
                                                 </StackPanel>
                                             </Grid>
@@ -239,9 +247,7 @@
                     </ScrollViewer>
 
                     <TextBlock Text="暂无账号，点击底部「添加账号」开始"
-                               Style="{StaticResource AppStatusText}"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
+                               Style="{StaticResource AppEmptyStateText}"
                                Visibility="{Binding HasRows, Converter={StaticResource InverseBoolToVis}}" />
                 </Grid>
 
@@ -254,30 +260,34 @@
                         Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="{StaticResource AccountCheckColumnWidth}" />
+                            <ColumnDefinition Width="{StaticResource AppTableCheckColumnGridLength}" />
                             <ColumnDefinition Width="1.4*" />
                             <ColumnDefinition Width="1.1*" />
                             <ColumnDefinition Width="1.1*" />
-                            <ColumnDefinition Width="{StaticResource AccountActionColumnWidth}" />
+                            <ColumnDefinition Width="{StaticResource AppTableActionColumnGridLength}" />
                         </Grid.ColumnDefinitions>
 
                         <ui:TextBox Grid.Column="1"
-                                    Height="32"
+                                    Height="{StaticResource AppInputHeight}"
                                     Margin="0,0,10,0"
+                                    ClearButtonEnabled="False"
+                                    TextAlignment="Center"
                                     VerticalContentAlignment="Center"
                                     ToolTip="登录账号"
                                     Text="{Binding NewAccountName, UpdateSourceTrigger=PropertyChanged}" />
 
                         <ui:PasswordBox Grid.Column="2"
-                                        Height="32"
+                                        Height="{StaticResource AppInputHeight}"
                                         Margin="0,0,10,0"
                                         VerticalContentAlignment="Center"
                                         ToolTip="登录密码（可留空）"
                                         Password="{Binding NewPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                         <ui:TextBox Grid.Column="3"
-                                    Height="32"
+                                    Height="{StaticResource AppInputHeight}"
                                     Margin="0,0,10,0"
+                                    ClearButtonEnabled="False"
+                                    TextAlignment="Center"
                                     VerticalContentAlignment="Center"
                                     ToolTip="备注（可选，例如「主号」）"
                                     Text="{Binding NewDisplayName, UpdateSourceTrigger=PropertyChanged}" />
@@ -288,13 +298,13 @@
                                     VerticalAlignment="Center">
                             <ui:Button Content="保存"
                                        Width="64"
-                                       Height="30"
+                                       Height="{StaticResource AppControlHeightDefault}"
                                        Margin="0,0,6,0"
                                        Appearance="Primary"
                                        Click="OnSaveNewClick" />
                             <ui:Button Content="取消"
                                        Width="64"
-                                       Height="30"
+                                       Height="{StaticResource AppControlHeightDefault}"
                                        Click="OnCancelNewClick" />
                         </StackPanel>
                     </Grid>
@@ -310,13 +320,13 @@
                     </Grid.ColumnDefinitions>
 
                     <ui:Button Grid.Column="0"
-                               Height="32"
+                               Height="{StaticResource AppControlHeightDefault}"
                                Appearance="Secondary"
                                Visibility="{Binding IsAdding, Converter={StaticResource InverseBoolToVis}}"
                                Click="OnAddAccountClick">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Symbol="Add24"
-                                           FontSize="14"
+                                           FontSize="{StaticResource AppIconSizeSmall}"
                                            VerticalAlignment="Center"
                                            Margin="0,0,6,0" />
                             <TextBlock Text="添加账号" VerticalAlignment="Center" />

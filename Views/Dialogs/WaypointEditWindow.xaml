@@ -4,12 +4,14 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:NG_bear.Views.Controls"
                  Title="标点"
-                 Width="440" Height="710"
+                 Width="{StaticResource AppDialogWidthStandard}" Height="710"
                  WindowStartupLocation="CenterOwner"
                  ResizeMode="NoResize"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="Transparent">
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -20,13 +22,17 @@
 
         <ui:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="新增标点" />
 
-        <StackPanel Grid.Row="1" Margin="20,10,20,0">
+        <StackPanel Grid.Row="1" Margin="{StaticResource AppDialogContentMargin}">
             <!-- 名称 -->
             <TextBlock Text="名称" Style="{StaticResource AppFieldLabelText}" />
-            <ui:TextBox x:Name="NameBox" PlaceholderText="标点名称" Margin="0,0,0,12" />
+            <ui:TextBox x:Name="NameBox"
+                        ClearButtonEnabled="False"
+                        TextAlignment="Center"
+                        PlaceholderText="标点名称"
+                        Margin="{StaticResource AppFieldGap}" />
 
             <!-- 世界 + 编号 -->
-            <Grid Margin="0,0,0,12">
+            <Grid Margin="{StaticResource AppFieldGap}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="12" />
@@ -35,18 +41,20 @@
 
                 <StackPanel Grid.Column="0">
                     <TextBlock Text="世界" Style="{StaticResource AppFieldLabelText}" />
-                    <ComboBox x:Name="WorldNameCombo" SelectionChanged="OnWorldChanged" />
+                    <ComboBox x:Name="WorldNameCombo"
+                              Style="{StaticResource AppComboBox}"
+                              SelectionChanged="OnWorldChanged" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="2">
                     <TextBlock Text="编号" Style="{StaticResource AppFieldLabelText}" />
-                    <ComboBox x:Name="WorldNumCombo" />
+                    <ComboBox x:Name="WorldNumCombo" Style="{StaticResource AppComboBox}" />
                 </StackPanel>
             </Grid>
 
             <!-- 图标：Emoji + Assets/Mapioc 下的图片 -->
             <TextBlock Text="图标" Style="{StaticResource AppFieldLabelText}" />
-            <controls:WaypointIconPicker x:Name="IconPicker" Height="212" Margin="0,0,0,12" />
+            <controls:WaypointIconPicker x:Name="IconPicker" Height="212" Margin="{StaticResource AppFieldGap}" />
 
             <!-- 坐标：游戏顺序是 X（东西）/ Z（高度）/ Y（南北），按 X-Z-Y 摆放 -->
             <TextBlock Text="坐标" Style="{StaticResource AppFieldLabelText}" />
@@ -89,8 +97,10 @@
         <StackPanel Grid.Row="2"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
-                    Margin="20,12">
-            <ui:Button Content="重置" Click="OnResetClick" Margin="0,0,10,0" />
+                    Margin="{StaticResource AppDialogFooterMargin}">
+            <ui:Button Content="重置"
+                       Click="OnResetClick"
+                       Margin="{StaticResource AppDialogButtonGap}" />
             <ui:Button Content="保存" Click="OnSaveClick" Appearance="Primary" />
         </StackPanel>
     </Grid>

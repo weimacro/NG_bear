@@ -8,6 +8,13 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
+                <StackPanel Margin="{StaticResource AppPageHeaderMargin}">
+                    <TextBlock Text="插件" Style="{StaticResource AppPageTitleText}" />
+                    <TextBlock Text="可选插件用于后台消息与输入兼容；未安装时相关入口自动隐藏。"
+                               Style="{StaticResource AppCaptionText}"
+                               Margin="{StaticResource AppPageHeaderTitleMargin}" />
+                </StackPanel>
+
                 <!-- ===== 总开关：左图标、中间说明、右侧状态与开关 ===== -->
                 <controls:AppCardRow Icon="PlugConnected24"
                                      Title="插件功能"
@@ -42,8 +49,7 @@
                                                  Description="{Binding Subtitle}"
                                                  Detail="{Binding FileName}">
                                 <Border Style="{StaticResource AppChipBorder}"
-                                        VerticalAlignment="Center"
-                                        Padding="8,2">
+                                        VerticalAlignment="Center">
                                     <TextBlock Text="{Binding State}"
                                                FontSize="{StaticResource AppFontSizeSmall}"
                                                Foreground="{StaticResource AppTextMutedBrush}" />
@@ -55,9 +61,7 @@
 
                 <TextBlock x:Name="EmptyHint"
                            Visibility="Collapsed"
-                           Style="{StaticResource AppCaptionText}"
-                           TextWrapping="Wrap"
-                           Margin="4,2,0,0"
+                           Style="{StaticResource AppEmptyStateText}"
                            Text="plugins 目录里没有可用的 DLL。" />
 
                 <!-- ===== 风险提示：常驻在页面底部 ===== -->

@@ -1,4 +1,5 @@
 using NG_bear.core.Fishing;
+using NG_bear.Views.Controls;
 using NG_bear.Views.Dialogs;
 using System;
 using System.Windows;
@@ -15,6 +16,7 @@ namespace NG_bear.Views.Pages
     public partial class IndependentTaskView : UserControl
     {
         private readonly FishingController _fishing;
+        private bool _settingsExpanded;
 
         public IndependentTaskView(FishingController fishing)
         {
@@ -48,12 +50,9 @@ namespace NG_bear.Views.Pages
         /// <summary>卡片头点击：展开 / 收起参数，与启动页启动卡片一致</summary>
         private void OnHeaderClick(object sender, MouseButtonEventArgs e)
         {
-            bool expand = SettingsPanel.Visibility != Visibility.Visible;
-
-            SettingsPanel.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
-            SettingsChevron.Symbol = expand
-                ? SymbolRegular.ChevronUp24
-                : SymbolRegular.ChevronDown24;
+            _settingsExpanded = !_settingsExpanded;
+            Motion.SetExpanded(SettingsPanel, _settingsExpanded);
+            Motion.Rotate(SettingsChevronRotate, _settingsExpanded);
         }
 
         private void OnStartClick(object sender, RoutedEventArgs e)

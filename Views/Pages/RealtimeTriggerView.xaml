@@ -7,6 +7,13 @@
                   HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="{StaticResource AppPagePadding}">
 
+            <StackPanel Margin="{StaticResource AppPageHeaderMargin}">
+                <TextBlock Text="实时触发" Style="{StaticResource AppPageTitleText}" />
+                <TextBlock Text="在辅助运行期间自动响应的任务；开关状态会跨程序重启保留。"
+                           Style="{StaticResource AppCaptionText}"
+                           Margin="{StaticResource AppPageHeaderTitleMargin}" />
+            </StackPanel>
+
             <!-- 半自动钓鱼：玩家自己抛竿，程序负责上钩识别 / 收杆，开关常驻 -->
             <Border Style="{StaticResource AppCardBorder}" Padding="0">
                 <StackPanel>
@@ -19,7 +26,7 @@
 
                         <Border Grid.Column="0" Style="{StaticResource AppCardIconTile}">
                             <ui:SymbolIcon Symbol="Flash24"
-                                           FontSize="20"
+                                           FontSize="{StaticResource AppIconSizeLarge}"
                                            Foreground="{StaticResource AppAccentBrush}" />
                         </Border>
 
@@ -30,7 +37,7 @@
                             <TextBlock x:Name="StatusText"
                                        Text="关闭时待机；开启后将在辅助运行时自动监测钓鱼画面。"
                                        Style="{StaticResource AppCaptionText}"
-                                       Margin="0,3,0,0"
+                                       Margin="0,2,0,0"
                                        TextWrapping="Wrap" />
                         </StackPanel>
 

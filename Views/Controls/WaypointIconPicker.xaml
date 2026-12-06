@@ -33,9 +33,10 @@
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
                                         <Border x:Name="Bd"
-                                                Width="34" Height="34"
+                                                Width="{StaticResource AppIconPickerTileSize}"
+                                                Height="{StaticResource AppIconPickerTileSize}"
                                                 Background="Transparent"
-                                                CornerRadius="6">
+                                                CornerRadius="{StaticResource AppCornerRadiusMedium}">
                                             <ContentPresenter />
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -45,7 +46,7 @@
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource AppSelectedBrush}" />
                                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AppAccentBrush}" />
-                                                <Setter TargetName="Bd" Property="BorderThickness" Value="1" />
+                                                <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource AppBorderThicknessDefault}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -55,15 +56,17 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Grid Width="28" Height="28">
+                            <Grid Width="{StaticResource AppIconSizeListTile}"
+                                  Height="{StaticResource AppIconSizeListTile}">
                                 <Image x:Name="IconImage"
                                        Source="{Binding Image}"
-                                       Width="24" Height="24"
+                                       Width="{StaticResource AppIconSizeListImage}"
+                                       Height="{StaticResource AppIconSizeListImage}"
                                        Stretch="Uniform"
                                        RenderOptions.BitmapScalingMode="HighQuality" />
                                 <TextBlock x:Name="IconText"
                                            Text="{Binding Text}"
-                                           FontSize="16"
+                                           FontSize="{StaticResource AppIconSizeDefault}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
                             </Grid>
@@ -82,11 +85,13 @@
 
             <!-- 自定义图标：从本地选一张图，复制到用户数据目录后立即加入列表并选中 -->
             <ui:Button Grid.Column="1"
-                       Width="36" Height="36"
+                       Width="{StaticResource AppIconPickerUploadSize}"
+                       Height="{StaticResource AppIconPickerUploadSize}"
                        Padding="0"
                        Margin="6,0,0,0"
+                       AutomationProperties.Name="上传图标"
+                       ToolTip="从文件选择图片作为标点图标"
                        VerticalAlignment="Top"
-                       ToolTip="上传自定义图标"
                        Click="OnUploadClick">
                 <ui:SymbolIcon Symbol="ImageAdd24" />
             </ui:Button>

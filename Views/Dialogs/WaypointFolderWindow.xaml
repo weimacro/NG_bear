@@ -3,12 +3,14 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="文件夹"
-                 Width="360" Height="200"
+                 Width="{StaticResource AppDialogWidthCompact}" Height="200"
                  WindowStartupLocation="CenterOwner"
                  ResizeMode="NoResize"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="Transparent">
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -19,9 +21,11 @@
 
         <ui:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="新建文件夹" />
 
-        <StackPanel Grid.Row="1" Margin="20,10,20,0">
+        <StackPanel Grid.Row="1" Margin="{StaticResource AppDialogContentMargin}">
             <TextBlock Text="文件夹名称" Style="{StaticResource AppFieldLabelText}" />
             <ui:TextBox x:Name="NameBox"
+                        ClearButtonEnabled="False"
+                        TextAlignment="Center"
                         PlaceholderText="文件夹名称"
                         KeyDown="OnNameKeyDown" />
         </StackPanel>
@@ -29,8 +33,10 @@
         <StackPanel Grid.Row="2"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
-                    Margin="20,12">
-            <ui:Button Content="取消" Click="OnCancelClick" Margin="0,0,10,0" />
+                    Margin="{StaticResource AppDialogFooterMargin}">
+            <ui:Button Content="取消"
+                       Click="OnCancelClick"
+                       Margin="{StaticResource AppDialogButtonGap}" />
             <ui:Button Content="确定" Appearance="Primary" Click="OnOkClick" />
         </StackPanel>
     </Grid>

@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using NG_bear.core;
 using NG_bear.core.Account;
-using NG_bear.core.Hud;
 using NG_bear.core.Window;
 using System;
 using System.Collections.Generic;
@@ -24,18 +23,15 @@ namespace NG_bear.ViewModels
     {
         private readonly AccountStore _accountStore;
         private readonly IAccountSwitcher _switcher;
-        private readonly NotificationService _notificationService;
         private readonly IWindowManager _windowManager;
 
         public AccountManagerViewModel(
             AccountStore accountStore,
             IAccountSwitcher switcher,
-            NotificationService notificationService,
             IWindowManager windowManager)
         {
             _accountStore = accountStore;
             _switcher = switcher;
-            _notificationService = notificationService;
             _windowManager = windowManager;
 
             _accountStore.Changed += OnAccountStoreChanged;
@@ -57,14 +53,11 @@ namespace NG_bear.ViewModels
         private string newDisplayName = "";
 
         [ObservableProperty]
-        private string statusMessage = "双击表格行可编辑；勾选后可批量删除";
+        private string statusMessage = "点击行尾「编辑」可修改；勾选后可批量删除";
 
         public int SelectedCount => Rows.Count(r => r.IsSelected);
 
         public bool HasSelection => SelectedCount > 0;
-
-        public string DeleteSelectedText =>
-            SelectedCount > 0 ? $"删除选中（{SelectedCount}）" : "删除选中";
 
         public bool HasRows => Rows.Count > 0;
 
@@ -92,7 +85,7 @@ namespace NG_bear.ViewModels
 
         // ========== 行编辑 ==========
 
-        /// <summary>双击进入编辑：同一时间只允许一行处于编辑态。</summary>
+        /// <summary>进入编辑：同一时间只允许一行处于编辑态。</summary>
         public void BeginEdit(AccountRowViewModel row)
         {
             if (row.IsEditing) return;
@@ -139,35 +132,6 @@ namespace NG_bear.ViewModels
         {
             row.ClearPasswordForEdit();
             StatusMessage = "密码已清空，输入新密码后点「保存」";
-        }
-
-        // ========== 切换账号 ==========
-
-        /// <summary>把指定行的账号填进游戏登录界面（后台输入，不抢焦点）。</summary>
-        public async Task SwitchAsync(AccountRowViewModel row)
-        {
-            var account = row.Raw;
-            var name = row.ListDisplayName;
-            StatusMessage = $"正在填写 {name}（后台消息输入，不抢焦点）…";
-
-            bool ok = await Task.Run(() => _switcher.SwitchTo(account));
-            StatusMessage = ok
-                ? $"已填写 {name}，请在游戏里点击登录"
-                : BuildSwitchFailure(name);
-
-            _notificationService.Show(StatusMessage);
-        }
-
-        private string BuildSwitchFailure(string name)
-        {
-            var reason = _switcher.LastFailureReason;
-            if (string.IsNullOrWhiteSpace(reason))
-                return $"填写 {name} 失败，详见日志";
-
-            if (reason.Contains("输入框", StringComparison.Ordinal))
-                return $"填写 {name} 失败：请先停在游戏登录界面";
-
-            return $"填写 {name} 失败：{reason}";
         }
 
         // ========== 批量删除 ==========
@@ -426,7 +390,6 @@ namespace NG_bear.ViewModels
         {
             OnPropertyChanged(nameof(SelectedCount));
             OnPropertyChanged(nameof(HasSelection));
-            OnPropertyChanged(nameof(DeleteSelectedText));
             OnPropertyChanged(nameof(MultiLaunchText));
             OnPropertyChanged(nameof(CanMultiLaunch));
         }

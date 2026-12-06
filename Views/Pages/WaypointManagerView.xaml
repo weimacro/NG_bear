@@ -7,41 +7,48 @@
              SnapsToDevicePixels="True">
 
     <!-- 布局：顶部整行标题 + 世界筛选，下方左侧标点列表、右侧地图 -->
-    <Grid Margin="16">
+    <Grid Margin="{StaticResource AppPagePaddingCompact}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 头部：标题靠左，添加标点 / 新建文件夹靠右 -->
+        <!-- 头部：页面标题 / 描述靠左，添加标点 / 新建文件夹靠右 -->
         <Grid Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="标点列表"
-                       Style="{StaticResource AppSectionTitleText}"
-                       VerticalAlignment="Center" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="地图标点" Style="{StaticResource AppPageTitleText}" />
+                <TextBlock Text="按世界筛选标点；左侧列表、右侧地图，点击列表项定位。"
+                           Style="{StaticResource AppCaptionText}"
+                           Margin="{StaticResource AppPageHeaderTitleMargin}" />
+            </StackPanel>
 
             <StackPanel Orientation="Horizontal"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center">
-                <ui:Button Width="32" Height="32" Margin="0,0,6,0"
-                           Padding="0"
+                <ui:Button Style="{StaticResource AppToolbarIconButton}"
+                           Margin="0,0,6,0"
+                           AutomationProperties.Name="添加标点"
                            ToolTip="添加标点"
                            Click="OnAddClick">
                     <ui:SymbolIcon Symbol="Add24"
-                                   FontSize="15"
+                                   FontSize="{StaticResource AppIconSizeDefault}"
                                    Foreground="{StaticResource AppAccentBrush}" />
                 </ui:Button>
-                <ui:Button Width="32" Height="32"
-                           Padding="0"
+                <ui:Button Style="{StaticResource AppToolbarIconButton}"
+                           AutomationProperties.Name="新建文件夹"
                            ToolTip="新建文件夹"
                            Click="OnCreateFolderClick">
-                    <ui:SymbolIcon Symbol="Folder24" FontSize="15" />
+                    <ui:SymbolIcon Symbol="Folder24"
+                                   FontSize="{StaticResource AppIconSizeDefault}" />
                 </ui:Button>
-                <ui:Button Width="32" Height="32" Margin="6,0,0,0"
-                           Padding="0"
+                <ui:Button Style="{StaticResource AppToolbarIconButton}"
+                           Margin="6,0,0,0"
+                           AutomationProperties.Name="删除选中"
                            ToolTip="删除选中"
                            Click="OnDeleteSelectedClick">
-                    <ui:SymbolIcon Symbol="Delete24" FontSize="15" />
+                    <ui:SymbolIcon Symbol="Delete24"
+                                   FontSize="{StaticResource AppIconSizeDefault}" />
                 </ui:Button>
             </StackPanel>
         </Grid>
@@ -56,13 +63,11 @@
 
             <ComboBox x:Name="WorldNameCombo"
                       Grid.Column="0"
-                      Height="32"
-                      FontSize="{StaticResource AppFontSizeSmall}"
+                      Style="{StaticResource AppComboBox}"
                       SelectionChanged="OnWorldChanged" />
             <ComboBox x:Name="WorldNumCombo"
                       Grid.Column="2"
-                      Height="32"
-                      FontSize="{StaticResource AppFontSizeSmall}"
+                      Style="{StaticResource AppComboBox}"
                       SelectionChanged="OnWorldChanged" />
         </Grid>
 
@@ -82,14 +87,12 @@
                          ItemContainerStyle="{StaticResource AppListCardItem}"
                          SelectionMode="Extended"
                          AllowDrop="True"
-                         ToolTip="右键可编辑 / 删除，拖动可排序，Ctrl / Shift 可多选"
+                         ToolTip="点击行尾「编辑」可修改，拖动可排序，Ctrl / Shift 可多选"
                          SelectionChanged="OnWaypointSelectionChanged"
                          PreviewMouseLeftButtonDown="OnListPreviewMouseLeftButtonDown"
-                         PreviewMouseRightButtonDown="OnListPreviewMouseRightButtonDown"
                          PreviewMouseMove="OnListPreviewMouseMove"
                          DragOver="OnListDragOver"
-                         Drop="OnListDrop"
-                         ContextMenuOpening="OnListContextMenuOpening">
+                         Drop="OnListDrop">
 
                     <ListBox.ItemTemplate>
                         <DataTemplate>
@@ -98,21 +101,24 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
                                 <!-- 图标：标点直接用图标本身（无底板）；文件夹用白色 Fluent 图标 -->
                                 <Grid Grid.Column="0"
-                                      Width="28" Height="28"
+                                      Width="{StaticResource AppIconSizeListTile}"
+                                      Height="{StaticResource AppIconSizeListTile}"
                                       VerticalAlignment="Center"
                                       Margin="0,0,10,0">
                                     <Image Source="{Binding IconImage}"
-                                           Width="24" Height="24"
+                                           Width="{StaticResource AppIconSizeListImage}"
+                                           Height="{StaticResource AppIconSizeListImage}"
                                            Stretch="Uniform"
                                            RenderOptions.BitmapScalingMode="HighQuality"
                                            Visibility="{Binding HasIconImage, Converter={StaticResource BoolToVis}}" />
                                     <TextBlock Text="{Binding IconText}"
-                                               FontFamily="Segoe Fluent Icons"
-                                               FontSize="16"
+                                               FontFamily="{StaticResource AppIconFontFamily}"
+                                               FontSize="{StaticResource AppIconSizeDefault}"
                                                Foreground="{StaticResource AppTextPrimaryBrush}"
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center"
@@ -138,18 +144,38 @@
                                            VerticalAlignment="Center"
                                            Margin="6,0,0,0"
                                            Visibility="{Binding IsFolder, Converter={StaticResource BoolToVis}}" />
+
+                                <!-- 选中标点后，在行尾显示编辑按钮 -->
+                                <ui:Button Grid.Column="3"
+                                           Content="编辑"
+                                           Height="{StaticResource AppControlHeightSmall}"
+                                           Padding="10,0"
+                                           Margin="8,0,0,0"
+                                           Appearance="Secondary"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.Name="编辑标点"
+                                           PreviewMouseLeftButtonDown="OnEditButtonPreviewMouseLeftButtonDown"
+                                           Click="OnEditRowClick">
+                                    <ui:Button.Style>
+                                        <Style TargetType="ui:Button"
+                                               BasedOn="{StaticResource {x:Type ui:Button}}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsFolder}" Value="False" />
+                                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                                                   Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ui:Button.Style>
+                                </ui:Button>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
-
-                    <ListBox.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem x:Name="EditWaypointMenuItem" Header="编辑标点" Click="OnEditClick" />
-                            <MenuItem x:Name="DeleteWaypointMenuItem" Header="删除标点" Click="OnDeleteClick" />
-                            <MenuItem x:Name="RenameFolderMenuItem" Header="重命名文件夹" Click="OnRenameFolderClick" />
-                            <MenuItem x:Name="DeleteFolderMenuItem" Header="删除文件夹" Click="OnDeleteFolderClick" />
-                        </ContextMenu>
-                    </ListBox.ContextMenu>
                 </ListBox>
 
                 <!-- 删除提示：只在列表底部出现，5 秒后自动消失 -->
@@ -173,7 +199,7 @@
 
                             <ui:SymbolIcon Grid.Column="0"
                                            Symbol="Delete24"
-                                           FontSize="16"
+                                           FontSize="{StaticResource AppIconSizeDefault}"
                                            VerticalAlignment="Center"
                                            Margin="0,0,8,0" />
 
@@ -188,16 +214,16 @@
                             <ui:Button Grid.Column="2"
                                        Content="撤回"
                                        Appearance="Primary"
-                                       Padding="10,2"
+                                       Padding="{StaticResource AppChipPaddingWide}"
                                        Click="OnUndoDeleteClick" />
                         </Grid>
 
                         <Border Grid.Row="1"
                                 Background="{StaticResource AppBorderBrush}"
-                                CornerRadius="0,0,7,7">
+                                CornerRadius="{StaticResource AppCornerRadiusNestedBottom}">
                             <Border x:Name="ToastCountdownBar"
                                     Background="{StaticResource AppAccentBrush}"
-                                    CornerRadius="0,0,7,7"
+                                    CornerRadius="{StaticResource AppCornerRadiusNestedBottom}"
                                     RenderTransformOrigin="0,0.5">
                                 <Border.RenderTransform>
                                     <ScaleTransform x:Name="ToastCountdownScale" ScaleX="1" />

@@ -14,24 +14,31 @@ namespace NG_bear.Views.Dev
     /// </summary>
     public partial class StyleCatalogView : UserControl
     {
-        // 主界面变量：与 DesignTokens.xaml 的键一一对应
+        // 主界面变量：与 DesignTokens.xaml 的语义键一一对应
         private static readonly (string Key, string Label)[] AppColorKeys =
         {
-            ("AppBackgroundBrush", "侧边导航背景"),
-            ("AppSurfaceBackgroundBrush", "内容区背景"),
-            ("AppCardBackgroundBrush", "卡片 / 列表底"),
-            ("AppControlBackgroundBrush", "抬升控件底"),
-            ("AppBorderBrush", "边框"),
-            ("AppHoverBrush", "悬停高亮"),
-            ("AppTextPrimaryBrush", "主文字"),
+            ("AppWindowBackgroundBrush", "窗口背景"),
+            ("AppSurfacePrimaryBrush", "一级表面（内容）"),
+            ("AppSurfaceSecondaryBrush", "二级表面（卡片）"),
+            ("AppSurfaceTertiaryBrush", "三级表面（控件）"),
+            ("AppSurfaceElevatedBrush", "浮层表面"),
+            ("AppSurfaceSunkenBrush", "凹陷表面"),
+            ("AppTextPrimaryBrush", "主要文字"),
             ("AppTextSecondaryBrush", "次要文字"),
-            ("AppTextMutedBrush", "弱化文字"),
-            ("AppAccentBrush", "强调色"),
-            ("AppAccentAltBrush", "辅助强调色"),
+            ("AppTextTertiaryBrush", "辅助文字"),
+            ("AppTextDisabledBrush", "禁用文字"),
+            ("AppBorderBrush", "主要边框"),
+            ("AppBorderSecondaryBrush", "次要边框"),
+            ("AppSelectionBackgroundBrush", "选中背景"),
+            ("AppAccentBrush", "主强调色"),
+            ("AppAccentHoverBrush", "强调色悬停"),
+            ("AppAccentPressedBrush", "强调色按下"),
             ("AppSuccessBrush", "成功"),
             ("AppWarningBrush", "警告"),
             ("AppErrorBrush", "错误"),
-            ("AppDangerBrush", "危险操作")
+            ("AppInformationBrush", "信息"),
+            ("AppHoverBrush", "悬停填充"),
+            ("AppTagBackgroundBrush", "标签底色")
         };
 
         // HUD 变量：与 HudTokens.xaml 的键一一对应

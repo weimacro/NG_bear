@@ -1,4 +1,5 @@
 using System.Windows;
+using NG_bear.Views.Controls;
 using FluentWindow = Wpf.Ui.Controls.FluentWindow;
 using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
 using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
@@ -33,6 +34,12 @@ namespace NG_bear.Views.Dialogs
             MessageDialogButtons buttons, MessageDialogIcon icon, string? primaryText)
         {
             InitializeComponent();
+
+            Loaded += (_, _) =>
+            {
+                Motion.DialogIn(DialogRoot, DialogScale);
+                Motion.AttachButtonFeedback(DialogRoot);
+            };
 
             Title = title;
             WindowTitleBar.Title = title;

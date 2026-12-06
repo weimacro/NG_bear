@@ -3,16 +3,23 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="提示"
-                 Width="400"
+                 Width="{StaticResource AppDialogWidthNarrow}"
                  SizeToContent="Height"
                  WindowStartupLocation="CenterOwner"
                  ResizeMode="NoResize"
                  ShowInTaskbar="False"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="Transparent">
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
 
-    <Grid>
+    <Grid x:Name="DialogRoot"
+          Opacity="0"
+          RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="DialogScale" ScaleX="0.96" ScaleY="0.96" />
+        </Grid.RenderTransform>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -21,7 +28,7 @@
 
         <ui:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="提示" />
 
-        <Grid Grid.Row="1" Margin="20,10,20,0">
+        <Grid Grid.Row="1" Margin="{StaticResource AppDialogContentMargin}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -30,31 +37,31 @@
             <ui:SymbolIcon x:Name="DialogIcon"
                            Grid.Column="0"
                            Symbol="Info24"
-                           FontSize="22"
+                           FontSize="{StaticResource AppIconSizeXLarge}"
                            VerticalAlignment="Top"
-                           Margin="0,1,12,0" />
+                           Margin="0,2,12,0" />
 
             <TextBlock x:Name="MessageText"
                        Grid.Column="1"
                        Style="{StaticResource AppBodyText}"
                        TextWrapping="Wrap"
-                       LineHeight="21" />
+                       LineHeight="{StaticResource AppLineHeightBody}" />
         </Grid>
 
         <StackPanel Grid.Row="2"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
-                    Margin="20,18,20,18">
+                    Margin="{StaticResource AppDialogFooterMargin}">
             <ui:Button x:Name="SecondaryButton"
                        Content="取消"
-                       MinWidth="76"
-                       Height="32"
-                       Margin="0,0,10,0"
+                       MinWidth="{StaticResource AppButtonMinWidth}"
+                       Height="{StaticResource AppControlHeightDefault}"
+                       Margin="{StaticResource AppDialogButtonGap}"
                        Click="OnSecondaryClick" />
             <ui:Button x:Name="PrimaryButton"
                        Content="确定"
-                       MinWidth="76"
-                       Height="32"
+                       MinWidth="{StaticResource AppButtonMinWidth}"
+                       Height="{StaticResource AppControlHeightDefault}"
                        Appearance="Primary"
                        Click="OnPrimaryClick" />
         </StackPanel>

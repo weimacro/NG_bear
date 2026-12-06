@@ -397,6 +397,16 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            try
+            {
+                _host?.Services.GetService<ILogService>()
+                    ?.Error("启动", $"启动失败：{ex.GetType().Name}：{ex.Message}\n{ex.StackTrace}");
+            }
+            catch
+            {
+                // 日志服务不可用时不要阻断错误提示
+            }
+
             NG_bear.Views.Dialogs.MessageDialog.Show(
                 null,
                 "启动失败",

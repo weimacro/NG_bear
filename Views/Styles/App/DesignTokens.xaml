@@ -4,7 +4,7 @@
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
     <!-- =====================================================================
-         设计变量（主界面 / 不透明 Fluent 表面）
+         设计变量 v2.0（主界面 / 不透明 Fluent 表面）
          =====================================================================
          命名规范：
            App{用途}{类型}        —— 主界面颜色、字体、尺寸
@@ -13,37 +13,184 @@
          本文件只放「值」，不放任何控件样式。样式在 Controls.xaml / Components.xaml
          中通过 StaticResource 引用；HUD 样式在 HudTheme.xaml 中引用 HudTokens.xaml。
          调整配色或尺寸时只改这里，不要在各个页面里逐个替换字面量。
+
+         来源标记（与《主窗口 UI 设计语言与组件规范》§11 对应）：
+           [B] BetterGI 源码直接提取
+           [W] WPF-UI 框架默认（由主题管理，未在 BGI 源码中覆盖）
+           [N] NG_bear 独立设计
+           [T] 由基色按固定规则派生（本文件内注明规则）
+
+         BGI 参考值（源码证据）：
+           · App.xaml：ThemesDictionary Dark + ControlsDictionary + Violeta；
+             ControlCornerRadius=6；PagePadding=48,20,48,28；
+             字体 MiSans（/Resources/Fonts/MiSans-Regular.ttf#MiSans）。
+           · MainWindow.xaml：FluentWindow 1050×700；NavigationView OpenPaneLength=160。
+           · HomePage.xaml：内容 Margin=42,16,42,12；横幅 Height=200 / CornerRadius=8；
+             标题使用 WPF-UI FontTypography（Title / Subtitle / BodyStrong）。
+           · WindowHelper.cs：深色无背景 #202020；浅色无背景 #F3F3F3；
+             Acrylic 深色 #64000000 / 浅色 #64FFFFFF；Mica 透明。
+         NG_bear 不复刻 BGI 的功能布局，只复用视觉语言与组件规则。
          ===================================================================== -->
 
-    <!-- ===== 背景 / 表面 =====
-         导航栏与内容区使用两档不同的深色，明确分区；卡片再亮一档，
-         形成「导航 → 内容 → 卡片」三级层次，不依赖 Mica 也能保证对比度。 -->
-    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#FF101010" />
-    <SolidColorBrush x:Key="AppSurfaceBackgroundBrush" Color="#FF191919" />
-    <!-- 卡片 / 列表面板：比内容区亮一档 -->
-    <SolidColorBrush x:Key="AppCardBackgroundBrush" Color="#FF232323" />
-    <!-- 抬升控件：提示条、上下文小面板 -->
-    <SolidColorBrush x:Key="AppControlBackgroundBrush" Color="#FF2E2E2E" />
-    <!-- 列表项悬停 -->
-    <SolidColorBrush x:Key="AppHoverBrush" Color="#16FFFFFF" />
-    <!-- 更明显的控件悬停（图标选择器、地图网格） -->
-    <SolidColorBrush x:Key="AppControlHoverBrush" Color="#26FFFFFF" />
-    <!-- 极轻底色（图标选择器外框、状态胶囊） -->
-    <SolidColorBrush x:Key="AppSubtleFillBrush" Color="#12FFFFFF" />
-    <!-- 选中态 / 导航激活态（淡蓝强调） -->
-    <SolidColorBrush x:Key="AppSelectedBrush" Color="#334CC2FF" />
-    <!-- 静态地图画布：比卡片再深一档 -->
-    <SolidColorBrush x:Key="AppMapCanvasBackgroundBrush" Color="#FF1A1A1A" />
-    <SolidColorBrush x:Key="AppMapCanvasBorderBrush" Color="#FF333333" />
-    <SolidColorBrush x:Key="AppRouteStrokeBrush" Color="#FFA0522D" />
-    <SolidColorBrush x:Key="AppMapMarkerDotBrush" Color="#8000E5FF" />
-    <!-- 预览卡片底部的半透明压条 -->
-    <SolidColorBrush x:Key="AppScrimBrush" Color="#AA000000" />
-    <!-- 卡片内分隔线：比边框更轻，只用来切分设置行 -->
-    <SolidColorBrush x:Key="AppDividerBrush" Color="#16FFFFFF" />
+    <!-- =====================================================================
+         1. 颜色：先定义 Color，再由 Brush 引用，保证单一事实来源
+         ===================================================================== -->
 
-    <!-- ===== 首页横幅 =====
-         图片替换失败时仍保留一套渐变兜底，文字压暗层保证任何底图上都可读。 -->
+    <!-- ===== 1.1 背景 / 表面层级 [N] ===== -->
+    <!-- 导航与标题栏：最底层 -->
+    <Color x:Key="AppWindowBackgroundColor">#FF101010</Color>
+    <!-- 内容区：比导航亮一档 -->
+    <Color x:Key="AppSurfacePrimaryColor">#FF191919</Color>
+    <!-- 卡片 / 列表面板：再亮一档 -->
+    <Color x:Key="AppSurfaceSecondaryColor">#FF232323</Color>
+    <!-- 输入框 / 次级控件：第三级 -->
+    <Color x:Key="AppSurfaceTertiaryColor">#FF2E2E2E</Color>
+    <!-- 浮层 / 提示条：与三级表面同色，靠描边和位置区分层级 -->
+    <Color x:Key="AppSurfaceElevatedColor">#FF2E2E2E</Color>
+    <!-- 凹陷表面：地图画布、预览卡片底 -->
+    <Color x:Key="AppSurfaceSunkenColor">#FF1A1A1A</Color>
+    <!-- 多开预览卡片底：比凹陷表面再深一点 -->
+    <Color x:Key="AppSurfacePreviewColor">#FF151515</Color>
+    <!-- 开关开启后的滑块色 -->
+    <Color x:Key="AppSwitchKnobOnColor">#FF1A1A1A</Color>
+
+    <!-- ===== 1.2 交互填充 [N] ===== -->
+    <!-- 列表项悬停 -->
+    <Color x:Key="AppHoverColor">#16FFFFFF</Color>
+    <!-- 更明显的控件悬停（图标选择器、地图网格） -->
+    <Color x:Key="AppControlHoverColor">#26FFFFFF</Color>
+    <!-- 极轻底色（图标选择器外框、状态胶囊） -->
+    <Color x:Key="AppSubtleFillColor">#12FFFFFF</Color>
+    <!-- 选中态 / 导航激活态（淡蓝强调） -->
+    <Color x:Key="AppSelectionColor">#334CC2FF</Color>
+
+    <!-- ===== 1.3 文字 [N] ===== -->
+    <Color x:Key="AppTextPrimaryColor">#FFF5F5F5</Color>
+    <Color x:Key="AppTextSecondaryColor">#FFB8B8B8</Color>
+    <Color x:Key="AppTextTertiaryColor">#FF8A8A8A</Color>
+    <Color x:Key="AppTextDisabledColor">#FF6B6B6B</Color>
+    <!-- 主按钮文字：强调色底上用纯白 -->
+    <Color x:Key="AppTextOnAccentColor">#FFFFFFFF</Color>
+    <!-- 横幅 / 图片上的文字：保留透明度，压暗层之上仍可读 -->
+    <Color x:Key="AppBannerTextPrimaryColor">#FFFFFFFF</Color>
+    <Color x:Key="AppBannerTextSecondaryColor">#D9FFFFFF</Color>
+
+    <!-- ===== 1.4 边框 / 分割线 [N] ===== -->
+    <Color x:Key="AppBorderPrimaryColor">#24FFFFFF</Color>
+    <Color x:Key="AppBorderSecondaryColor">#12FFFFFF</Color>
+    <Color x:Key="AppBorderStrongColor">#33FFFFFF</Color>
+    <Color x:Key="AppDividerColor">#16FFFFFF</Color>
+    <Color x:Key="AppPreviewBorderColor">#5500E5FF</Color>
+
+    <!-- ===== 1.5 强调色与语义色 [N] ===== -->
+    <Color x:Key="AppAccentColor">#FF4CC2FF</Color>
+    <!-- [T] 强调色与白色按 85:15 混合 -->
+    <Color x:Key="AppAccentHoverColor">#FF67CBFF</Color>
+    <!-- [T] 强调色与黑色按 85:15 混合 -->
+    <Color x:Key="AppAccentPressedColor">#FF41A5D9</Color>
+    <Color x:Key="AppAccentAltColor">#FF00E5FF</Color>
+    <Color x:Key="AppSuccessColor">#FF3CB371</Color>
+    <Color x:Key="AppWarningColor">#FFFFA500</Color>
+    <Color x:Key="AppErrorColor">#FFCD5C5C</Color>
+    <Color x:Key="AppDangerColor">#FFE81123</Color>
+    <Color x:Key="AppInformationColor">#FF4CC2FF</Color>
+
+    <!-- 状态色的 15% 透明底：用于状态徽标、提示条 -->
+    <Color x:Key="AppSuccessSubtleColor">#263CB371</Color>
+    <Color x:Key="AppWarningSubtleColor">#26FFA500</Color>
+    <Color x:Key="AppErrorSubtleColor">#26CD5C5C</Color>
+    <Color x:Key="AppInformationSubtleColor">#264CC2FF</Color>
+    <Color x:Key="AppDangerSubtleColor">#26E81123</Color>
+
+    <!-- ===== 1.6 表格 / 标签专用填充 [N] ===== -->
+    <Color x:Key="AppTableHeaderColor">#0AFFFFFF</Color>
+    <Color x:Key="AppTableGroupColor">#0DFFFFFF</Color>
+    <Color x:Key="AppTableRowAlternateColor">#06FFFFFF</Color>
+    <Color x:Key="AppTableRowHoverColor">#0DFFFFFF</Color>
+    <Color x:Key="AppTagColor">#1AFFFFFF</Color>
+
+    <!-- ===== 1.7 横幅 / 遮罩 [N] ===== -->
+    <Color x:Key="AppScrimColor">#AA000000</Color>
+    <Color x:Key="AppBannerOverlayColor">#66000000</Color>
+    <Color x:Key="AppBannerOverlayBorderColor">#33FFFFFF</Color>
+
+    <!-- ===== 1.8 地图专用 [N] ===== -->
+    <Color x:Key="AppMapCanvasBackgroundColor">#FF1A1A1A</Color>
+    <Color x:Key="AppMapCanvasBorderColor">#FF333333</Color>
+    <Color x:Key="AppRouteStrokeColor">#FFA0522D</Color>
+    <Color x:Key="AppMapMarkerDotColor">#8000E5FF</Color>
+
+    <!-- =====================================================================
+         2. 颜色：Brush 层（旧键名保留为别名，避免破坏既有页面）
+         ===================================================================== -->
+
+    <SolidColorBrush x:Key="AppWindowBackgroundBrush" Color="{StaticResource AppWindowBackgroundColor}" />
+    <SolidColorBrush x:Key="AppSurfacePrimaryBrush" Color="{StaticResource AppSurfacePrimaryColor}" />
+    <SolidColorBrush x:Key="AppSurfaceSecondaryBrush" Color="{StaticResource AppSurfaceSecondaryColor}" />
+    <SolidColorBrush x:Key="AppSurfaceTertiaryBrush" Color="{StaticResource AppSurfaceTertiaryColor}" />
+    <SolidColorBrush x:Key="AppSurfaceElevatedBrush" Color="{StaticResource AppSurfaceElevatedColor}" />
+    <SolidColorBrush x:Key="AppSurfaceSunkenBrush" Color="{StaticResource AppSurfaceSunkenColor}" />
+
+    <!-- 旧键名别名 -->
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="{StaticResource AppWindowBackgroundColor}" />
+    <SolidColorBrush x:Key="AppSurfaceBackgroundBrush" Color="{StaticResource AppSurfacePrimaryColor}" />
+    <SolidColorBrush x:Key="AppCardBackgroundBrush" Color="{StaticResource AppSurfaceSecondaryColor}" />
+    <Color x:Key="AppControlBackgroundColor">#FF2E2E2E</Color>
+    <SolidColorBrush x:Key="AppControlBackgroundBrush" Color="{StaticResource AppControlBackgroundColor}" />
+
+    <SolidColorBrush x:Key="AppHoverBrush" Color="{StaticResource AppHoverColor}" />
+    <SolidColorBrush x:Key="AppControlHoverBrush" Color="{StaticResource AppControlHoverColor}" />
+    <SolidColorBrush x:Key="AppSubtleFillBrush" Color="{StaticResource AppSubtleFillColor}" />
+    <SolidColorBrush x:Key="AppSelectedBrush" Color="{StaticResource AppSelectionColor}" />
+    <SolidColorBrush x:Key="AppSelectionBackgroundBrush" Color="{StaticResource AppSelectionColor}" />
+
+    <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="{StaticResource AppTextPrimaryColor}" />
+    <SolidColorBrush x:Key="AppTextSecondaryBrush" Color="{StaticResource AppTextSecondaryColor}" />
+    <SolidColorBrush x:Key="AppTextTertiaryBrush" Color="{StaticResource AppTextTertiaryColor}" />
+    <SolidColorBrush x:Key="AppTextMutedBrush" Color="{StaticResource AppTextTertiaryColor}" />
+    <SolidColorBrush x:Key="AppTextDisabledBrush" Color="{StaticResource AppTextDisabledColor}" />
+    <SolidColorBrush x:Key="AppTextOnAccentBrush" Color="{StaticResource AppTextOnAccentColor}" />
+    <SolidColorBrush x:Key="AppBannerTextPrimaryBrush" Color="{StaticResource AppBannerTextPrimaryColor}" />
+    <SolidColorBrush x:Key="AppBannerTextSecondaryBrush" Color="{StaticResource AppBannerTextSecondaryColor}" />
+
+    <SolidColorBrush x:Key="AppBorderBrush" Color="{StaticResource AppBorderPrimaryColor}" />
+    <SolidColorBrush x:Key="AppBorderSecondaryBrush" Color="{StaticResource AppBorderSecondaryColor}" />
+    <SolidColorBrush x:Key="AppBorderStrongBrush" Color="{StaticResource AppBorderStrongColor}" />
+    <SolidColorBrush x:Key="AppDividerBrush" Color="{StaticResource AppDividerColor}" />
+    <SolidColorBrush x:Key="AppPreviewBorderBrush" Color="{StaticResource AppPreviewBorderColor}" />
+
+    <SolidColorBrush x:Key="AppAccentBrush" Color="{StaticResource AppAccentColor}" />
+    <SolidColorBrush x:Key="AppAccentHoverBrush" Color="{StaticResource AppAccentHoverColor}" />
+    <SolidColorBrush x:Key="AppAccentPressedBrush" Color="{StaticResource AppAccentPressedColor}" />
+    <SolidColorBrush x:Key="AppAccentAltBrush" Color="{StaticResource AppAccentAltColor}" />
+    <SolidColorBrush x:Key="AppSuccessBrush" Color="{StaticResource AppSuccessColor}" />
+    <SolidColorBrush x:Key="AppWarningBrush" Color="{StaticResource AppWarningColor}" />
+    <SolidColorBrush x:Key="AppErrorBrush" Color="{StaticResource AppErrorColor}" />
+    <SolidColorBrush x:Key="AppDangerBrush" Color="{StaticResource AppDangerColor}" />
+    <SolidColorBrush x:Key="AppInformationBrush" Color="{StaticResource AppInformationColor}" />
+    <SolidColorBrush x:Key="AppSuccessSubtleBrush" Color="{StaticResource AppSuccessSubtleColor}" />
+    <SolidColorBrush x:Key="AppWarningSubtleBrush" Color="{StaticResource AppWarningSubtleColor}" />
+    <SolidColorBrush x:Key="AppErrorSubtleBrush" Color="{StaticResource AppErrorSubtleColor}" />
+    <SolidColorBrush x:Key="AppInformationSubtleBrush" Color="{StaticResource AppInformationSubtleColor}" />
+    <SolidColorBrush x:Key="AppDangerSubtleBrush" Color="{StaticResource AppDangerSubtleColor}" />
+
+    <SolidColorBrush x:Key="AppTableHeaderBackgroundBrush" Color="{StaticResource AppTableHeaderColor}" />
+    <SolidColorBrush x:Key="AppTableGroupBackgroundBrush" Color="{StaticResource AppTableGroupColor}" />
+    <SolidColorBrush x:Key="AppTableRowAlternateBrush" Color="{StaticResource AppTableRowAlternateColor}" />
+    <SolidColorBrush x:Key="AppTableRowHoverBrush" Color="{StaticResource AppTableRowHoverColor}" />
+    <SolidColorBrush x:Key="AppTagBackgroundBrush" Color="{StaticResource AppTagColor}" />
+
+    <SolidColorBrush x:Key="AppScrimBrush" Color="{StaticResource AppScrimColor}" />
+    <SolidColorBrush x:Key="AppBannerOverlayBrush" Color="{StaticResource AppBannerOverlayColor}" />
+    <SolidColorBrush x:Key="AppBannerOverlayBorderBrush" Color="{StaticResource AppBannerOverlayBorderColor}" />
+    <SolidColorBrush x:Key="AppPreviewTileBackgroundBrush" Color="{StaticResource AppSurfacePreviewColor}" />
+
+    <SolidColorBrush x:Key="AppMapCanvasBackgroundBrush" Color="{StaticResource AppMapCanvasBackgroundColor}" />
+    <SolidColorBrush x:Key="AppMapCanvasBorderBrush" Color="{StaticResource AppMapCanvasBorderColor}" />
+    <SolidColorBrush x:Key="AppRouteStrokeBrush" Color="{StaticResource AppRouteStrokeColor}" />
+    <SolidColorBrush x:Key="AppMapMarkerDotBrush" Color="{StaticResource AppMapMarkerDotColor}" />
+
+    <!-- ===== 横幅渐变（图片替换失败时的兜底） [N] ===== -->
     <LinearGradientBrush x:Key="AppBannerFallbackBrush" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#FF0D2530" Offset="0" />
         <GradientStop Color="#FF141B33" Offset="0.55" />
@@ -60,49 +207,197 @@
         <GradientStop Color="#FF7A6BFF" Offset="1" />
     </LinearGradientBrush>
 
-    <!-- ===== 文字 ===== -->
-    <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="#FFF5F5F5" />
-    <SolidColorBrush x:Key="AppTextSecondaryBrush" Color="#FFB8B8B8" />
-    <SolidColorBrush x:Key="AppTextMutedBrush" Color="#FF8A8A8A" />
-
-    <!-- ===== 边框 ===== -->
-    <SolidColorBrush x:Key="AppBorderBrush" Color="#24FFFFFF" />
-    <SolidColorBrush x:Key="AppPreviewBorderBrush" Color="#5500E5FF" />
-
-    <!-- ===== 语义色 ===== -->
-    <SolidColorBrush x:Key="AppAccentBrush" Color="#FF4CC2FF" />
-    <SolidColorBrush x:Key="AppAccentAltBrush" Color="#FF00E5FF" />
-    <SolidColorBrush x:Key="AppSuccessBrush" Color="#FF3CB371" />
-    <SolidColorBrush x:Key="AppWarningBrush" Color="#FFFFA500" />
-    <SolidColorBrush x:Key="AppErrorBrush" Color="#FFCD5C5C" />
-    <SolidColorBrush x:Key="AppDangerBrush" Color="#FFE81123" />
-
-    <!-- ===== 字体 ===== -->
+    <!-- =====================================================================
+         3. 字体层级 [N]
+         =====================================================================
+         Display  30 / Bold     —— 首页品牌等大标题（保留给未来页面）
+         Title    26 / Bold     —— 页面标题
+         Subtitle 20 / SemiBold —— 页面内二级标题
+         Section  16 / SemiBold —— 分区标题
+         Body     14 / Regular  —— 正文、列表主文字
+         BodySmall 13 / Regular —— 数字输入、紧凑正文
+         Caption  12 / Regular  —— 说明、辅助信息
+         Label    12 / SemiBold —— 表单项标签、表头
+         Small    11 / Regular  —— 最小辅助文字
+         Micro    10 / Regular  —— 图标角标、折叠箭头
+         Mono                   —— 坐标、版本号等等宽场景
+         ===================================================================== -->
     <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="AppFontFamilyMono">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="AppIconFontFamily">Segoe Fluent Icons</FontFamily>
+
+    <sys:Double x:Key="AppFontSizeDisplay">30</sys:Double>
     <sys:Double x:Key="AppFontSizePageTitle">26</sys:Double>
+    <sys:Double x:Key="AppFontSizeSubtitle">20</sys:Double>
     <sys:Double x:Key="AppFontSizeSectionTitle">16</sys:Double>
     <sys:Double x:Key="AppFontSizeBody">14</sys:Double>
+    <sys:Double x:Key="AppFontSizeBodySmall">13</sys:Double>
     <sys:Double x:Key="AppFontSizeCaption">12</sys:Double>
+    <sys:Double x:Key="AppFontSizeLabel">12</sys:Double>
     <sys:Double x:Key="AppFontSizeSmall">11</sys:Double>
+    <sys:Double x:Key="AppFontSizeMicro">10</sys:Double>
+    <sys:Double x:Key="AppFontSizeLogo">9</sys:Double>
 
-    <!-- ===== 圆角 ===== -->
+    <sys:Double x:Key="AppLineHeightBody">20</sys:Double>
+    <sys:Double x:Key="AppLineHeightCaption">18</sys:Double>
+    <sys:Double x:Key="AppLineHeightTitle">34</sys:Double>
+
+    <!-- =====================================================================
+         4. 间距等级 [N]
+         =====================================================================
+         统一使用 2 / 4 / 6 / 8 / 10 / 12 / 16 / 20 / 24 / 32。
+         控件内部（2~6）、同组元素（8~12）、区块之间（16~24）、页面级（32）。
+         ===================================================================== -->
+    <sys:Double x:Key="AppSpace2">2</sys:Double>
+    <sys:Double x:Key="AppSpace4">4</sys:Double>
+    <sys:Double x:Key="AppSpace6">6</sys:Double>
+    <sys:Double x:Key="AppSpace8">8</sys:Double>
+    <sys:Double x:Key="AppSpace10">10</sys:Double>
+    <sys:Double x:Key="AppSpace12">12</sys:Double>
+    <sys:Double x:Key="AppSpace16">16</sys:Double>
+    <sys:Double x:Key="AppSpace20">20</sys:Double>
+    <sys:Double x:Key="AppSpace24">24</sys:Double>
+    <sys:Double x:Key="AppSpace32">32</sys:Double>
+
+    <Thickness x:Key="AppPagePadding">24,16,24,20</Thickness>
+    <!-- 双栏 / 地图页等需要更多横向空间的页面 -->
+    <Thickness x:Key="AppPagePaddingCompact">16</Thickness>
+    <!-- 页面标题区：标题 26 + 描述 12，标题与描述间距 4，区块间距 16 -->
+    <Thickness x:Key="AppPageHeaderMargin">0,0,0,16</Thickness>
+    <Thickness x:Key="AppPageHeaderTitleMargin">0,0,0,4</Thickness>
+    <Thickness x:Key="AppCardPadding">16</Thickness>
+    <Thickness x:Key="AppCardRowPadding">16,0</Thickness>
+    <Thickness x:Key="AppCardRowGap">0,0,0,10</Thickness>
+    <Thickness x:Key="AppCardTextMargin">12,0,12,0</Thickness>
+    <Thickness x:Key="AppCardStackMargin">0,12,0,0</Thickness>
+    <Thickness x:Key="AppToolbarMargin">0,0,0,16</Thickness>
+    <Thickness x:Key="AppSectionMargin">0,0,0,10</Thickness>
+    <Thickness x:Key="AppSectionGap">0,20,0,8</Thickness>
+    <Thickness x:Key="AppFieldLabelMargin">0,0,0,5</Thickness>
+    <Thickness x:Key="AppFieldGap">0,0,0,12</Thickness>
+    <Thickness x:Key="AppDialogContentMargin">20,10,20,0</Thickness>
+    <Thickness x:Key="AppDialogCaptionMargin">20,10,20,12</Thickness>
+    <Thickness x:Key="AppDialogBodyMargin">20,0,20,0</Thickness>
+    <Thickness x:Key="AppDialogFooterMargin">20,12</Thickness>
+    <Thickness x:Key="AppDialogButtonGap">0,0,8,0</Thickness>
+
+    <!-- =====================================================================
+         5. 尺寸 / 几何 [N]
+         ===================================================================== -->
+    <sys:Double x:Key="AppWindowMinWidth">860</sys:Double>
+    <sys:Double x:Key="AppWindowMinHeight">540</sys:Double>
+    <sys:Double x:Key="AppWindowDefaultWidth">900</sys:Double>
+    <sys:Double x:Key="AppWindowDefaultHeight">600</sys:Double>
+
+    <!-- 标题栏：高度沿用 WPF-UI TitleBar 默认 32 [W] -->
+    <sys:Double x:Key="AppTitleBarHeight">32</sys:Double>
+    <sys:Double x:Key="AppTitleBarLogoSize">22</sys:Double>
+    <sys:Double x:Key="AppTitleBarLogoFontSize">9</sys:Double>
+    <sys:Double x:Key="AppTitleBarTitleFontSize">13</sys:Double>
+
+    <!-- 导航：BGI 为 160 [B]；NG_bear 因中文标签加宽到 180 [N] -->
+    <sys:Double x:Key="AppNavPaneWidth">180</sys:Double>
+    <sys:Double x:Key="AppNavCompactWidth">48</sys:Double>
+    <sys:Double x:Key="AppNavIconSize">20</sys:Double>
+
+    <!-- 控件高度 -->
+    <sys:Double x:Key="AppControlHeightSmall">28</sys:Double>
+    <sys:Double x:Key="AppControlHeightDefault">32</sys:Double>
+    <sys:Double x:Key="AppControlHeightLarge">34</sys:Double>
+    <sys:Double x:Key="AppInputHeight">32</sys:Double>
+    <sys:Double x:Key="AppComboMinWidth">130</sys:Double>
+    <sys:Double x:Key="AppNumericInputWidth">72</sys:Double>
+    <sys:Double x:Key="AppButtonHeight">32</sys:Double>
+    <sys:Double x:Key="AppButtonMinWidth">76</sys:Double>
+    <sys:Double x:Key="AppPrimaryActionMinWidth">112</sys:Double>
+    <sys:Double x:Key="AppHotkeyBoxMinWidth">140</sys:Double>
+
+    <!-- 图标尺寸 -->
+    <sys:Double x:Key="AppIconSizeMicro">10</sys:Double>
+    <sys:Double x:Key="AppIconSizeSmall">14</sys:Double>
+    <sys:Double x:Key="AppIconSizeDefault">16</sys:Double>
+    <sys:Double x:Key="AppIconSizeMedium">18</sys:Double>
+    <sys:Double x:Key="AppIconSizeLarge">20</sys:Double>
+    <sys:Double x:Key="AppIconSizeXLarge">22</sys:Double>
+    <sys:Double x:Key="AppIconSizeListTile">28</sys:Double>
+    <sys:Double x:Key="AppIconSizeListImage">24</sys:Double>
+    <sys:Double x:Key="AppIconPickerTileSize">36</sys:Double>
+    <sys:Double x:Key="AppIconPickerUploadSize">36</sys:Double>
+
+    <!-- 卡片行 -->
+    <sys:Double x:Key="AppCardRowHeight">64</sys:Double>
+    <sys:Double x:Key="AppCardRowIconSize">36</sys:Double>
+
+    <!-- 表格 -->
+    <sys:Double x:Key="AppTableHeaderHeight">34</sys:Double>
+    <sys:Double x:Key="AppTableRowHeight">52</sys:Double>
+    <sys:Double x:Key="AppTableRowHeightCompact">38</sys:Double>
+    <sys:Double x:Key="AppTableCheckColumnWidth">48</sys:Double>
+    <sys:Double x:Key="AppTableActionColumnWidth">150</sys:Double>
+    <GridLength x:Key="AppTableCheckColumnGridLength">48</GridLength>
+    <GridLength x:Key="AppTableActionColumnGridLength">150</GridLength>
+
+    <!-- 数值控件 -->
+    <sys:Double x:Key="AppNumberSpinnerWidth">120</sys:Double>
+    <sys:Double x:Key="AppNumberSpinnerHeight">32</sys:Double>
+    <sys:Double x:Key="AppNumberSpinnerArrowWidth">20</sys:Double>
+    <sys:Double x:Key="AppNumberSpinnerArrowHeight">24</sys:Double>
+
+    <!-- 首页横幅 / 多开预览 -->
+    <sys:Double x:Key="AppBannerHeight">132</sys:Double>
+    <Thickness x:Key="AppBannerContentMargin">24,0,24,16</Thickness>
+    <Thickness x:Key="AppBannerChipPadding">8,2</Thickness>
+    <Thickness x:Key="AppBannerSubtitleMargin">0,4,0,0</Thickness>
+    <sys:Double x:Key="AppPreviewTileWidth">240</sys:Double>
+    <sys:Double x:Key="AppPreviewTileHeight">135</sys:Double>
+    <sys:Double x:Key="AppPreviewListMaxHeight">260</sys:Double>
+    <sys:Double x:Key="AppPreviewPanelMinHeight">140</sys:Double>
+
+    <!-- 弹窗 -->
+    <!-- 弹窗宽度等级：提示 / 紧凑表单 / 标准表单 / 较宽表单 / 预览 -->
+    <sys:Double x:Key="AppDialogWidthNarrow">400</sys:Double>
+    <sys:Double x:Key="AppDialogWidthCompact">360</sys:Double>
+    <sys:Double x:Key="AppDialogWidthStandard">440</sys:Double>
+    <sys:Double x:Key="AppDialogWidthMedium">460</sys:Double>
+    <sys:Double x:Key="AppDialogWidthWide">760</sys:Double>
+
+    <!-- 胶囊 / 徽标内边距 -->
+    <Thickness x:Key="AppChipPadding">8,2</Thickness>
+    <Thickness x:Key="AppChipPaddingWide">10,2</Thickness>
+    <Thickness x:Key="AppStatusBadgePadding">6,1</Thickness>
+    <Thickness x:Key="AppTagPadding">10,2</Thickness>
+
+    <!-- 表格内边距 -->
+    <Thickness x:Key="AppTableHeaderPadding">12,0</Thickness>
+    <Thickness x:Key="AppTableHeaderPaddingWide">16,0</Thickness>
+    <Thickness x:Key="AppTableRowPadding">12,0</Thickness>
+    <Thickness x:Key="AppTableRowPaddingWide">16,0</Thickness>
+
+    <!-- 圆角：4 / 6 / 8 / 10；嵌套内圆角 = 外圆角 − 描边厚度 -->
     <CornerRadius x:Key="AppCornerRadiusSmall">4</CornerRadius>
     <CornerRadius x:Key="AppCornerRadiusMedium">6</CornerRadius>
     <CornerRadius x:Key="AppCornerRadiusLarge">8</CornerRadius>
+    <CornerRadius x:Key="AppCornerRadiusXLarge">10</CornerRadius>
+    <CornerRadius x:Key="AppCornerRadiusNested">7</CornerRadius>
+    <CornerRadius x:Key="AppCornerRadiusNestedBottom">0,0,7,7</CornerRadius>
+    <CornerRadius x:Key="AppCornerRadiusPill">12</CornerRadius>
 
-    <!-- ===== 尺寸 / 间距 ===== -->
-    <sys:Double x:Key="AppControlHeightSmall">28</sys:Double>
-
-    <!-- 统一卡片行：所有「左图标 + 中间文字 + 右操作」卡片共用同一高度 -->
-    <sys:Double x:Key="AppCardRowHeight">64</sys:Double>
-    <sys:Double x:Key="AppCardRowIconSize">36</sys:Double>
-    <Thickness x:Key="AppCardRowPadding">16,0</Thickness>
-    <Thickness x:Key="AppCardRowGap">0,0,0,10</Thickness>
-
+    <!-- 描边 -->
     <Thickness x:Key="AppBorderThicknessDefault">1</Thickness>
-    <Thickness x:Key="AppPagePadding">24,16,24,20</Thickness>
-    <Thickness x:Key="AppCardPadding">16</Thickness>
-    <Thickness x:Key="AppToolbarMargin">0,0,0,16</Thickness>
-    <Thickness x:Key="AppSectionMargin">0,0,0,10</Thickness>
-    <Thickness x:Key="AppFieldLabelMargin">0,0,0,5</Thickness>
+    <Thickness x:Key="AppBorderThicknessEmphasis">1.5</Thickness>
+
+    <!-- 其他通用尺寸 -->
+    <sys:Double x:Key="AppDividerThickness">1</sys:Double>
+    <sys:Double x:Key="AppSwitchWidth">42</sys:Double>
+    <sys:Double x:Key="AppSwitchHeight">24</sys:Double>
+    <sys:Double x:Key="AppSwitchKnobSize">18</sys:Double>
+    <sys:Double x:Key="AppCheckBoxSize">18</sys:Double>
+    <sys:Double x:Key="AppCheckBoxHitSize">20</sys:Double>
+
+    <!-- 选中指示：导航长条与列表左侧短条共用 -->
+    <sys:Double x:Key="AppNavIndicatorWidth">3</sys:Double>
+    <sys:Double x:Key="AppNavIndicatorHeight">16</sys:Double>
+    <sys:Double x:Key="AppSelectionBarWidth">3</sys:Double>
+    <sys:Double x:Key="AppSelectionBarRadius">1.5</sys:Double>
+    <CornerRadius x:Key="AppCornerRadiusIndicator">1.5</CornerRadius>
 </ResourceDictionary>

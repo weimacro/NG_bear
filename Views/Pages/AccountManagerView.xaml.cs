@@ -3,14 +3,13 @@ using NG_bear.Views.Dialogs;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
 namespace NG_bear.Views.Pages
 {
     /// <summary>
-    /// 账号管理页（表格模式）：双击行编辑、勾选批量删除、底部内联新增。
+    /// 账号管理页（表格模式）：行尾「编辑」进入编辑态、勾选批量删除、底部内联新增。
     /// 业务读写全部交给 AccountManagerViewModel / AccountStore。
     /// </summary>
     public partial class AccountManagerView : UserControl
@@ -92,21 +91,11 @@ namespace NG_bear.Views.Pages
                 _viewModel.CancelEdit(editing);
         }
 
-        /// <summary>双击行进入编辑；按钮 / 复选框 / 输入框上的点击不触发。</summary>
-        private void OnRowMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        /// <summary>行尾「编辑」进入编辑态。</summary>
+        private void OnEditRowClick(object sender, RoutedEventArgs e)
         {
-            if (e.ClickCount != 2) return;
-            if (IsInteractiveSource(e.OriginalSource)) return;
             if (RowOf(sender) is not AccountRowViewModel row) return;
-
             _viewModel.BeginEdit(row);
-            e.Handled = true;
-        }
-
-        private async void OnSwitchClick(object sender, RoutedEventArgs e)
-        {
-            if (RowOf(sender) is not AccountRowViewModel row) return;
-            await _viewModel.SwitchAsync(row);
         }
 
         private void OnSaveRowClick(object sender, RoutedEventArgs e)
@@ -163,27 +152,6 @@ namespace NG_bear.Views.Pages
             }
 
             return null;
-        }
-
-        /// <summary>判断点击是否落在可交互控件上，避免双击按钮时误进入编辑。</summary>
-        private static bool IsInteractiveSource(object? source)
-        {
-            var current = source as DependencyObject;
-            while (current != null)
-            {
-                if (current is ButtonBase
-                    || current is CheckBox
-                    || current is TextBox
-                    || current is PasswordBox
-                    || current is ComboBox)
-                {
-                    return true;
-                }
-
-                current = VisualTreeHelper.GetParent(current);
-            }
-
-            return false;
         }
     }
 }

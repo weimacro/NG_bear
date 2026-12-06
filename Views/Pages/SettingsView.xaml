@@ -10,18 +10,26 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
+                <StackPanel Margin="{StaticResource AppPageHeaderMargin}">
+                    <TextBlock Text="设置" Style="{StaticResource AppPageTitleText}" />
+                    <TextBlock Text="提示时长、HUD 布局等全局选项；修改后立即保存。"
+                               Style="{StaticResource AppCaptionText}"
+                               Margin="{StaticResource AppPageHeaderTitleMargin}" />
+                </StackPanel>
+
                 <TextBlock Text="提示"
                            Style="{StaticResource AppSectionTitleText}"
-                           Margin="4,2,0,8" />
+                           Margin="{StaticResource AppSectionMargin}" />
 
                 <!-- 功能运行提示：左图标、中间说明、右侧输入框 -->
                 <controls:AppCardRow Icon="Timer24"
                                      Title="提示显示时长"
                                      Description="游戏画面顶部功能提示的停留时间（1 ~ 30 秒）。">
                         <ui:TextBox x:Name="DurationInput"
-                                    Width="72"
-                                    Height="32"
+                                    Width="{StaticResource AppNumericInputWidth}"
+                                    Height="{StaticResource AppInputHeight}"
                                     MaxLength="2"
+                                    ClearButtonEnabled="False"
                                     TextAlignment="Center"
                                     VerticalContentAlignment="Center"
                                     PreviewKeyDown="OnDurationInputKeyDown"
@@ -44,14 +52,14 @@
                         <ui:Button x:Name="ResetHudLayoutButton"
                                    Content="重置位置"
                                    Appearance="Secondary"
-                                   Height="34"
+                                   Height="{StaticResource AppControlHeightLarge}"
                                    Margin="0,0,8,0"
                                    Visibility="Collapsed"
                                    Click="OnResetHudLayoutClick" />
                         <ui:Button x:Name="EditLogLayoutButton"
                                    Content="调整 HUD 布局"
                                    Appearance="Secondary"
-                                   Height="34"
+                                   Height="{StaticResource AppControlHeightLarge}"
                                    Click="OnEditLogLayoutClick" />
                     </StackPanel>
                 </controls:AppCardRow>

@@ -4,16 +4,22 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:NG_bear.Views.Controls"
                  Title="NG_bear 助手"
-                 Width="900" Height="600"
-                 MinWidth="860" MinHeight="540"
+                 Width="{StaticResource AppWindowDefaultWidth}"
+                 Height="{StaticResource AppWindowDefaultHeight}"
+                 MinWidth="{StaticResource AppWindowMinWidth}"
+                 MinHeight="{StaticResource AppWindowMinHeight}"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  Background="Transparent"
-                 FontFamily="{StaticResource AppFontFamily}">
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
 
     <!-- 整窗用导航栏底色铺底：标题栏区域与左侧导航同色，内容区再单独提亮一档 -->
-    <Grid Background="{StaticResource AppBackgroundBrush}">
+    <Grid x:Name="RootLayout" Background="{StaticResource AppBackgroundBrush}">
+        <Grid.RenderTransform>
+            <TranslateTransform />
+        </Grid.RenderTransform>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -25,24 +31,24 @@
                      Background="{StaticResource AppBackgroundBrush}">
             <ui:TitleBar.Header>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="22" Height="22"
-                            CornerRadius="6"
+                    <Border Width="{StaticResource AppTitleBarLogoSize}"
+                            Height="{StaticResource AppTitleBarLogoSize}"
+                            CornerRadius="{StaticResource AppCornerRadiusMedium}"
                             Background="{StaticResource AppAccentGradientBrush}">
                         <TextBlock Text="NG"
-                                   FontSize="9"
+                                   FontSize="{StaticResource AppTitleBarLogoFontSize}"
                                    FontWeight="Bold"
-                                   Foreground="White"
+                                   Foreground="{StaticResource AppTextOnAccentBrush}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Text="NG_bear 助手"
                                Margin="10,0,0,0"
-                               FontSize="13"
+                               FontSize="{StaticResource AppTitleBarTitleFontSize}"
                                FontWeight="SemiBold"
                                VerticalAlignment="Center" />
                     <Border Style="{StaticResource AppChipBorder}"
                             Margin="8,0,0,0"
-                            Padding="7,1"
                             Background="{StaticResource AppSelectedBrush}">
                         <TextBlock x:Name="VersionTextBlock"
                                    Text="v1.0"
@@ -56,7 +62,7 @@
             <ui:TitleBar.TrailingContent>
                 <Border Style="{StaticResource AppChipBorder}"
                         Margin="0,0,12,0"
-                        Padding="10,2"
+                        Padding="{StaticResource AppChipPaddingWide}"
                         VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="ConsoleHotkeyText"
@@ -85,15 +91,16 @@
                     Background="{StaticResource AppBackgroundBrush}"
                     BorderBrush="{StaticResource AppBorderBrush}"
                     BorderThickness="0,0,1,0">
-                <ui:NavigationView x:Name="RootNavigation"
+                <Grid>
+                    <ui:NavigationView x:Name="RootNavigation"
                                    PaneDisplayMode="Left"
-                                   OpenPaneLength="180"
-                                   CompactPaneLength="48"
+                                   OpenPaneLength="{StaticResource AppNavPaneWidth}"
+                                   CompactPaneLength="{StaticResource AppNavCompactWidth}"
                                    IsPaneOpen="True"
                                    IsPaneToggleVisible="True"
                                    IsBackButtonVisible="Collapsed"
                                    IsTopSeparatorVisible="False"
-                                   IsFooterSeparatorVisible="True"
+                                   IsFooterSeparatorVisible="False"
                                    Background="Transparent"
                                    Foreground="{StaticResource AppTextPrimaryBrush}">
                     <ui:NavigationView.MenuItems>
@@ -134,21 +141,21 @@
                             </ui:NavigationViewItem.Icon>
                         </ui:NavigationViewItem>
 
-                        <ui:NavigationViewItem x:Name="NavHotkeys"
-                                               Content="快捷键"
-                                               Tag="hotkeys"
-                                               Click="OnNavHotkeysClick">
-                            <ui:NavigationViewItem.Icon>
-                                <ui:SymbolIcon Symbol="Keyboard24" />
-                            </ui:NavigationViewItem.Icon>
-                        </ui:NavigationViewItem>
-
                         <ui:NavigationViewItem x:Name="NavAccounts"
                                                Content="账号管理"
                                                Tag="accounts"
                                                Click="OnNavAccountsClick">
                             <ui:NavigationViewItem.Icon>
                                 <ui:SymbolIcon Symbol="People24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
+
+                        <ui:NavigationViewItem x:Name="NavHotkeys"
+                                               Content="快捷键"
+                                               Tag="hotkeys"
+                                               Click="OnNavHotkeysClick">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="Keyboard24" />
                             </ui:NavigationViewItem.Icon>
                         </ui:NavigationViewItem>
 
@@ -164,7 +171,7 @@
                         </ui:NavigationViewItem>
                     </ui:NavigationView.MenuItems>
 
-                    <!-- 设置固定在导航栏底部，用分隔线与其它功能导航区分 -->
+                    <!-- 设置固定在导航栏底部 -->
                     <ui:NavigationView.FooterMenuItems>
                         <ui:NavigationViewItem x:Name="NavSettings"
                                                Content="设置"
@@ -176,6 +183,24 @@
                         </ui:NavigationViewItem>
                     </ui:NavigationView.FooterMenuItems>
                 </ui:NavigationView>
+
+                    <!-- 选中指示条覆盖层：由 NavSelectionIndicator 统一驱动，隐藏原生短条 -->
+                    <Canvas x:Name="NavIndicatorHost"
+                            IsHitTestVisible="False"
+                            ClipToBounds="False">
+                        <Border x:Name="NavIndicator"
+                                Width="{StaticResource AppNavIndicatorWidth}"
+                                Height="{StaticResource AppNavIndicatorHeight}"
+                                CornerRadius="{StaticResource AppCornerRadiusIndicator}"
+                                Background="{StaticResource AppAccentBrush}"
+                                Visibility="Collapsed"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="NavIndicatorScale" ScaleY="1" />
+                            </Border.RenderTransform>
+                        </Border>
+                    </Canvas>
+                </Grid>
             </Border>
 
             <!-- ===== 内容区：比导航区亮一档，页面宿主与首页二选一 ===== -->
@@ -183,14 +208,17 @@
                 <ContentControl x:Name="PageHost" Visibility="Collapsed" />
 
                 <Grid x:Name="DashboardPage">
+                    <Grid.RenderTransform>
+                        <TranslateTransform />
+                    </Grid.RenderTransform>
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="{StaticResource AppPagePadding}">
 
                             <!-- ===== 首页横幅：大图 + 左下品牌文字 ===== -->
                             <Border x:Name="BannerBorder"
-                                    Height="132"
-                                    CornerRadius="10"
+                                    Height="{StaticResource AppBannerHeight}"
+                                    CornerRadius="{StaticResource AppCornerRadiusXLarge}"
                                     ClipToBounds="True"
                                     Background="{StaticResource AppBannerFallbackBrush}">
                                 <Grid>
@@ -198,40 +226,40 @@
                                     <Border Background="{StaticResource AppBannerScrimBrush}" />
 
                                     <StackPanel VerticalAlignment="Bottom"
-                                                Margin="22,0,22,18">
+                                                Margin="{StaticResource AppBannerContentMargin}">
                                         <TextBlock Text="NG_bear"
-                                                   FontSize="26"
+                                                   FontSize="{StaticResource AppFontSizePageTitle}"
                                                    FontWeight="Bold"
-                                                   Foreground="White" />
+                                                   Foreground="{StaticResource AppBannerTextPrimaryBrush}" />
                                         <TextBlock Text="奶块助手 · 账号填写、地图标点与多开控制"
-                                                   FontSize="12"
-                                                   Foreground="#D9FFFFFF"
-                                                   Margin="0,4,0,0" />
+                                                   FontSize="{StaticResource AppFontSizeCaption}"
+                                                   Foreground="{StaticResource AppBannerTextSecondaryBrush}"
+                                                   Margin="{StaticResource AppBannerSubtitleMargin}" />
                                     </StackPanel>
 
                                     <!-- 右上角快捷键提示 -->
                                     <Border Style="{StaticResource AppChipBorder}"
-                                            Background="#66000000"
-                                            BorderBrush="#33FFFFFF"
+                                            Background="{StaticResource AppBannerOverlayBrush}"
+                                            BorderBrush="{StaticResource AppBannerOverlayBorderBrush}"
                                             HorizontalAlignment="Right"
                                             VerticalAlignment="Top"
                                             Margin="12"
-                                            Padding="9,3">
+                                            Padding="{StaticResource AppBannerChipPadding}">
                                         <TextBlock x:Name="BannerHotkeyText"
                                                    Text="F9 · 实时多开预览"
                                                    FontSize="{StaticResource AppFontSizeSmall}"
-                                                   Foreground="#D9FFFFFF" />
+                                                   Foreground="{StaticResource AppBannerTextSecondaryBrush}" />
                                     </Border>
                                 </Grid>
                             </Border>
 
                             <!-- ===== 启动卡片：点击卡片头展开截图设置，右侧只保留启停按钮 ===== -->
                             <Border Style="{StaticResource AppCardBorder}"
-                                    Margin="0,12,0,0"
+                                    Margin="{StaticResource AppCardStackMargin}"
                                     Padding="0">
                                 <StackPanel>
                                     <Grid Height="{StaticResource AppCardRowHeight}"
-                                          Margin="16,0"
+                                          Margin="{StaticResource AppCardRowPadding}"
                                           Background="Transparent"
                                           MouseLeftButtonUp="OnStartCardHeaderClick">
                                         <Grid.ColumnDefinitions>
@@ -242,14 +270,14 @@
 
                                         <Border Grid.Column="0" Style="{StaticResource AppCardIconTile}">
                                             <ui:SymbolIcon Symbol="Play24"
-                                                           FontSize="18"
+                                                           FontSize="{StaticResource AppIconSizeMedium}"
                                                            Foreground="{StaticResource AppAccentBrush}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center" />
                                         </Border>
 
                                         <StackPanel Grid.Column="1"
-                                                    Margin="12,0,12,0"
+                                                    Margin="{StaticResource AppCardTextMargin}"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="NG_bear 启动"
                                                        Style="{StaticResource AppBodyText}"
@@ -265,17 +293,17 @@
                                                     VerticalAlignment="Center">
                                             <!-- 启停按钮：图标和文字由代码后置同步切换 -->
                                             <ui:Button x:Name="ToggleRunButton"
-                                                       Height="34"
-                                                       MinWidth="112"
+                                                       Height="{StaticResource AppControlHeightLarge}"
+                                                       MinWidth="{StaticResource AppPrimaryActionMinWidth}"
                                                        Appearance="Primary"
-                                                       CornerRadius="6"
+                                                       CornerRadius="{StaticResource AppCornerRadiusMedium}"
                                                        Click="OnToggleRunClick">
                                                 <StackPanel Orientation="Horizontal">
                                                     <ui:SymbolIcon x:Name="RunButtonIcon"
                                                                    Symbol="Play24"
-                                                                   FontSize="15"
+                                                                   FontSize="{StaticResource AppIconSizeDefault}"
                                                                    VerticalAlignment="Center"
-                                                                   Margin="0,0,7,0" />
+                                                                   Margin="0,0,6,0" />
                                                     <TextBlock x:Name="RunButtonText"
                                                                Text="启动"
                                                                VerticalAlignment="Center" />
@@ -284,10 +312,15 @@
 
                                             <ui:SymbolIcon x:Name="StartExpandIcon"
                                                            Symbol="ChevronDown24"
-                                                           FontSize="14"
+                                                           FontSize="{StaticResource AppIconSizeSmall}"
                                                            Margin="10,0,0,0"
                                                            VerticalAlignment="Center"
-                                                           Foreground="{StaticResource AppTextSecondaryBrush}" />
+                                                           RenderTransformOrigin="0.5,0.5"
+                                                           Foreground="{StaticResource AppTextSecondaryBrush}">
+                                                <ui:SymbolIcon.RenderTransform>
+                                                    <RotateTransform x:Name="StartExpandRotate" />
+                                                </ui:SymbolIcon.RenderTransform>
+                                            </ui:SymbolIcon>
                                         </StackPanel>
                                     </Grid>
 
@@ -295,7 +328,7 @@
                                     <StackPanel x:Name="StartSettingsPanel" Visibility="Collapsed">
                                         <Border Style="{StaticResource AppDividerBorder}" />
 
-                                        <Grid Margin="16,12,40,4">
+                                        <Grid Margin="16,12,16,4">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
@@ -317,7 +350,8 @@
                                             </StackPanel>
                                             <ComboBox x:Name="CaptureModeCombo"
                                                       Grid.Row="0" Grid.Column="1"
-                                                      MinWidth="130"
+                                                      MinWidth="{StaticResource AppComboMinWidth}"
+                                                      Style="{StaticResource AppComboBox}"
                                                       HorizontalAlignment="Right"
                                                       VerticalAlignment="Center"
                                                       SelectionChanged="OnCaptureModeChanged" />
@@ -338,9 +372,10 @@
                                             <StackPanel Grid.Row="2" Grid.Column="1"
                                                         VerticalAlignment="Center">
                                                 <ui:TextBox x:Name="CaptureIntervalInput"
-                                                            Width="72"
-                                                            Height="32"
+                                                            Width="{StaticResource AppNumericInputWidth}"
+                                                            Height="{StaticResource AppInputHeight}"
                                                             MaxLength="4"
+                                                            ClearButtonEnabled="False"
                                                             TextAlignment="Center"
                                                             VerticalContentAlignment="Center"
                                                             PreviewKeyDown="OnCaptureIntervalKeyDown"
@@ -351,7 +386,7 @@
                                         <Border Style="{StaticResource AppDividerBorder}" />
 
                                         <!-- 测试图像捕获 -->
-                                        <Grid Margin="16,12,40,14">
+                                        <Grid Margin="16,12,16,14">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
@@ -369,7 +404,7 @@
                                             <ui:Button Grid.Column="1"
                                                        Content="图像捕获"
                                                        Appearance="Secondary"
-                                                       Height="34"
+                                                       Height="{StaticResource AppControlHeightLarge}"
                                                        VerticalAlignment="Center"
                                                        Click="OnCaptureTestClick" />
                                         </Grid>
@@ -379,7 +414,7 @@
 
                             <!-- ===== 多开控制台：卡片头部与统一卡片同高 ===== -->
                             <Border Style="{StaticResource AppCardBorder}"
-                                    Margin="0,12,0,0"
+                                    Margin="{StaticResource AppCardStackMargin}"
                                     Padding="0">
                                 <Grid>
                                     <Grid.RowDefinitions>
@@ -390,7 +425,7 @@
 
                                     <Grid Grid.Row="0"
                                           Height="{StaticResource AppCardRowHeight}"
-                                          Margin="16,0">
+                                          Margin="{StaticResource AppCardRowPadding}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
@@ -399,14 +434,14 @@
 
                                         <Border Grid.Column="0" Style="{StaticResource AppCardIconTile}">
                                             <ui:SymbolIcon Symbol="DeveloperBoard24"
-                                                           FontSize="18"
+                                                           FontSize="{StaticResource AppIconSizeMedium}"
                                                            Foreground="{StaticResource AppAccentBrush}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center" />
                                         </Border>
 
                                         <StackPanel Grid.Column="1"
-                                                    Margin="12,0,12,0"
+                                                    Margin="{StaticResource AppCardTextMargin}"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="多开控制台"
                                                        Style="{StaticResource AppBodyText}"
@@ -428,16 +463,16 @@
 
                                     <Border Grid.Row="1" Style="{StaticResource AppDividerBorder}" />
 
-                                    <Grid Grid.Row="2" MinHeight="140" Margin="16,12,16,16">
+                                    <Grid Grid.Row="2"
+                                          MinHeight="{StaticResource AppPreviewPanelMinHeight}"
+                                          Margin="16,12,16,16">
                                         <TextBlock x:Name="EmptyInstanceHint"
                                                    Text="暂无多开窗口 · 启动游戏后按 F9 唤出实时预览"
-                                                   Style="{StaticResource AppStatusText}"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center" />
+                                                   Style="{StaticResource AppEmptyStateText}" />
 
                                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                       HorizontalScrollBarVisibility="Disabled"
-                                                      MaxHeight="260">
+                                                      MaxHeight="{StaticResource AppPreviewListMaxHeight}">
                                             <ItemsControl x:Name="InstanceList">
                                                 <ItemsControl.ItemsPanel>
                                                     <ItemsPanelTemplate>
@@ -446,11 +481,12 @@
                                                 </ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Border Width="240" Height="135"
+                                                        <Border Width="{StaticResource AppPreviewTileWidth}"
+                                                                Height="{StaticResource AppPreviewTileHeight}"
                                                                 Margin="0,0,10,10"
-                                                                Background="#FF151515"
+                                                                Background="{StaticResource AppPreviewTileBackgroundBrush}"
                                                                 BorderBrush="{StaticResource AppPreviewBorderBrush}"
-                                                                BorderThickness="1"
+                                                                BorderThickness="{StaticResource AppBorderThicknessDefault}"
                                                                 CornerRadius="{StaticResource AppCornerRadiusLarge}"
                                                                 ClipToBounds="True">
                                                             <Grid>
@@ -465,7 +501,7 @@
                                                                     <TextBlock Text="{Binding IsForeground, StringFormat='前台: {0}'}"
                                                                                Foreground="{StaticResource AppTextSecondaryBrush}"
                                                                                FontSize="{StaticResource AppFontSizeSmall}"
-                                                                               Margin="8,1,8,5" />
+                                                                               Margin="8,2,8,6" />
                                                                 </StackPanel>
                                                             </Grid>
                                                         </Border>
@@ -480,7 +516,7 @@
                             <TextBlock Text="账号与标点数据均保存在 %AppData%\NG_bear，升级或更换安装目录不会丢失。"
                                        Style="{StaticResource AppStatusText}"
                                        HorizontalAlignment="Center"
-                                       Margin="0,14,0,2" />
+                                       Margin="0,16,0,0" />
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

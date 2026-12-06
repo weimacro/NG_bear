@@ -3,11 +3,13 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="捕获结果"
-                 Width="760" Height="560"
+                 Width="{StaticResource AppDialogWidthWide}" Height="560"
                  WindowStartupLocation="CenterOwner"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="Transparent">
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
 
     <Grid Background="{StaticResource AppSurfaceBackgroundBrush}">
         <Grid.RowDefinitions>
@@ -22,7 +24,7 @@
                 Margin="16,8,16,0"
                 Background="{StaticResource AppMapCanvasBackgroundBrush}"
                 BorderBrush="{StaticResource AppBorderBrush}"
-                BorderThickness="1"
+                BorderThickness="{StaticResource AppBorderThicknessDefault}"
                 CornerRadius="{StaticResource AppCornerRadiusLarge}"
                 ClipToBounds="True">
             <Image x:Name="PreviewImage"
@@ -30,7 +32,7 @@
                    RenderOptions.BitmapScalingMode="HighQuality" />
         </Border>
 
-        <Grid Grid.Row="2" Margin="16,12,16,14">
+        <Grid Grid.Row="2" Margin="16,12,16,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

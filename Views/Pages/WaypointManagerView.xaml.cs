@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -40,8 +41,8 @@ namespace NG_bear.Views.Pages
         // 多选拖动时整组一起移动；单选时为 null
         private List<WaypointRow>? _dragBatch;
 
-        // 右键命中的行，右键菜单里的四个操作都以它为目标
-        private WaypointRow? _contextRow;
+        // 点击行尾「编辑」前记录的多选快照：点击按钮会先让 ListBox 收敛选区
+        private List<WaypointRow>? _editSelectionSnapshot;
 
         // 删除提示的倒计时：约 60fps 刷新进度条，时间以 Stopwatch 为准
         private readonly DispatcherTimer _deleteToastTimer;
@@ -278,20 +279,27 @@ namespace NG_bear.Views.Pages
             Refresh();
         }
 
-        /// <summary>右键「编辑标点」：选中一个走单点编辑，选中多个走批量修改</summary>
-        private void OnEditClick(object sender, RoutedEventArgs e)
+        /// <summary>按下编辑按钮时先记下当前多选，避免 ListBox 收敛选区后丢失批量目标。</summary>
+        private void OnEditButtonPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            List<WaypointRow> selected = GetSelectedWaypointRows();
+            _editSelectionSnapshot = GetSelectedWaypointRows();
+        }
 
-            // 右键落在没选中的行上时只处理这一行
-            if (_contextRow?.Waypoint != null && !selected.Contains(_contextRow))
-                selected = new List<WaypointRow> { _contextRow };
+        /// <summary>行尾「编辑」：选中一个走单点编辑，选中多个走批量修改</summary>
+        private void OnEditRowClick(object sender, RoutedEventArgs e)
+        {
+            List<WaypointRow>? snapshot = _editSelectionSnapshot;
+            _editSelectionSnapshot = null;
 
-            if (selected.Count == 0)
+            if ((sender as FrameworkElement)?.DataContext is not WaypointRow row ||
+                row.Waypoint == null)
             {
-                ShowSelectHint();
                 return;
             }
+
+            List<WaypointRow> selected = snapshot ?? GetSelectedWaypointRows();
+            if (!selected.Contains(row))
+                selected = new List<WaypointRow> { row };
 
             if (selected.Count > 1)
             {
@@ -299,7 +307,7 @@ namespace NG_bear.Views.Pages
                 return;
             }
 
-            var waypoint = selected[0].Waypoint!;
+            var waypoint = row.Waypoint;
             var dialog = new WaypointEditWindow(
                 _service, waypoint, waypoint.WorldName, waypoint.WorldNumber)
             {
@@ -307,25 +315,6 @@ namespace NG_bear.Views.Pages
             };
 
             if (dialog.ShowDialog() == true) Refresh();
-        }
-
-        private void OnDeleteClick(object sender, RoutedEventArgs e)
-        {
-            if (_contextRow?.Waypoint == null)
-            {
-                ShowSelectHint();
-                return;
-            }
-
-            var waypoint = _contextRow.Waypoint;
-
-            // 直接删，不再弹确认框；误删靠底部提示里的「撤回」找回
-            _lastDeletedWaypoints.Clear();
-            _lastDeletedWaypoints.Add(waypoint);
-            _service.Delete(waypoint.Id);
-            Refresh();
-
-            ShowDeleteToast($"已删除标点「{waypoint.Name}」");
         }
 
         /// <summary>顶部删除按钮：删除列表里选中的全部标点，支持一次撤回</summary>
@@ -356,32 +345,6 @@ namespace NG_bear.Views.Pages
                 : $"已删除 {_lastDeletedWaypoints.Count} 个标点");
         }
 
-        private void OnRenameFolderClick(object sender, RoutedEventArgs e)
-        {
-            if (_contextRow?.Folder == null) return;
-
-            var folder = _contextRow.Folder;
-            var dialog = new WaypointFolderWindow("重命名文件夹", folder.Name)
-            {
-                Owner = Window.GetWindow(this)
-            };
-
-            if (dialog.ShowDialog() != true) return;
-
-            _service.RenameFolder(folder.Id, dialog.FolderName);
-            Refresh();
-        }
-
-        private void OnDeleteFolderClick(object sender, RoutedEventArgs e)
-        {
-            if (_contextRow?.Folder == null) return;
-
-            // 文件夹里的标点会回到根部，不会连带删除
-            _service.DeleteFolder(_contextRow.Folder.Id);
-            _expandedFolders.Remove(_contextRow.Folder.Id);
-            Refresh();
-        }
-
         private void ShowSelectHint()
         {
             MessageDialog.Show(
@@ -390,10 +353,19 @@ namespace NG_bear.Views.Pages
                 "请先在列表里选择一个标点。");
         }
 
-        // ===== 列表交互：展开 / 右键 / 拖动 =====
+        // ===== 列表交互：展开 / 拖动 =====
 
         private void OnListPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            // 行尾编辑按钮等交互控件上的点击不参与拖动；
+            // 同时清掉上一次点击留下的拖动候选，避免按住按钮时误启动拖拽而吞掉 Click
+            if (IsInteractiveSource(e.OriginalSource))
+            {
+                _dragCandidate = null;
+                _dragBatch = null;
+                return;
+            }
+
             var row = GetRowAt(e.GetPosition(WaypointList));
             if (row == null) return;
 
@@ -431,41 +403,6 @@ namespace NG_bear.Views.Pages
                 _expandedFolders.Add(folderId);
 
             Refresh();
-        }
-
-        private void OnListPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            var row = GetRowAt(e.GetPosition(WaypointList));
-            if (row == null) return;
-
-            _contextRow = row;
-
-            // 右键落在没选中的行上：选择换成这一行；落在已选中的行上则保留整组多选
-            if (ItemsControl.ContainerFromElement(WaypointList, (DependencyObject)e.OriginalSource)
-                is ListBoxItem item && !item.IsSelected)
-            {
-                WaypointList.SelectedItems.Clear();
-                item.IsSelected = true;
-            }
-        }
-
-        /// <summary>只有右键落在列表行上才弹菜单；再按行类型显示标点 / 文件夹的操作</summary>
-        private void OnListContextMenuOpening(object sender, ContextMenuEventArgs e)
-        {
-            var row = GetRowFromElement(e.OriginalSource as DependencyObject);
-            if (row == null)
-            {
-                e.Handled = true;
-                return;
-            }
-
-            _contextRow = row;
-            bool isFolder = row.IsFolder;
-
-            EditWaypointMenuItem.Visibility = isFolder ? Visibility.Collapsed : Visibility.Visible;
-            DeleteWaypointMenuItem.Visibility = isFolder ? Visibility.Collapsed : Visibility.Visible;
-            RenameFolderMenuItem.Visibility = isFolder ? Visibility.Visible : Visibility.Collapsed;
-            DeleteFolderMenuItem.Visibility = isFolder ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnListPreviewMouseMove(object sender, MouseEventArgs e)
@@ -533,6 +470,27 @@ namespace NG_bear.Views.Pages
             return WaypointList.InputHitTest(point) is DependencyObject hit
                 ? GetRowFromElement(hit)
                 : null;
+        }
+
+        /// <summary>判断点击是否落在可交互控件上，避免拖动从按钮开始。</summary>
+        private static bool IsInteractiveSource(object? source)
+        {
+            var current = source as DependencyObject;
+            while (current != null)
+            {
+                if (current is ButtonBase
+                    || current is CheckBox
+                    || current is TextBox
+                    || current is PasswordBox
+                    || current is ComboBox)
+                {
+                    return true;
+                }
+
+                current = VisualTreeHelper.GetParent(current);
+            }
+
+            return false;
         }
 
         private WaypointRow? GetRowFromElement(DependencyObject? element)

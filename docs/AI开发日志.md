@@ -1,9 +1,9 @@
 # NG_bear AI 开发日志
 
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
-> 最后更新：2026-12-02
+> 最后更新：2026-12-06
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build` 通过；`scripts/run-tests.ps1` 158 / 158 通过（2026-12-02）
+> 最近验证：`dotnet build -p:Platform=x64` 0 警告 0 错误；`dotnet test` 171 / 171 通过（2026-12-06）
 
 ---
 
@@ -61,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 - 主工程：`net8.0-windows`、x64、WPF、可空开启；DI 用 `Microsoft.Extensions.Hosting`。
 - 关键包：WPF-UI、CommunityToolkit.Mvvm、OpenCvSharp4、Sdcb.PaddleOCR（CPU + MKL）。
-- 测试：`tests/NG_bear.Tests`（xUnit，131 例）；报告 `tests/reports/latest.md`。
+- 测试：`tests/NG_bear.Tests`（xUnit，171 例）；报告 `tests/reports/latest.md`。
 - 本地数据：`%AppData%\NG_bear\`（见第 7 节）；不写程序目录。
 
 ---
@@ -226,6 +226,49 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ---
 
 ## 9. 变更日志（最新在上）
+
+### 2026-12-06 标点右键菜单移除、导航顺序与 README 重修
+
+- 地图标点：移除整个列表右键菜单（删除标点、重命名文件夹、删除文件夹）及右键选中逻辑；保留行尾「编辑」、拖动排序、Ctrl / Shift 多选与顶部批量删除。删除 `_contextRow`、三个菜单处理方法和右键预览处理，并移除过期截图 `13-context-menu.png`。
+- 导航：顺序调整为 启动 → 实时触发 → 独立任务 → 地图标点 → 账号管理 → 快捷键；插件按条件显示，设置仍在底部。
+- README：整体重修，更新账号 / 标点当前交互、界面规范入口、构建命令与文档索引；扩展规则新增第 1 条「大规模改动前先做一次本地 git commit 检查点（不要求推送）」。
+- 设计文档：更新截图库为 20 张，明确标点列表不提供右键菜单。
+- 验证：构建 0 警告 0 错误；单元测试 171/171 通过；UIA 验证导航顺序为「启动 > 实时触发 > 独立任务 > 地图标点 > 账号管理 > 快捷键 > 插件 > 设置」，右键标点行菜单项数量为 0；刷新 `01-main-window.png`。
+- 回滚：恢复 `Views/Pages/WaypointManagerView.xaml(.cs)`、`Views/Windows/MainWindow.xaml`、`README.md`、两份 docs 与截图即可。
+
+### 2026-12-06 滚动流畅度与列表编辑交互修复
+
+- 滚动：`SmoothScrollBehavior` 移除 16.7ms 帧间隔硬限制，改为每个合成帧都推进，并按真实帧间隔做指数插值；60 / 120 / 144Hz 下手感一致，不再人为限帧。滚轮累积、拖动中断、嵌套滚动逻辑不变。
+- 下拉框：`AppComboBox` 模板中的 `ToggleButton` 在 WPF-UI 隐式样式下未拉伸（实测 0×0），鼠标点击落到外层 Border，导致下拉框无法展开；为 ToggleButton 显式设置 `HorizontalAlignment` / `VerticalAlignment=Stretch` 修复。已用真实鼠标点击验证地图标点页世界筛选可展开并正常选中。
+- 地图标点：移除右键「编辑标点」菜单项；列表行选中后在行尾显示「编辑」按钮，单选进入标点编辑窗、多选进入批量修改；右键保留删除标点与文件夹重命名 / 删除。点击按钮前会清理上一次行点击留下的拖动候选，避免按住按钮时误启动拖拽吞掉 Click；列表提示文案同步更新。
+- 账号管理：取消双击账号 / 备注进入编辑；操作列「切换」改为「编辑」，点击进入原有行内编辑流程（保存 / 取消 / 清空密码逻辑不变）。页面不再提供账号切换入口，多开启动与 HUD 填表不受影响。
+- 验证：构建 0 警告 0 错误；单元测试 171/171 通过；真实鼠标点击验证世界名 / 编号下拉框均能展开、账号行尾「编辑」进入内联编辑且双击不再触发、标点行尾「编辑」打开编辑弹窗、右键菜单仅剩删除项；刷新 `09-account-manager.png`、`11-waypoint-manager.png`、`13-context-menu.png`。
+- 回滚：从 git 恢复 `Views/Controls/SmoothScrollBehavior.cs`、`Views/Styles/App/Controls.xaml`、`Views/Pages/WaypointManagerView.xaml(.cs)`、`Views/Pages/AccountManagerView.xaml(.cs)`、`ViewModels/AccountManagerViewModel.cs` 与三张截图即可。
+
+### 2026-12-06 主窗口 UI 设计语言与组件规范落地
+
+- 目标：执行 `AITask/主窗口 UI 设计语言与组件规范.md`，把主窗口与正式页面从「页面各自写样式」收敛为统一 Token + 组件库；HUD / Overlay / 日志 / 地图 / 雷达严格不动。
+- `DesignTokens.xaml` v2.0：颜色改为 `Color` → `SolidColorBrush` 单源，补齐语义色、状态色、选中/边框/横幅/地图色；新增 11 级字体层级、2–32 间距、控件/图标/表格/横幅/预览/弹窗尺寸、4/6/8/10/7/12/1.5 圆角与 1/1.5 描边、5 档弹窗宽度、表格列宽 `GridLength`；旧 Brush 键保留为别名。
+- `Controls.xaml`：新增 Display/Subtitle/BodySmall/Label/Mono/EmptyState 文本样式、焦点框，Primary/Secondary/Danger/Subtle/Text/Icon/ToolbarIcon 按钮变体；完整 `AppComboBox`（外框 + 透明 ToggleButton + Popup 阴影）、`AppCheckBox`、`AppContextMenu` 模板。
+- `Components.xaml`：新增 `AppTableHeaderBorder` / `AppTableGroupBorder` / `AppTableRowBorder`、语义徽标、空状态；卡片/标签/开关/表格复选框全部 Token 化；为 `ui:TextBox` / `ui:PasswordBox` / `ui:NumberBox` / `ui:Button` 增加隐式几何与字体统一。
+- 页面与弹窗：主窗口标题栏、导航、横幅、启动卡片、多开预览全部 Token 化；账号、快捷键、设置、实时触发、独立任务、插件、地图标点补页面标题与描述，表格改用统一表头/行样式，输入与按钮统一 32/34 高，空状态统一；8 个弹窗统一字体 14、宽度等级、内边距与按钮区；标点页右键菜单改为深色 `ui:MenuItem` + 图标，图标按钮补 `AutomationProperties.Name`。
+- 组件参考库：`StyleCatalogView` 扩展为 13 个分区（颜色、字体、间距/圆角、按钮、输入、选择、徽标、卡片/列表、表格、折叠、弹窗、菜单、HUD 原样保留）。
+- 截图：`docs/ui-reference/` 21 张实际渲染截图；新增 `20-min-size-account.png`、`21-min-size-hotkey.png`（860×540 最小窗口回归，确认无裁切/溢出）；清理 4 张命名重复的旧截图。
+- 文档：新增 `docs/主窗口UI设计语言与组件规范.md`（15 节 + 附录），含证据标记 [B]/[W]/[N]/[T]、BGI↔NG_bear 映射表、验收清单与 AI IDE 执行顺序；浅色主题仅保留映射规则，标记为未实现。
+- 验证：`dotnet build NG_bear.csproj -p:Platform=x64` 0 警告 / 0 错误；`dotnet test` 171/171 通过；默认与最小窗口截图逐张目视检查通过。
+- 回滚：从 git 恢复 `Views/Styles/App/*.xaml`、`Views/Windows/MainWindow.xaml`、`Views/Pages/*.xaml`、`Views/Dialogs/*.xaml`、`Views/Controls/*.xaml`、`Views/Dev/StyleCatalogView.xaml` 与两份文档、截图目录即可。
+
+### 2026-12-06 主窗口动效复刻（规格书前六阶段）
+
+- 新增 `Views/Controls/Motion.cs`：窗口淡入、页面淡入上移、折叠面板高度动画、折叠箭头旋转、对话框回弹、按钮悬停/按下缩放、开关滑块与轨道颜色动画、可见性分组淡入；重复触发时都从当前视觉状态继续。
+- 新增 `Views/Controls/NavSelectionIndicator.cs`：导航选中指示条改为独立覆盖层，隐藏 WPF-UI 原生 `ActiveRectangle`；同层切换按 280ms / 52% 关键帧做纵向拉伸再收回，跨层切换用 BackEase 0.12 直接移动，并在导航栏宽度变化后重新对齐。
+- 新增 `Views/Controls/SmoothScrollBehavior.cs`：鼠标滚轮改为目标位置 + 每帧 0.35 插值逼近（约 60 FPS），滚动条拖动时可立即中断；与 `ScrollBarAutoHide` 共用视觉树遍历。
+- 主窗口：根布局启动淡入；八处页面切换统一走 `PresentPage`，支持页面淡入且重复点击不重复播放；启动卡片与独立任务卡片改为高度动画 + 箭头旋转；导航指示条随窗口尺寸变化重排。
+- 样式：`AppSwitchCheckBox` 模板改为可动画结构；快捷键分组展开与底部提示条增加淡入；快捷键分组整行标题关闭按钮缩放反馈；按验收意见移除卡片悬停抬升、列表项悬停位移与列表进入动画。
+- 账号与界面清理：删除按钮固定显示「删除选中」，仅选中账号时可用；移除导航栏设置项上方的分隔线；主窗口文本输入框关闭清除按钮并居中显示。
+- 修复「测试图像捕获」：窗口枚举移到后台线程；单帧测试改用独立捕获实例，避免与实时识别争用缓存锁；增加 8 秒超时。定位并修复选择窗口列表在 `ControlTemplate` 内引用 `TranslateTransform` 名称导致的未处理异常闪退。
+- 验证：构建 0 警告 0 错误；真机截图确认导航指示条显示与同层切换、启动卡片展开中间帧、页面切换、账号页删除按钮与设置分隔线；自动化走通「选择捕获窗口 → 开始捕获 → 捕获结果」流程。单元测试全量通过。
+- 未覆盖（规格书后续项）：导航栏整体展开/收起宽度动画、输入框聚焦过渡、下拉框弹出动画、Tooltip / Snackbar、列表删除与排序过渡、对话框关闭动画、触控板惯性。
 
 ### 2026-12-04 安装程序切换为 MicaSetup
 

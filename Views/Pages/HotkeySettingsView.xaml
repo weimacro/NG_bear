@@ -1,14 +1,17 @@
 <UserControl x:Class="NG_bear.Views.Pages.HotkeySettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:NG_bear.Views.Controls">
 
     <UserControl.Resources>
         <!-- 快捷键配置框：外观接近 BGI 的圆角按钮，点击进入录入 -->
         <Style x:Key="HotkeyBoxButton" TargetType="Button">
-            <Setter Property="Height" Value="28" />
-            <Setter Property="MinWidth" Value="140" />
+            <Setter Property="Height" Value="{StaticResource AppControlHeightSmall}" />
+            <Setter Property="MinWidth" Value="{StaticResource AppHotkeyBoxMinWidth}" />
             <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+            <Setter Property="FontSize" Value="{StaticResource AppFontSizeBody}" />
             <Setter Property="Foreground" Value="{StaticResource AppTextPrimaryBrush}" />
             <Setter Property="Background" Value="{StaticResource AppControlBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}" />
@@ -20,8 +23,8 @@
                         <Border x:Name="Box"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="4"
+                                BorderThickness="{StaticResource AppBorderThicknessDefault}"
+                                CornerRadius="{StaticResource AppCornerRadiusSmall}"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
@@ -48,6 +51,8 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
+            <!-- 分组标题是整行点击区域，不做缩放反馈 -->
+            <Setter Property="controls:Motion.ButtonFeedback" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -62,18 +67,19 @@
                   HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="{StaticResource AppPagePadding}">
 
-            <TextBlock Style="{StaticResource AppCaptionText}"
-                       Margin="4,0,0,10"
-                       TextWrapping="Wrap"
-                       Text="全局热键：只支持组合键和功能键，修改后立即生效。点击右侧「配置快捷键」框进入录入，按下新的组合键即可；Esc 取消录入。" />
+            <StackPanel Margin="{StaticResource AppPageHeaderMargin}">
+                <TextBlock Text="快捷键" Style="{StaticResource AppPageTitleText}" />
+                <TextBlock Style="{StaticResource AppCaptionText}"
+                           Margin="{StaticResource AppPageHeaderTitleMargin}"
+                           TextWrapping="Wrap"
+                           Text="全局热键只支持组合键和功能键，修改后立即生效。点击右侧「配置快捷键」框进入录入，按下新的组合键即可；Esc 取消录入。" />
+            </StackPanel>
 
             <Border Style="{StaticResource AppCardBorder}" Padding="0">
                 <StackPanel>
                     <!-- 表头 -->
-                    <Border Background="#0AFFFFFF"
-                            Padding="16,9"
-                            BorderBrush="{StaticResource AppBorderBrush}"
-                            BorderThickness="0,0,0,1">
+                    <Border Style="{StaticResource AppTableHeaderBorder}"
+                            Padding="{StaticResource AppTableHeaderPaddingWide}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -82,19 +88,16 @@
                             </Grid.ColumnDefinitions>
 
                             <TextBlock Text="功能"
-                                       Style="{StaticResource AppCaptionText}"
-                                       FontWeight="SemiBold"
+                                       Style="{StaticResource AppTableHeaderText}"
                                        VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1"
                                        Text="快捷键类型"
-                                       Style="{StaticResource AppCaptionText}"
-                                       FontWeight="SemiBold"
+                                       Style="{StaticResource AppTableHeaderText}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
                             <TextBlock Grid.Column="2"
                                        Text="配置快捷键"
-                                       Style="{StaticResource AppCaptionText}"
-                                       FontWeight="SemiBold"
+                                       Style="{StaticResource AppTableHeaderText}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
                         </Grid>
@@ -108,15 +111,13 @@
                                     <Button Style="{StaticResource HotkeyGroupHeaderButton}"
                                             Tag="{Binding}"
                                             Click="OnGroupHeaderClick">
-                                        <Border Background="#0DFFFFFF"
-                                                Padding="16,8"
-                                                BorderBrush="{StaticResource AppBorderBrush}"
-                                                BorderThickness="0,0,0,1">
+                                        <Border Style="{StaticResource AppTableGroupBorder}"
+                                                Padding="16,8">
                                             <StackPanel Orientation="Horizontal">
                                                 <ui:SymbolIcon x:Name="GroupChevron"
                                                                Symbol="ChevronDown24"
-                                                               FontSize="10"
-                                                               Margin="0,0,7,0"
+                                                               FontSize="{StaticResource AppIconSizeMicro}"
+                                                               Margin="0,0,6,0"
                                                                VerticalAlignment="Center"
                                                                RenderTransformOrigin="0.5,0.5"
                                                                Foreground="{StaticResource AppTextSecondaryBrush}" />
@@ -130,15 +131,14 @@
 
                                     <ItemsControl ItemsSource="{Binding Rows}"
                                                   AlternationCount="2"
+                                                  controls:Motion.VisibilityFade="True"
                                                   Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border x:Name="RowBorder"
-                                                        Height="38"
-                                                        Padding="16,0"
-                                                        Background="Transparent"
-                                                        BorderBrush="{StaticResource AppBorderBrush}"
-                                                        BorderThickness="0,0,0,1">
+                                                        Style="{StaticResource AppTableRowBorder}"
+                                                        Height="{StaticResource AppTableRowHeightCompact}"
+                                                        Padding="{StaticResource AppTableRowPaddingWide}">
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="*" />
@@ -151,9 +151,9 @@
                                                                    VerticalAlignment="Center" />
 
                                                         <Border Grid.Column="1"
-                                                                Background="#1AFFFFFF"
-                                                                CornerRadius="4"
-                                                                Padding="10,3"
+                                                                Background="{StaticResource AppTagBackgroundBrush}"
+                                                                CornerRadius="{StaticResource AppCornerRadiusSmall}"
+                                                                Padding="{StaticResource AppTagPadding}"
                                                                 HorizontalAlignment="Center"
                                                                 VerticalAlignment="Center">
                                                             <TextBlock Text="全局热键"
@@ -173,7 +173,7 @@
                                                 <DataTemplate.Triggers>
                                                     <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}}"
                                                                  Value="1">
-                                                        <Setter TargetName="RowBorder" Property="Background" Value="#06FFFFFF" />
+                                                        <Setter TargetName="RowBorder" Property="Background" Value="{StaticResource AppTableRowAlternateBrush}" />
                                                     </DataTrigger>
                                                 </DataTemplate.Triggers>
                                             </DataTemplate>

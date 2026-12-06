@@ -4,12 +4,14 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:NG_bear.Views.Controls"
                  Title="批量修改"
-                 Width="440" Height="600"
+                 Width="{StaticResource AppDialogWidthStandard}" Height="600"
                  WindowStartupLocation="CenterOwner"
                  ResizeMode="NoResize"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
-                 Background="Transparent">
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -20,7 +22,7 @@
 
         <ui:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="批量修改" />
 
-        <StackPanel Grid.Row="1" Margin="20,10,20,0">
+        <StackPanel Grid.Row="1" Margin="{StaticResource AppDialogContentMargin}">
             <TextBlock x:Name="SummaryText"
                        Text="将修改选中的标点"
                        Style="{StaticResource AppStatusText}"
@@ -28,6 +30,7 @@
 
             <CheckBox x:Name="WorldCheckBox"
                       Content="修改世界 / 编号"
+                      Style="{StaticResource AppCheckBox}"
                       IsChecked="True" />
 
             <Grid x:Name="WorldPanel" Margin="0,8,0,0">
@@ -37,12 +40,17 @@
                     <ColumnDefinition Width="100" />
                 </Grid.ColumnDefinitions>
 
-                <ComboBox x:Name="WorldNameCombo" SelectionChanged="OnWorldChanged" />
-                <ComboBox x:Name="WorldNumCombo" Grid.Column="2" />
+                <ComboBox x:Name="WorldNameCombo"
+                          Style="{StaticResource AppComboBox}"
+                          SelectionChanged="OnWorldChanged" />
+                <ComboBox x:Name="WorldNumCombo"
+                          Grid.Column="2"
+                          Style="{StaticResource AppComboBox}" />
             </Grid>
 
             <CheckBox x:Name="IconCheckBox"
                       Content="修改图标"
+                      Style="{StaticResource AppCheckBox}"
                       IsChecked="True"
                       Margin="0,16,0,0" />
 
@@ -56,8 +64,10 @@
         <StackPanel Grid.Row="2"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
-                    Margin="20,12">
-            <ui:Button Content="取消" Click="OnCancelClick" Margin="0,0,10,0" />
+                    Margin="{StaticResource AppDialogFooterMargin}">
+            <ui:Button Content="取消"
+                       Click="OnCancelClick"
+                       Margin="{StaticResource AppDialogButtonGap}" />
             <ui:Button Content="应用" Appearance="Primary" Click="OnApplyClick" />
         </StackPanel>
     </Grid>

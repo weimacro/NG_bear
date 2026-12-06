@@ -41,6 +41,9 @@ namespace NG_bear.Views.Controls
         {
             if (!Attached.Add(viewer)) return;
 
+            // 平滑滚动与滚动条显隐共用同一次视觉树遍历
+            SmoothScrollBehavior.Attach(viewer);
+
             viewer.ApplyTemplate();
 
             var vertical = viewer.Template?.FindName("PART_VerticalScrollBar", viewer) as ScrollBar;

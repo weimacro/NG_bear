@@ -8,7 +8,7 @@
     <Border Background="{StaticResource AppMapCanvasBackgroundBrush}"
             CornerRadius="{StaticResource AppCornerRadiusLarge}"
             BorderBrush="{StaticResource AppMapCanvasBorderBrush}"
-            BorderThickness="1"
+            BorderThickness="{StaticResource AppBorderThicknessDefault}"
             ClipToBounds="True">
         <!-- 地图内容层：滚轮 1x-5x 缩放，按住左键拖动。
              RenderTransformOrigin 锁在左下角，1x 时地图左下角和边框左下角重合 -->

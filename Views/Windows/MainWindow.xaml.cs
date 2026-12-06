@@ -98,6 +98,12 @@ namespace NG_bear.Views.Windows
             (CaptureMode.CopyFromScreen, "CopyFromScreen"),
         };
 
+        // 左侧导航选中指示条：覆盖在 NavigationView 上，负责拉伸 / 移动动画
+        private readonly NavSelectionIndicator _navIndicator;
+
+        // 启动卡片截图设置当前是否展开（动画中途再次点击时以它为准确状态）
+        private bool _startCardExpanded;
+
         public MainWindow(
             HudManager hudManager,
             IWindowManager windowManager,
@@ -116,8 +122,24 @@ namespace NG_bear.Views.Windows
         {
             InitializeComponent();
 
-            // 滚动条默认隐藏：窗口首次加载和每个页面切换后都挂上行为
-            Loaded += (_, _) => ScrollBarAutoHide.Attach(this);
+            _navIndicator = new NavSelectionIndicator(
+                NavIndicatorHost,
+                NavIndicator,
+                NavIndicatorScale,
+                NavSettings,
+                NavDashboard,
+                NavRealtime,
+                NavTasks,
+                NavWaypoints,
+                NavHotkeys,
+                NavAccounts,
+                NavPlugins,
+                NavSettings);
+
+            // 首帧先压暗下移，Loaded 后淡入；避免启动时内容突然闪出
+            Motion.PrepareWindowIn(RootLayout);
+            Loaded += OnWindowLoaded;
+            RootNavigation.SizeChanged += (_, _) => _navIndicator.Reposition();
             _hudManager = hudManager;
             _windowManager = windowManager;
             _instanceManager = instanceManager;
@@ -178,6 +200,19 @@ namespace NG_bear.Views.Windows
             // 最小化 / 隐藏时停止预览：没人看就不该继续抓帧
             StateChanged += OnWindowStateChanged;
             IsVisibleChanged += (_, _) => OnWindowStateChanged(this, EventArgs.Empty);
+        }
+
+        private void OnWindowLoaded(object sender, RoutedEventArgs e)
+        {
+            ScrollBarAutoHide.Attach(this);
+            Motion.WindowIn(RootLayout);
+
+            // 等首轮布局完成后再定位指示条，避免读到 0 高度
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _navIndicator.Initialize();
+                Motion.AttachButtonFeedback(DashboardPage);
+            }), DispatcherPriority.Loaded);
         }
 
         private void UpdateInstanceHeader()
@@ -246,8 +281,36 @@ namespace NG_bear.Views.Windows
         private void ShowDashboard()
         {
             SetActiveNav(NavDashboard);
+
+            bool alreadyVisible = DashboardPage.Visibility == Visibility.Visible;
             PageHost.Visibility = Visibility.Collapsed;
             DashboardPage.Visibility = Visibility.Visible;
+
+            if (alreadyVisible) return;
+
+            Motion.PageIn(DashboardPage);
+            Dispatcher.BeginInvoke(
+                new Action(() => Motion.AttachButtonFeedback(DashboardPage)),
+                DispatcherPriority.Loaded);
+        }
+
+        /// <summary>切换内容页：页面只创建一次，每次进入播放淡入过渡。</summary>
+        private void PresentPage(FrameworkElement page)
+        {
+            bool alreadyVisible = PageHost.Visibility == Visibility.Visible
+                && ReferenceEquals(PageHost.Content, page);
+
+            PageHost.Content = page;
+            ScrollBarAutoHide.Attach(page);
+            DashboardPage.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Visible;
+
+            if (alreadyVisible) return;
+
+            Motion.PageIn(page);
+            Dispatcher.BeginInvoke(
+                new Action(() => Motion.AttachButtonFeedback(page)),
+                DispatcherPriority.Loaded);
         }
 
         private void ShowAccounts()
@@ -255,13 +318,8 @@ namespace NG_bear.Views.Windows
             SetActiveNav(NavAccounts);
 
             // 页面只创建一次：数据管家是单例，账号改动不用每次重建。
-            // 但每次进入都必须重新挂到 PageHost，否则会停留在上一个页面
             _accountPage ??= new AccountManagerView(_accountViewModel);
-            PageHost.Content = _accountPage;
-            ScrollBarAutoHide.Attach(_accountPage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_accountPage);
         }
 
         private void ShowWaypoints()
@@ -270,11 +328,7 @@ namespace NG_bear.Views.Windows
 
             // 首次进入才创建页面：WaypointService 由 DI 传进来，页面内部再用它查数据
             _waypointPage ??= new WaypointManagerView(_waypointService, _waypointPathService);
-            PageHost.Content = _waypointPage;
-            ScrollBarAutoHide.Attach(_waypointPage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_waypointPage);
         }
 
         private void ShowRealtime()
@@ -282,11 +336,7 @@ namespace NG_bear.Views.Windows
             SetActiveNav(NavRealtime);
 
             _realtimePage ??= new RealtimeTriggerView(_realtimeTaskCoordinator);
-            PageHost.Content = _realtimePage;
-            ScrollBarAutoHide.Attach(_realtimePage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_realtimePage);
         }
 
         private void ShowIndependentTasks()
@@ -294,11 +344,7 @@ namespace NG_bear.Views.Windows
             SetActiveNav(NavTasks);
 
             _independentPage ??= new IndependentTaskView(_fishing);
-            PageHost.Content = _independentPage;
-            ScrollBarAutoHide.Attach(_independentPage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_independentPage);
         }
 
         private void ShowHotkeys()
@@ -306,11 +352,7 @@ namespace NG_bear.Views.Windows
             SetActiveNav(NavHotkeys);
 
             _hotkeyPage ??= new HotkeySettingsView(_hotkeyService);
-            PageHost.Content = _hotkeyPage;
-            ScrollBarAutoHide.Attach(_hotkeyPage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_hotkeyPage);
         }
 
         private void ShowPlugins()
@@ -318,11 +360,7 @@ namespace NG_bear.Views.Windows
             SetActiveNav(NavPlugins);
 
             _pluginPage ??= new PluginManagerView(_pluginHost, _inputCompatService);
-            PageHost.Content = _pluginPage;
-            ScrollBarAutoHide.Attach(_pluginPage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_pluginPage);
         }
 
         private void ShowSettings()
@@ -330,11 +368,7 @@ namespace NG_bear.Views.Windows
             SetActiveNav(NavSettings);
 
             _settingsPage ??= new SettingsView(_notificationService, _hudManager);
-            PageHost.Content = _settingsPage;
-            ScrollBarAutoHide.Attach(_settingsPage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_settingsPage);
         }
 
         /// <summary>
@@ -430,6 +464,8 @@ namespace NG_bear.Views.Windows
             NavAccounts.IsActive = ReferenceEquals(active, NavAccounts);
             NavPlugins.IsActive = ReferenceEquals(active, NavPlugins);
             NavSettings.IsActive = ReferenceEquals(active, NavSettings);
+
+            _navIndicator.Select(active, animate: true);
         }
 
         /// <summary>加载首页横幅；文件缺失或解码失败时保留设计变量里的渐变兜底</summary>
@@ -473,11 +509,7 @@ namespace NG_bear.Views.Windows
             SetActiveNav(null);
 
             _catalogPage ??= new StyleCatalogView();
-            PageHost.Content = _catalogPage;
-            ScrollBarAutoHide.Attach(_catalogPage);
-
-            DashboardPage.Visibility = Visibility.Collapsed;
-            PageHost.Visibility = Visibility.Visible;
+            PresentPage(_catalogPage);
         }
 
         /// <summary>
@@ -519,11 +551,9 @@ namespace NG_bear.Views.Windows
         /// <summary>卡片头点击：展开 / 收起截图设置。</summary>
         private void OnStartCardHeaderClick(object sender, MouseButtonEventArgs e)
         {
-            bool expand = StartSettingsPanel.Visibility != Visibility.Visible;
-            StartSettingsPanel.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
-            StartExpandIcon.Symbol = expand
-                ? SymbolRegular.ChevronUp24
-                : SymbolRegular.ChevronDown24;
+            _startCardExpanded = !_startCardExpanded;
+            Motion.SetExpanded(StartSettingsPanel, _startCardExpanded);
+            Motion.Rotate(StartExpandRotate, _startCardExpanded);
         }
 
         // 启动/停止 逻辑。
@@ -759,7 +789,21 @@ namespace NG_bear.Views.Windows
         /// <summary>选择窗口 → 截取单帧 → 新窗口预览，不改动游戏进程或 HUD。</summary>
         private async void OnCaptureTestClick(object sender, RoutedEventArgs e)
         {
-            var windows = VisibleWindowCatalog.GetVisibleWindows();
+            IReadOnlyList<CaptureWindowEntry> windows;
+            try
+            {
+                // 枚举窗口要查询每个进程名，放到后台避免点击后界面卡住
+                windows = await Task.Run(VisibleWindowCatalog.GetVisibleWindows);
+            }
+            catch (Exception ex)
+            {
+                MessageDialog.Show(this, "测试图像捕获",
+                    $"枚举窗口失败：{ex.Message}",
+                    MessageDialogButtons.Ok,
+                    MessageDialogIcon.Warning);
+                return;
+            }
+
             if (windows.Count == 0)
             {
                 MessageDialog.Show(this, "测试图像捕获", "没有找到可捕获的窗口。");
@@ -773,13 +817,30 @@ namespace NG_bear.Views.Windows
             var target = picker.SelectedWindow;
             try
             {
-                (BitmapSource? bitmap, int width, int height) = await Task.Run(() =>
+                Task<(BitmapSource? Bitmap, int Width, int Height)> captureTask = Task.Run(() =>
                 {
-                    using var frame = _capture.Capture(target.Handle);
+                    // 单帧测试使用独立捕获实例：不与实时识别共享缓存锁，避免互相等待
+                    using var capture = new BitBltScreenCapture(_windowManager, _captureSettings);
+                    using var frame = capture.Capture(target.Handle);
                     if (frame.Empty()) return ((BitmapSource?)null, 0, 0);
 
                     return (FrameImage.ToBitmapSource(frame), frame.Width, frame.Height);
                 });
+
+                // PrintWindow 遇到无响应窗口可能一直不返回，最多等 8 秒
+                Task completed = await Task.WhenAny(captureTask, Task.Delay(TimeSpan.FromSeconds(8)));
+                if (!ReferenceEquals(completed, captureTask))
+                {
+                    _ = captureTask.ContinueWith(t => _ = t.Exception,
+                        TaskContinuationOptions.OnlyOnFaulted);
+                    MessageDialog.Show(this, "测试图像捕获",
+                        "捕获超时：目标窗口可能没有响应。",
+                        MessageDialogButtons.Ok,
+                        MessageDialogIcon.Warning);
+                    return;
+                }
+
+                (BitmapSource? bitmap, int width, int height) = await captureTask;
 
                 if (bitmap == null)
                 {
