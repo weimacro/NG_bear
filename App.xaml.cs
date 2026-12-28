@@ -13,6 +13,7 @@ using NG_bear.core.MultiInstance;//注册多开实例与统一输入服务
 using NG_bear.core.Plugins;//可选插件宿主（主程序自身不注入游戏进程）
 using NG_bear.core.Platform;//单帧总线与窗口目标等基础设施
 using NG_bear.core.Fishing;//钓鱼单轮托管
+using NG_bear.core.Scripting;//自编辑脚本：块模型 / 仓储 / 执行器
 using NG_bear.core.Vision;//模板图仓库与通用探测器
 using NG_bear.ViewModels;//注册 HUD 的 ViewModel
 using NG_bear.Views.Windows;//主窗口
@@ -25,8 +26,17 @@ public partial class App : Application
 {
     private IHost? _host;
 
+    // 旧版根目录配置的迁移结果：构造函数里先迁移，等日志服务可用后再写入日志
+    private readonly IReadOnlyList<string> _pathMigrationNotes;
+
     public App()
     {
+        // 配置中心：先把旧版散落在 %AppData%\NG_bear 根目录的配置文件搬进 config\ / data\，
+        // 再注册所有依赖文件路径的服务，避免服务先读到旧位置而生成一份空数据
+        _pathMigrationNotes = AppPaths.Current.MigrateLegacyLayout();
+
+        AppPaths paths = AppPaths.Current;
+
         // 默认的 OnLastWindowClose 会把 HUD 悬浮窗也算作「还没关完的窗口」：
         // 关掉主窗口后进程和游戏内 HUD 都会留在原地。HUD 是 ShowInTaskbar=false 的附庸窗口，
         // 生命周期必须跟主窗口走，主窗口一关就整个进程退出（OnExit 里会 CloseHud）
@@ -67,12 +77,8 @@ public partial class App : Application
         builder.Services.AddSingleton(templateStore);
 
         // 注册服务
-        // 截图运行参数：模式与间隔，持久化到 %AppData%\NG_bear\capture_settings.json
-        builder.Services.AddSingleton(sp =>
-            new CaptureSettings(System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear",
-                "capture_settings.json")));
+        // 截图运行参数：模式与间隔，路径由配置中心统一给出
+        builder.Services.AddSingleton(sp => new CaptureSettings(paths.CaptureSettingsFile));
         builder.Services.AddSingleton<IScreenCapture>(sp =>
             new BitBltScreenCapture(
                 sp.GetRequiredService<IWindowManager>(),
@@ -88,29 +94,17 @@ public partial class App : Application
         // 全局热键：全程序唯一的轮询定时器（F9 / F6 / Alt+V / Ctrl+Shift+D 都走它）
         builder.Services.AddSingleton<HotkeyService>();
 
-        // 日志服务：单例。日志既给 HUD 显示，也按天落到 %AppData%\NG_bear\logs\，
+        // 日志服务：单例。日志既给 HUD 显示，也按天落到配置中心的 logs\ 目录，
         // 路径选择和账号仓储一样交给注册层决定，LogService 只负责读写。
-        builder.Services.AddSingleton<ILogService>(sp =>
-            new LogService(System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear",
-                "logs")));
+        builder.Services.AddSingleton<ILogService>(sp => new LogService(paths.LogsDirectory));
 
         // 悬浮面板布局：key → 比例（相对游戏客户区），日志 HUD 以及以后的悬浮窗口共用
-        builder.Services.AddSingleton(sp =>
-            new OverlayLayoutStore(System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear",
-                "overlay_layout.json")));
+        builder.Services.AddSingleton(sp => new OverlayLayoutStore(paths.OverlayLayoutFile));
 
         // 账号仓储：用 AddSingleton 的 lambda 形式，因为构造函数需要一个路径参数，
-        // 不能直接 AddSingleton<T接口, T实现>()。路径先用「长期保存」的 %AppData%\NG_bear\accounts.json，
-        // 以后在设置界面里改成可配置，JsonAccountRepository 本身不用动。
+        // 不能直接 AddSingleton<T接口, T实现>()。路径由配置中心统一给出。
         builder.Services.AddSingleton<IAccountRepository>(sp =>
-            new JsonAccountRepository(System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear",
-                "accounts.json")));
+            new JsonAccountRepository(paths.AccountsFile));
 
         // 账号数据统一入口：HUD 账号面板与主界面账号管理页共享同一份缓存与变更通知
         builder.Services.AddSingleton<AccountStore>();
@@ -261,12 +255,9 @@ public partial class App : Application
                 "Assets",
                 "waypoints.json")));
 
-        // 标点路径：HUD 录制出来的行走轨迹，一个标点一条，存 waypoint_paths.json
+        // 标点路径：HUD 录制出来的行走轨迹，一个标点一条，存配置中心的 data\waypoint_paths.json
         builder.Services.AddSingleton(sp =>
-            new WaypointPathService(System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear",
-                "waypoint_paths.json")));
+            new WaypointPathService(paths.WaypointPathsFile));
 
         // 多开实例总管：枚举窗口、维护实例字典、决定前台实例、联动预览
         builder.Services.AddSingleton<IGameInputService, GameInputService>();
@@ -308,14 +299,43 @@ public partial class App : Application
                 chatOpenTemplatePath);
         });
 
+        // 脚本：模板库（内置 Assets/Templates + 用户 templates\）、脚本仓储、执行器。
+        // 脚本只用原子能力（取帧 / 匹配 / 像素 / 输入 / 等待 / 上报），不调用内置任务。
+        builder.Services.AddSingleton(sp => new ScriptTemplateLibrary(
+            paths.TemplatesDirectory,
+            System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Templates")));
+
+        builder.Services.AddSingleton(sp => new ScriptStore(
+            paths.ScriptsDirectory,
+            sp.GetRequiredService<ILogService>()));
+
+        builder.Services.AddSingleton(sp => new ScriptRunner(
+            sp.GetRequiredService<IFrameProvider>(),
+            sp.GetRequiredService<ITemplateMatcher>(),
+            sp.GetRequiredService<TemplateStore>(),
+            sp.GetRequiredService<ScriptTemplateLibrary>(),
+            sp.GetRequiredService<ActionKit>(),
+            sp.GetRequiredService<IOcrEngine>(),
+            sp.GetRequiredService<ILogService>(),
+            sp.GetRequiredService<NG_bear.core.Hud.NotificationService>()));
+
+        builder.Services.AddSingleton(sp => new ScriptEditorViewModel(
+            sp.GetRequiredService<ScriptStore>(),
+            sp.GetRequiredService<ScriptRunner>(),
+            sp.GetRequiredService<ScriptTemplateLibrary>(),
+            sp.GetRequiredService<ILogService>()));
+
         // 实时功能启用配置：只保存用户开关，不保存任务运行状态；
         // 辅助停止 / 重启程序都不会重置这里的状态。
         builder.Services.AddSingleton(sp =>
             new RealtimeTaskSettings(
-                System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "NG_bear",
-                    "realtime_tasks.json"),
+                paths.RealtimeTasksFile,
+                sp.GetRequiredService<ILogService>()));
+
+        // 半自动钓鱼时序参数：只服务实时触发页，与独立任务页的卡片参数互不影响
+        builder.Services.AddSingleton(sp =>
+            new RealtimeFishingOptions(
+                paths.SemiAutoFishingFile,
                 sp.GetRequiredService<ILogService>()));
 
         // 实时任务协调器：把启用配置翻译成辅助生命周期内的半自动任务启停
@@ -323,31 +343,28 @@ public partial class App : Application
             new RealtimeTaskCoordinator(
                 sp.GetRequiredService<FishingController>(),
                 sp.GetRequiredService<RealtimeTaskSettings>(),
+                sp.GetRequiredService<RealtimeFishingOptions>(),
                 sp.GetRequiredService<ILogService>()));
 
         // 可选插件宿主：主程序遵守项目规则，不注入、不 hook；
         // 需要后台导航的用户自行安装 %AppData%\NG_bear\plugins\compat.dll，缺失时相关入口自动隐藏。
         builder.Services.AddSingleton<PluginHost>();
 
-        // 插件已安装时自动注入并启用：用户不需要手动点「注入」
+        // 插件已安装时自动注入并启用：每个插件在插件页里单独开关，
+        // 状态存 plugin_states.json；旧版 plugin_enabled.txt 只作为默认值来源
         builder.Services.AddSingleton(sp =>
             new InputCompatService(
                 sp.GetRequiredService<PluginHost>(),
                 sp.GetRequiredService<ILogService>(),
-                System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "NG_bear",
-                    "plugin_enabled.txt")));
+                paths.PluginStatesFile,
+                paths.PluginEnabledFile));
 
         builder.Services.AddSingleton<GameInstanceManager>();
 
-        // 顶部功能运行提示 HUD：显示时长持久化到 %AppData%\NG_bear\notification_duration.txt，
-        // 默认 3 秒，设置里可调 1~30 秒；各功能模块通过它的 Show() 把提示推到主 HUD 顶部
+        // 顶部功能运行提示 HUD：显示时长由配置中心持久化，默认 3 秒、设置里可调 1~30 秒；
+        // 各功能模块通过它的 Show() 把提示推到主 HUD 顶部
         builder.Services.AddSingleton(sp =>
-            new NG_bear.core.Hud.NotificationService(System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear",
-                "notification_duration.txt")));
+            new NG_bear.core.Hud.NotificationService(paths.NotificationDurationFile));
 
         // HUD 总调度器：接管 HUD 生命周期；功能模块自行查询状态能力
         builder.Services.AddSingleton<HudManager>();
@@ -378,17 +395,22 @@ public partial class App : Application
                 + "控制台按键拦截=WH_KEYBOARD_LL 钩子（安装结果见「控制台」日志）；"
                 + "后台消息 / 注入=按目标进程权限单独检查");
 
+            // 配置中心状态：目录位置与旧版文件迁移结果，排查「配置读不到」时先看这里
+            startupLog.Detail("配置", $"数据目录：{AppPaths.Current.Root}");
+            if (_pathMigrationNotes.Count == 0)
+            {
+                startupLog.Detail("配置", "旧版根目录配置无需迁移");
+            }
+            else
+            {
+                foreach (string note in _pathMigrationNotes)
+                    startupLog.Info("配置", note);
+            }
+
             LogGameProcessPermissions(startupLog, "启动");
 
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
             mainWindow.Show();
-
-            // 游戏已经开着时，启动工具后直接把游戏窗口切到前台；
-            // 多开时选最近打开的窗口（拿不到启动时间则任意一个）。
-            // 放到 ApplicationIdle：等主窗口真正显示完再切前台，避免被系统前台锁拒绝。
-            _ = mainWindow.Dispatcher.BeginInvoke(
-                new Action(ActivateExistingGameWindow),
-                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
             // 热键轮询是 UI 线程定时器：主窗口建好之后再启动
             _host.Services.GetRequiredService<HotkeyService>().Start();
@@ -416,37 +438,6 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
-    }
-
-    /// <summary>
-    /// 启动时把「已经打开的游戏窗口」拉到前台：
-    /// 单开直接打开；多开选最近打开的；一个都没开（或拿不到窗口信息）就只记日志，不打扰用户。
-    /// </summary>
-    private void ActivateExistingGameWindow()
-    {
-        try
-        {
-            var windowManager = _host!.Services.GetRequiredService<IWindowManager>();
-            var log = _host!.Services.GetRequiredService<ILogService>();
-
-            IntPtr hwnd = GameWindowSelector.FindMostRecentOpenWindow(windowManager);
-            if (hwnd == IntPtr.Zero)
-            {
-                log.Info("窗口", "启动时未发现已打开的游戏窗口");
-                return;
-            }
-
-            bool activated = windowManager.Activate(hwnd);
-            log.Info("窗口", $"启动时打开游戏窗口 0x{hwnd.ToInt64():X}" +
-                             (activated ? "（已切到前台）" : "（切换失败，可能被系统前台锁拒绝）"));
-
-            LogGameProcessPermissions(log, "激活游戏窗口后：");
-        }
-        catch (Exception ex)
-        {
-            _host?.Services.GetService<ILogService>()
-                ?.Warning("窗口", $"启动时打开游戏窗口失败：{ex.Message}");
-        }
     }
 
     /// <summary>

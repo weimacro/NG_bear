@@ -12,7 +12,7 @@
             <StackPanel>
                 <StackPanel Margin="{StaticResource AppPageHeaderMargin}">
                     <TextBlock Text="设置" Style="{StaticResource AppPageTitleText}" />
-                    <TextBlock Text="提示时长、HUD 布局等全局选项；修改后立即保存。"
+                    <TextBlock Text="提示时长、HUD 布局与数据目录等全局选项；修改后立即保存。"
                                Style="{StaticResource AppCaptionText}"
                                Margin="{StaticResource AppPageHeaderTitleMargin}" />
                 </StackPanel>
@@ -76,6 +76,31 @@
                            Margin="4,6,0,0"
                            TextWrapping="Wrap"
                            Visibility="Collapsed" />
+
+                <TextBlock Text="数据与配置"
+                           Style="{StaticResource AppSectionTitleText}"
+                           Margin="4,24,0,8" />
+
+                <!-- 配置中心：所有本地数据都由 AppPaths 统一定位，这里只做展示与入口 -->
+                <controls:AppCardRow Icon="Info24"
+                                     Title="数据目录"
+                                     Description="账号、热键、HUD 布局、日志与插件按用途分目录存放，旧版散落在根目录的配置已自动迁移。">
+                    <ui:Button x:Name="OpenDataFolderButton"
+                               Content="打开目录"
+                               Appearance="Secondary"
+                               Height="{StaticResource AppControlHeightLarge}"
+                               Click="OnOpenDataFolderClick" />
+                </controls:AppCardRow>
+
+                <TextBlock x:Name="DataRootText"
+                           Style="{StaticResource AppCaptionText}"
+                           TextWrapping="Wrap"
+                           Margin="4,8,0,0" />
+
+                <TextBlock Text="config 配置 · data 账号与标点路径 · logs 日志 · debug 识别截图 · plugins 插件 · icons 自定义标点图标"
+                           Style="{StaticResource AppCaptionText}"
+                           TextWrapping="Wrap"
+                           Margin="4,4,0,0" />
             </StackPanel>
         </ScrollViewer>
     </Grid>

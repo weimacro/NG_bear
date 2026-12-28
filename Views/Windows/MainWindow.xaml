@@ -132,6 +132,15 @@
                             </ui:NavigationViewItem.Icon>
                         </ui:NavigationViewItem>
 
+                        <ui:NavigationViewItem x:Name="NavScripts"
+                                               Content="脚本"
+                                               Tag="scripts"
+                                               Click="OnNavScriptsClick">
+                            <ui:NavigationViewItem.Icon>
+                                <ui:SymbolIcon Symbol="Code24" />
+                            </ui:NavigationViewItem.Icon>
+                        </ui:NavigationViewItem>
+
                         <ui:NavigationViewItem x:Name="NavWaypoints"
                                                Content="地图标点"
                                                Tag="waypoints"
@@ -412,10 +421,12 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- ===== 多开控制台：卡片头部与统一卡片同高 ===== -->
-                            <Border Style="{StaticResource AppCardBorder}"
+                            <!-- ===== 多开控制台：默认隐藏，只有检测到两个及以上游戏窗口才出现 ===== -->
+                            <Border x:Name="ConsoleCard"
+                                    Style="{StaticResource AppCardBorder}"
                                     Margin="{StaticResource AppCardStackMargin}"
-                                    Padding="0">
+                                    Padding="0"
+                                    Visibility="Collapsed">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
@@ -513,7 +524,7 @@
                                 </Grid>
                             </Border>
 
-                            <TextBlock Text="账号与标点数据均保存在 %AppData%\NG_bear，升级或更换安装目录不会丢失。"
+                            <TextBlock Text="账号与标点数据由配置中心统一存放，升级或更换安装目录不会丢失。"
                                        Style="{StaticResource AppStatusText}"
                                        HorizontalAlignment="Center"
                                        Margin="0,16,0,0" />

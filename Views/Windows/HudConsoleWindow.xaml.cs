@@ -3,6 +3,7 @@ using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.Platform;
 using NG_bear.core.Window;
+using NG_bear.ViewModels;
 using NG_bear.Views.Hud;
 using Cv2 = OpenCvSharp.Cv2;
 using Mat = OpenCvSharp.Mat;
@@ -102,8 +103,41 @@ namespace NG_bear.Views.Windows
             }
         }
 
-        private int _lastPlacementX = int.MinValue;
-        private int _lastPlacementY = int.MinValue;
+        private ScriptEditorViewModel? _scripts;
+        private bool _syncScriptPicker;
+
+        /// <summary>
+        /// 脚本：由 HudConsoleCoordinator 注入。控制台只做选择 / 启停 / 状态显示，
+        /// 块的增删改仍然在主窗口「脚本」页完成。
+        /// </summary>
+        public ScriptEditorViewModel? Scripts
+        {
+            get => _scripts;
+            set
+            {
+                if (ReferenceEquals(_scripts, value)) return;
+
+                if (_scripts != null)
+                    _scripts.RunnerStateChanged -= OnScriptStateChanged;
+
+                _scripts = value;
+
+                if (_scripts != null)
+                {
+                    _scripts.RunnerStateChanged += OnScriptStateChanged;
+                    _scripts.Reload();
+                }
+
+                _syncScriptPicker = true;
+                ScriptPicker.ItemsSource = _scripts?.Scripts;
+                ScriptPicker.SelectedItem = _scripts?.Selected;
+                _syncScriptPicker = false;
+
+                UpdateScriptStatus();
+            }
+        }
+
+        private int _lastPlacementX = int.MinValue;        private int _lastPlacementY = int.MinValue;
         private int _lastPlacementWidth = int.MinValue;
         private int _lastPlacementHeight = int.MinValue;
 
@@ -182,7 +216,7 @@ namespace NG_bear.Views.Windows
             _f12Hotkey = _hotkeyService.Register(
                 HotkeySettings.Get(HotkeyAction.StopTask),
                 OnStopHotkey,
-                () => _fishing?.IsRunning == true);
+                () => _fishing?.IsRunning == true || _scripts?.IsRunning == true);
         }
 
         private void OnHotkeySettingsChanged()
@@ -652,18 +686,25 @@ namespace NG_bear.Views.Windows
             UpdateFishingStatus();
         }
 
-        /// <summary>F12：立即停止当前任务（目前只有钓鱼）。</summary>
+        /// <summary>F12：立即停止当前任务（钓鱼 / 脚本）。</summary>
         private void OnStopHotkey()
         {
             FishingController? fishing = _fishing;
-            if (fishing == null || !fishing.IsRunning) return;
+            if (fishing != null && fishing.IsRunning)
+            {
+                fishing.Stop();
+                UpdateFishingStatus();
+            }
 
-            fishing.Stop();
-            UpdateFishingStatus();
+            if (_scripts?.IsRunning == true)
+            {
+                _scripts.Stop();
+                UpdateScriptStatus();
+            }
         }
 
         /// <summary>
-        /// 把当前游戏窗口截图保存到 %AppData%\NG_bear\debug，便于反馈识别问题。
+        /// 把当前游戏窗口截图保存到配置中心的 debug 目录，便于反馈识别问题。
         /// 用 PrintWindow 截取，控制台覆盖在游戏上也不会截成控制台。
         /// </summary>
         private async void OnScreenshotClick(object sender, RoutedEventArgs e)
@@ -685,9 +726,7 @@ namespace NG_bear.Views.Windows
                     }
                     else
                     {
-                        string dir = Path.Combine(
-                            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                            "NG_bear", "debug");
+                        string dir = NG_bear.core.Platform.AppPaths.Current.DebugDirectory;
                         Directory.CreateDirectory(dir);
                         string path = Path.Combine(dir, $"console_shot_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
                         Cv2.ImWrite(path, frame);
@@ -726,6 +765,67 @@ namespace NG_bear.Views.Windows
             FishingToggleButton.Content = Fishing.IsRunning && !Fishing.IsManualMode ? "停止" : "开始钓鱼";
             FishingManualButton.Content = manualRunning ? "关闭手动" : "手动抛竿";
             FishingStatusText.Text = Fishing.StatusText;
+        }
+
+        // ===== 脚本页 =====
+
+        private void OnScriptPickerChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_syncScriptPicker || _scripts == null) return;
+
+            _scripts.Selected = ScriptPicker.SelectedItem as ScriptListItem;
+            UpdateScriptStatus();
+        }
+
+        private void OnScriptRunClick(object sender, RoutedEventArgs e)
+        {
+            if (_scripts == null) return;
+
+            if (_scripts.IsRunning)
+            {
+                _scripts.Stop();
+                UpdateScriptStatus();
+                return;
+            }
+
+            if (_scripts.Selected == null)
+            {
+                ScriptStatusText.Text = "先在主窗口「脚本」页建一份脚本";
+                return;
+            }
+
+            HideImmediate();
+
+            IntPtr game = _trackedHwnd();
+            if (game != IntPtr.Zero)
+                _windowManager.Activate(game);
+
+            // 先保存再启动：控制台里看到的永远是磁盘上最新的那份
+            bool started = _scripts.Start(game);
+            if (!started) ScriptStatusText.Text = "启动失败：没有找到游戏窗口或已有任务在跑";
+
+            UpdateScriptStatus();
+        }
+
+        private void OnScriptStopClick(object sender, RoutedEventArgs e)
+        {
+            _scripts?.Stop();
+            UpdateScriptStatus();
+        }
+
+        private void OnScriptStateChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(UpdateScriptStatus));
+        }
+
+        private void UpdateScriptStatus()
+        {
+            bool running = _scripts?.IsRunning == true;
+
+            ScriptRunButton.Content = running ? "运行中" : "运行脚本";
+            ScriptRunButton.IsEnabled = !running && _scripts?.Selected != null;
+            ScriptStopButton.IsEnabled = running;
+            ScriptStatusText.Text = _scripts?.StatusText ?? "未启动";
         }
 
         private void OnCloseClick(object sender, RoutedEventArgs e)

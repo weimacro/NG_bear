@@ -38,7 +38,7 @@
                             <TextBlock Text="全自动钓鱼"
                                        Style="{StaticResource AppBodyText}"
                                        FontWeight="SemiBold" />
-                            <TextBlock Text="先在启动页启动辅助，再点右侧「启动任务」；展开卡片可设置数量与超时。"
+                            <TextBlock Text="先在启动页启动辅助，再点右侧「启动任务」；多开窗口时先选择要操作的窗口，启动后会切回游戏。"
                                        Style="{StaticResource AppCaptionText}"
                                        Margin="0,2,0,0"
                                        TextWrapping="Wrap" />

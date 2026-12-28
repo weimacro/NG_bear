@@ -21,6 +21,7 @@ namespace NG_bear.core.Automation
 
         private readonly FishingController _fishing;
         private readonly RealtimeTaskSettings _settings;
+        private readonly RealtimeFishingOptions _fishingOptions;
         private readonly ILogService _log;
         private readonly object _sync = new();
 
@@ -37,10 +38,12 @@ namespace NG_bear.core.Automation
         public RealtimeTaskCoordinator(
             FishingController fishing,
             RealtimeTaskSettings settings,
+            RealtimeFishingOptions fishingOptions,
             ILogService log)
         {
             _fishing = fishing;
             _settings = settings;
+            _fishingOptions = fishingOptions;
             _log = log;
             _fishing.StatusChanged += OnFishingStatusChanged;
         }
@@ -124,6 +127,32 @@ namespace NG_bear.core.Automation
             RaiseStateChanged();
         }
 
+        /// <summary>半自动钓鱼当前的时序参数（已夹取到允许范围）。</summary>
+        public FishingOptions GetSemiAutoOptions() => _fishingOptions.Current;
+
+        /// <summary>
+        /// 保存半自动钓鱼的时序参数并立即持久化，然后按运行状态决定是否即时生效：
+        ///   - 正在监测：直接更新控制器参数，不打断当前一轮；
+        ///   - 未运行：只保存，下次启动监测时带上。
+        /// 返回 false 表示保存失败（旧参数继续生效）。
+        /// </summary>
+        public bool TrySaveSemiAutoOptions(FishingOptions options)
+        {
+            FishingOptions normalized = options.Normalized();
+
+            if (!_fishingOptions.TrySave(normalized))
+                return false;
+
+            _log.Info("实时任务",
+                $"半自动钓鱼参数已更新：上钩超时 {normalized.BiteTimeoutMs / 1000} 秒 / 收杆超时 {normalized.ReelTimeoutMs / 1000} 秒");
+
+            if (IsSemiAutoRunning)
+                _fishing.ApplyOptions(normalized);
+
+            RaiseStateChanged();
+            return true;
+        }
+
         /// <summary>给实时触发页显示的半自动状态：配置状态与运行状态分开表达。</summary>
         public string GetSemiAutoStatusText()
         {
@@ -160,7 +189,7 @@ namespace NG_bear.core.Automation
                 // 全自动任务运行中：半自动保持等待，绝不抢占控制器
                 if (_fishing.IsRunning) return;
 
-                _fishing.Start(autoCast: false);
+                _fishing.Start(autoCast: false, options: _fishingOptions.Current);
 
                 if (_fishing.IsRunning)
                 {

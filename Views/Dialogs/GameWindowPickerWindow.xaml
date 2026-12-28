@@ -1,0 +1,70 @@
+<ui:FluentWindow x:Class="NG_bear.Views.Dialogs.GameWindowPickerWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="选择任务窗口"
+                 Width="{StaticResource AppDialogWidthMedium}" Height="460"
+                 WindowStartupLocation="CenterOwner"
+                 ResizeMode="NoResize"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
+
+    <Grid Background="{StaticResource AppSurfaceBackgroundBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="选择任务窗口" />
+
+        <StackPanel Grid.Row="1" Margin="{StaticResource AppDialogCaptionMargin}">
+            <TextBlock Text="检测到多个游戏窗口，请选择本次任务要操作的一个；确认后会切换到该窗口并开始任务。"
+                       Style="{StaticResource AppCaptionText}"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border Grid.Row="2"
+                Style="{StaticResource AppCardBorder}"
+                Margin="{StaticResource AppDialogBodyMargin}"
+                Padding="8">
+            <ListBox x:Name="WindowList"
+                     Style="{StaticResource AppStandardListBox}"
+                     ItemContainerStyle="{StaticResource AppListBoxItemWithAccent}"
+                     SelectionChanged="OnSelectionChanged"
+                     MouseDoubleClick="OnListDoubleClick">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}"
+                                       Style="{StaticResource AppBodyText}"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Detail}"
+                                       Style="{StaticResource AppCaptionText}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <StackPanel Grid.Row="3"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="{StaticResource AppDialogFooterMargin}">
+            <ui:Button Content="取消"
+                       Margin="{StaticResource AppDialogButtonGap}"
+                       Click="OnCancelClick" />
+            <ui:Button x:Name="ConfirmButton"
+                       Content="在选中窗口启动"
+                       Appearance="Primary"
+                       IsEnabled="False"
+                       Click="OnConfirmClick" />
+        </StackPanel>
+    </Grid>
+</ui:FluentWindow>

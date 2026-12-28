@@ -16,22 +16,36 @@
     </UserControl.Resources>
 
     <!-- 顶部功能运行提示：
-         · 矩形面板，宽度随文字长度自适应（不写死 Width，超长按 MaxWidth 换行）；
-         · 固定内边距由 Padding 给出；
+         · 轻底细边的游戏内飘字，左侧一条状态色竖条，不使用外阴影和完整卡片外框；
+         · 宽度随文字长度自适应（不写死 Width，超长按 MaxWidth 换行）；
          · IsHitTestVisible=False：被动提示，不挡游戏点击（主 HUD 整窗穿透时也不会被它拦住）；
          · 位置在主 HUD Canvas 顶部居中，由 code-behind 的 Center() 维护。 -->
     <Border x:Name="Host"
-            Style="{StaticResource HudAccentPanelBorder}"
-            Padding="18,10"
+            Style="{StaticResource HudToastBorder}"
+            Padding="12,6"
             MaxWidth="560"
             IsHitTestVisible="False">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.35" Color="Black" />
-        </Border.Effect>
-        <TextBlock x:Name="Message"
-                   Foreground="{StaticResource HudTextPrimaryBrush}"
-                   FontSize="{StaticResource HudFontSizeBody}"
-                   TextWrapping="Wrap"
-                   TextAlignment="Center" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 状态色竖条：替代边框和图标，作为唯一的装饰元素 -->
+            <Border Grid.Column="0"
+                    Width="2"
+                    Margin="0,0,10,0"
+                    CornerRadius="1"
+                    Background="{StaticResource HudStatusBrush}"
+                    Opacity="0.9" />
+
+            <TextBlock x:Name="Message"
+                       Grid.Column="1"
+                       Foreground="{StaticResource HudTextPrimaryBrush}"
+                       FontSize="{StaticResource HudFontSizeBody}"
+                       TextWrapping="Wrap"
+                       TextAlignment="Left"
+                       VerticalAlignment="Center" />
+        </Grid>
     </Border>
 </UserControl>

@@ -34,30 +34,31 @@
                 <Viewbox Stretch="Uniform">
                     <Grid Width="400" Height="400" Background="Transparent">
 
-                        <!-- 0. 透明底盘：低不透明度圆形背景，标出雷达范围；
-                             布局调整时整个面板都可通过透明背景抓取拖动 -->
+                        <!-- 0. 编辑底盘：只在布局调整时显示，标出可拖动 / 可缩放范围；
+                             普通状态下完全不画圆形底板，避免灰色圆盘带来的空洞感和遮挡。 -->
                         <Ellipse Width="372" Height="372"
                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                  Fill="{StaticResource HudRadarBackdropBrush}"
+                                 Visibility="{Binding IsEditEnabled, ElementName=MapPanel, Converter={StaticResource BoolToVis}}"
                                  IsHitTestVisible="False" />
 
-                        <!-- 1. 雷达边界：细线圆环 -->
+                        <!-- 1. 雷达边界：1px 细线圆环，只圈定显示范围，不做装饰 -->
                         <Ellipse Width="372" Height="372"
                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                  Fill="Transparent"
                                  Stroke="{StaticResource HudRadarRingBrush}"
-                                 StrokeThickness="1.5"
+                                 StrokeThickness="1"
                                  IsHitTestVisible="False" />
 
-                        <!-- 2. 方向刻度（固定北向：顶部为北） -->
+                        <!-- 2. 方向刻度：四个短刻度 + 北向 N，保持游戏雷达的简洁表现 -->
                         <Canvas Width="400" Height="400" IsHitTestVisible="False">
-                            <Line X1="200" Y1="14" X2="200" Y2="26" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
-                            <Line X1="200" Y1="386" X2="200" Y2="374" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
-                            <Line X1="14" Y1="200" X2="26" Y2="200" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
-                            <Line X1="386" Y1="200" X2="374" Y2="200" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="2" />
+                            <Line X1="200" Y1="14" X2="200" Y2="22" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="1.5" />
+                            <Line X1="200" Y1="386" X2="200" Y2="378" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="1.5" />
+                            <Line X1="14" Y1="200" X2="22" Y2="200" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="1.5" />
+                            <Line X1="386" Y1="200" X2="378" Y2="200" Stroke="{StaticResource HudRadarTickBrush}" StrokeThickness="1.5" />
                             <TextBlock Text="N"
-                                       Canvas.Left="193" Canvas.Top="26"
-                                       FontSize="10"
+                                       Canvas.Left="194" Canvas.Top="24"
+                                       FontSize="11" FontWeight="Bold"
                                        Foreground="{StaticResource HudRadarCompassBrush}" />
                         </Canvas>
 
@@ -77,26 +78,33 @@
                             </ItemsControl.ItemContainerStyle>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid Width="22" Height="22" Margin="-11,-11,0,0"
+                                    <Grid Width="24" Height="24" Margin="-12,-12,0,0"
                                           IsHitTestVisible="False"
                                           ToolTip="{Binding Name}">
+                                        <!-- 图片图标底衬：亮色地形上也能压出轮廓 -->
+                                        <Ellipse x:Name="IconBackdrop"
+                                                 Width="22" Height="22"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 Fill="{StaticResource HudRadarIconBackdropBrush}"
+                                                 Visibility="Collapsed" />
                                         <Ellipse x:Name="WpDot"
-                                                 Width="18" Height="18"
+                                                 Width="16" Height="16"
                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                                  Fill="{StaticResource HudWaypointDotBrush}"
-                                                 Stroke="{StaticResource HudTextPrimaryBrush}"
-                                                 StrokeThickness="1" />
+                                                 Stroke="{StaticResource HudRadarMarkerOutlineBrush}"
+                                                 StrokeThickness="1.5" />
                                         <Image x:Name="WpImage"
                                                Source="{Binding IconImage}"
-                                               Width="18" Height="18" Stretch="Uniform"
+                                               Width="20" Height="20" Stretch="Uniform"
                                                RenderOptions.BitmapScalingMode="HighQuality" />
                                         <TextBlock x:Name="WpText"
                                                    Text="{Binding IconText}"
-                                                   FontSize="12"
+                                                   FontSize="11" FontWeight="Bold"
+                                                   Foreground="White"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         <!-- 追踪中的标点：外圈高亮，图片 / 文字标点都能看出来 -->
                                         <Ellipse x:Name="TrackingRing"
-                                                 Width="22" Height="22"
+                                                 Width="24" Height="24"
                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                                  Stroke="{StaticResource HudTrackingBrush}"
                                                  StrokeThickness="2"
@@ -106,6 +114,7 @@
                                         <DataTrigger Binding="{Binding HasIconImage}" Value="True">
                                             <Setter TargetName="WpDot" Property="Visibility" Value="Collapsed" />
                                             <Setter TargetName="WpText" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="IconBackdrop" Property="Visibility" Value="Visible" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding HasIconImage}" Value="False">
                                             <Setter TargetName="WpImage" Property="Visibility" Value="Collapsed" />
@@ -114,11 +123,11 @@
                                         <DataTrigger Binding="{Binding IsTracking}" Value="True">
                                             <Setter TargetName="TrackingRing" Property="Visibility" Value="Visible" />
                                             <Setter TargetName="WpDot" Property="Stroke" Value="{StaticResource HudTrackingBrush}" />
-                                            <Setter TargetName="WpDot" Property="StrokeThickness" Value="2.5" />
+                                            <Setter TargetName="WpDot" Property="StrokeThickness" Value="2" />
                                         </DataTrigger>
                                         <!-- 超出雷达范围、被压在边缘的标点：降低存在感 -->
                                         <DataTrigger Binding="{Binding IsClamped}" Value="True">
-                                            <Setter Property="Opacity" Value="0.7" />
+                                            <Setter Property="Opacity" Value="0.55" />
                                             <Setter TargetName="WpDot" Property="Fill" Value="{StaticResource HudRadarClampedBrush}" />
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
@@ -127,28 +136,20 @@
                         </ItemsControl>
 
                         <!-- 4. 玩家：始终位于雷达中心，方向由 FacingArrowTransform 旋转。
-                             父级是 Grid，Canvas.Left/Top 不生效，必须用对齐方式居中 -->
-                        <Canvas Width="24" Height="24"
+                             旋转作用在 30x30 画布上，原点正好是画布中心（即雷达圆心）；
+                             箭头几何关于 (15,15) 对称，深色描边保证在雪地 / 云层等亮色地形上也有清晰轮廓。 -->
+                        <Canvas Width="30" Height="30"
                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                RenderTransformOrigin="0.5,0.5"
                                 IsHitTestVisible="False">
-                            <Polygon Points="12,2 3,21 12,17 21,21"
+                            <Canvas.RenderTransform>
+                                <RotateTransform x:Name="FacingArrowTransform" Angle="0"/>
+                            </Canvas.RenderTransform>
+                            <Polygon Points="15,1 5,29 15,22 25,29"
                                      Fill="{StaticResource HudPlayerArrowBrush}"
-                                     Stroke="{StaticResource HudTextPrimaryBrush}" StrokeThickness="1.5"
-                                     RenderTransformOrigin="0.5,0.5">
-                                <Polygon.RenderTransform>
-                                    <RotateTransform x:Name="FacingArrowTransform" Angle="0"/>
-                                </Polygon.RenderTransform>
-                                <Polygon.Effect>
-                                    <DropShadowEffect Color="{StaticResource HudPlayerArrowColor}" BlurRadius="8" Opacity="0.6"/>
-                                </Polygon.Effect>
-                            </Polygon>
+                                     Stroke="{StaticResource HudRadarMarkerOutlineBrush}" StrokeThickness="2"
+                                     StrokeLineJoin="Round" />
                         </Canvas>
-
-                        <!-- 5. 中心点：玩家位置参考（很小的点，不构成装饰） -->
-                        <Ellipse Width="4" Height="4"
-                                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                                 Fill="{StaticResource HudTextPrimaryBrush}"
-                                 IsHitTestVisible="False" />
                     </Grid>
                 </Viewbox>
             </Border>

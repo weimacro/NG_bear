@@ -46,6 +46,7 @@ namespace NG_bear.Views.Windows
         private readonly NotificationService _notificationService;
         private readonly CaptureSettings _captureSettings;
         private readonly IScreenCapture _capture;
+        private readonly IFrameProvider _frameProvider;
 
         // 标点页按需创建：没点过「地图标点」就不必先建一遍控件
         private WaypointManagerView? _waypointPage;
@@ -62,10 +63,14 @@ namespace NG_bear.Views.Windows
         // 设置页同样按需创建
         private SettingsView? _settingsPage;
 
-        // 实时触发 / 独立任务 / 快捷键页
+        // 实时触发 / 独立任务 / 快捷键 / 脚本页
         private RealtimeTriggerView? _realtimePage;
         private IndependentTaskView? _independentPage;
         private HotkeySettingsView? _hotkeyPage;
+        private ScriptManagerView? _scriptPage;
+
+        // 脚本页的数据管家：脚本列表 + 块树，与 HUD 控制台共用同一个执行器
+        private readonly ScriptEditorViewModel _scriptViewModel;
 
         // 钓鱼托管器：半自动与全自动两个页共用同一个实例
         private readonly FishingController _fishing;
@@ -87,6 +92,9 @@ namespace NG_bear.Views.Windows
         private IDisposable? _consoleHotkey;
         private IDisposable? _catalogHotkey;
         private bool _consoleVisible;
+
+        // 多开控制台是否可用（同时存在两个及以上游戏窗口）；控制台默认隐藏，只看这个标记
+        private bool _consoleAvailable;
 
         private bool _isRunning = false;
 
@@ -115,10 +123,12 @@ namespace NG_bear.Views.Windows
             AccountManagerViewModel accountViewModel,
             FishingController fishing,
             RealtimeTaskCoordinator realtimeTaskCoordinator,
+            ScriptEditorViewModel scriptViewModel,
             HotkeyService hotkeyService,
             NotificationService notificationService,
             CaptureSettings captureSettings,
-            IScreenCapture capture)
+            IScreenCapture capture,
+            IFrameProvider frameProvider)
         {
             InitializeComponent();
 
@@ -130,6 +140,7 @@ namespace NG_bear.Views.Windows
                 NavDashboard,
                 NavRealtime,
                 NavTasks,
+                NavScripts,
                 NavWaypoints,
                 NavHotkeys,
                 NavAccounts,
@@ -149,11 +160,12 @@ namespace NG_bear.Views.Windows
             _notificationService = notificationService;
             _captureSettings = captureSettings;
             _capture = capture;
+            _frameProvider = frameProvider;
 
             InitializeCaptureControls();
 
-            // 插件页只在用户安装了可选插件后出现：默认不显示，首页不再挂任何插件入口
-            NavPlugins.Visibility = Directory.Exists(_pluginHost.InstallDirectory)
+            // 插件页只在存在插件目录时出现（程序目录旁或用户目录任一即可）
+            NavPlugins.Visibility = _pluginHost.HasPluginDirectory
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
@@ -166,6 +178,7 @@ namespace NG_bear.Views.Windows
             _accountViewModel = accountViewModel;
             _fishing = fishing;
             _realtimeTaskCoordinator = realtimeTaskCoordinator;
+            _scriptViewModel = scriptViewModel;
 
             LoadBanner();
             ShowVersion();
@@ -218,10 +231,38 @@ namespace NG_bear.Views.Windows
         private void UpdateInstanceHeader()
         {
             int count = _instanceManager.AllInstances.Count;
+
+            // 多开控制台默认隐藏：只有多开（两个及以上窗口）时才出现并开始预览
+            SyncConsoleAvailability(count >= 2);
+
             InstanceHeaderText.Text =
                 $"多开窗口：{count} · 按 {HotkeySettings.Describe(HotkeyAction.Console)} 唤出主控台"
                 + (_consoleVisible ? " · 预览中" : "");
             EmptyInstanceHint.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>
+        /// 多开控制台的显隐与预览联动：
+        ///   - 首次进入多开（≥2 个窗口）：显示卡片并自动开始 5fps 预览；
+        ///   - 回到单窗口 / 无窗口：隐藏卡片并停止抓帧，不保留后台预览。
+        /// 只在可用状态变化时执行，避免新窗口加入把用户手动关闭的预览又打开。
+        /// </summary>
+        private void SyncConsoleAvailability(bool available)
+        {
+            if (available == _consoleAvailable) return;
+
+            _consoleAvailable = available;
+            ConsoleCard.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+
+            if (available)
+            {
+                _consoleVisible = true;
+                _instanceManager.SetPreviewAll(true, PreviewFps);
+                return;
+            }
+
+            _consoleVisible = false;
+            _instanceManager.SetPreviewAll(false);
         }
 
         /// <summary>按 HotkeySettings 注册主窗口热键；设置变更后重新调用</summary>
@@ -232,9 +273,10 @@ namespace NG_bear.Views.Windows
             _consoleHotkey = null;
             _catalogHotkey = null;
 
-            // 主控台只在辅助运行中生效；样式目录任何时候都能开
+            // 主控台只在辅助运行中且存在多开窗口时生效；样式目录任何时候都能开
             _consoleHotkey = _hotkeyService.Register(
-                HotkeySettings.Get(HotkeyAction.Console), ToggleConsole, () => _isRunning);
+                HotkeySettings.Get(HotkeyAction.Console), ToggleConsole,
+                () => _isRunning && _consoleAvailable);
             _catalogHotkey = _hotkeyService.Register(
                 HotkeySettings.Get(HotkeyAction.Catalog), ShowStyleCatalog);
 
@@ -268,6 +310,9 @@ namespace NG_bear.Views.Windows
 
         /// <summary>导航：独立任务页</summary>
         private void OnNavTasksClick(object sender, RoutedEventArgs e) => ShowIndependentTasks();
+
+        /// <summary>导航：脚本页</summary>
+        private void OnNavScriptsClick(object sender, RoutedEventArgs e) => ShowScripts();
 
         /// <summary>导航：快捷键页</summary>
         private void OnNavHotkeysClick(object sender, RoutedEventArgs e) => ShowHotkeys();
@@ -343,12 +388,24 @@ namespace NG_bear.Views.Windows
         {
             SetActiveNav(NavTasks);
 
-            _independentPage ??= new IndependentTaskView(_fishing);
+            _independentPage ??= new IndependentTaskView(_fishing, _windowManager, _instanceManager);
             PresentPage(_independentPage);
         }
 
-        private void ShowHotkeys()
+        private void ShowScripts()
         {
+            SetActiveNav(NavScripts);
+
+            if (_scriptPage == null)
+            {
+                _scriptViewModel.Reload();
+                _scriptPage = new ScriptManagerView(_scriptViewModel, _windowManager, _instanceManager, _frameProvider);
+            }
+
+            PresentPage(_scriptPage);
+        }
+
+        private void ShowHotkeys()        {
             SetActiveNav(NavHotkeys);
 
             _hotkeyPage ??= new HotkeySettingsView(_hotkeyService);
@@ -513,11 +570,21 @@ namespace NG_bear.Views.Windows
         }
 
         /// <summary>
-        /// F9 行为：唤出主控台并按 5fps 开启所有窗口预览；再按一次只关闭预览，
+        /// F9 行为：多开时唤出主控台并按 5fps 开启所有窗口预览；再按一次只关闭预览，
         /// 不隐藏主窗口（主窗口是唯一可关闭程序的入口，隐藏后用户会以为程序已退出）。
+        /// 控制台在多开时已自动开始预览，所以 F9 每次都先把主窗口带回前台，再切换预览。
+        /// 单窗口 / 未运行辅助时控制台不存在，按键直接忽略。
         /// </summary>
         private void ToggleConsole()
         {
+            if (!_consoleAvailable) return;
+
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Normal;
+
+            Show();
+            Activate();
+
             if (_consoleVisible)
             {
                 _consoleVisible = false;
@@ -525,12 +592,6 @@ namespace NG_bear.Views.Windows
                 UpdateInstanceHeader();
                 return;
             }
-
-            if (WindowState == WindowState.Minimized)
-                WindowState = WindowState.Normal;
-
-            Show();
-            Activate();
 
             _consoleVisible = true;
             _instanceManager.SetPreviewAll(true, PreviewFps);
@@ -619,6 +680,10 @@ namespace NG_bear.Views.Windows
         // 后台兼容插件只对它注入一次。
         private void StartHelper(IntPtr gameHwnd)
         {
+            // 点击「启动」后再把游戏窗口切到前台（最小化的会先还原）。
+            // 此时用户刚点过本程序按钮，本进程持有前台权，切换不会被系统前台锁拒绝。
+            _windowManager.Activate(gameHwnd);
+
             _inputCompatService.InjectForGame(gameHwnd);
             _hudManager.Start();
             _isRunning = true;

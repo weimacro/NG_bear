@@ -56,6 +56,33 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
+    <!-- 日志面板：游戏内信息层，无描边、小圆角、半透明黑底，
+         刻意不沿用其它浮窗的完整外框，减少桌面软件浮动窗口感 -->
+    <Style x:Key="HudLogPanelBorder" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource HudLogPanelBackground}" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 控制台面板：需要长时间阅读和点击，底色比一般浮层更实；
+         圆角压到 4，避免大圆角带来的「卡片式」桌面观感 -->
+    <Style x:Key="HudConsolePanelBorder" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource HudConsolePanelBackground}" />
+        <Setter Property="BorderBrush" Value="{StaticResource HudConsolePanelBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{StaticResource HudBorderThicknessDefault}" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 顶部通知条：被动信息层，轻底细边、无阴影，像游戏自己的提示文字 -->
+    <Style x:Key="HudToastBorder" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource HudToastBackground}" />
+        <Setter Property="BorderBrush" Value="{StaticResource HudToastBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{StaticResource HudBorderThicknessDefault}" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
     <!-- ===== 按钮 =====
          系统默认按钮是浅灰底，在米黄面板上几乎融进背景，辨识度低。
          这里自绘模板：深底白字 / 白底深字两套。
@@ -245,8 +272,7 @@
          · HudAccountToggleButton  输入框右端那个橙色小按钮（列表图标）
          · HudAccountPanelBorder   输入框正下方的下拉面板
          · HudAccountItem          浅绿圆角账号条目
-         · HudAccountEdit/Delete   条目悬停 / 选中时出现的小图标按钮
-         · HudAccountAddButton     面板底部「添加新账号」
+         · HudAccountSwitchButton  条目右侧的「切换账号」按钮（列表只读，行内唯一操作）
          ===================================================================== -->
 
     <!-- ===== 输入框右端的切换按钮 =====
@@ -264,7 +290,7 @@
                             CornerRadius="{StaticResource HudCornerRadiusControl}"
                             SnapsToDevicePixels="True">
                         <Border.Effect>
-                            <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.35" Color="{StaticResource HudToggleShadowColor}" />
+                            <DropShadowEffect BlurRadius="3" ShadowDepth="1" Opacity="0.25" Color="{StaticResource HudToggleShadowColor}" />
                         </Border.Effect>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -282,17 +308,19 @@
     </Style>
 
     <!-- ===== 下拉面板 =====
-         浅绿底色 + 绿色描边 + 圆角 + 阴影 -->
+         浅绿底色 + 绿色描边 + 圆角 + 阴影。
+         边框必须保持 1px：AccountHudView 计算面板高度时按 1px 计入上下边框，
+         用 2px 会多吃掉 2px 内容高度，两行列表刚好被挤出滚动条。 -->
     <Style x:Key="HudAccountPanelBorder" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource HudAccountPanelBackground}" />
         <Setter Property="BorderBrush" Value="{StaticResource HudAccountPanelBorderBrush}" />
-        <Setter Property="BorderThickness" Value="{StaticResource HudBorderThicknessStrong}" />
-        <Setter Property="CornerRadius" Value="{StaticResource HudCornerRadiusPanel}" />
+        <Setter Property="BorderThickness" Value="{StaticResource HudBorderThicknessDefault}" />
+        <Setter Property="CornerRadius" Value="{StaticResource HudCornerRadiusControl}" />
         <Setter Property="Padding" Value="8" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Effect">
             <Setter.Value>
-                <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.3" Color="Black" />
+                <DropShadowEffect BlurRadius="7" ShadowDepth="2" Opacity="0.22" Color="Black" />
             </Setter.Value>
         </Setter>
     </Style>
@@ -406,10 +434,10 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
-    <!-- ===== 条目右侧的小图标按钮（修改 / 删除）===== -->
+    <!-- ===== 条目右侧的切换按钮 ===== -->
     <Style x:Key="HudAccountActionButton" TargetType="Button">
-        <Setter Property="Width" Value="22" />
-        <Setter Property="Height" Value="22" />
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
@@ -433,50 +461,9 @@
         </Setter>
     </Style>
 
-    <Style x:Key="HudAccountEditButton" TargetType="Button" BasedOn="{StaticResource HudAccountActionButton}">
-        <Setter Property="Background" Value="{StaticResource HudAccountEditBrush}" />
-    </Style>
-
-    <Style x:Key="HudAccountDeleteButton" TargetType="Button" BasedOn="{StaticResource HudAccountActionButton}">
-        <Setter Property="Background" Value="{StaticResource HudAccountDeleteBrush}" />
-    </Style>
-
-    <!-- 切换账号：绿色播放三角，和修改 / 删除一起在悬停时出现 -->
+    <!-- 切换账号：绿色播放三角，条目里唯一的行内操作，常驻显示 -->
     <Style x:Key="HudAccountSwitchButton" TargetType="Button" BasedOn="{StaticResource HudAccountActionButton}">
         <Setter Property="Background" Value="{StaticResource HudAccountSwitchBrush}" />
-    </Style>
-
-    <!-- ===== 面板底部「添加新账号」 ===== -->
-    <Style x:Key="HudAccountAddButton" TargetType="Button">
-        <Setter Property="Height" Value="34" />
-        <Setter Property="FontSize" Value="{StaticResource HudFontSizeBody}" />
-        <Setter Property="Foreground" Value="{StaticResource HudAccountText}" />
-        <Setter Property="Background" Value="{StaticResource HudAccountAddButtonBackground}" />
-        <Setter Property="BorderBrush" Value="{StaticResource HudAccountAddButtonBorder}" />
-        <Setter Property="BorderThickness" Value="{StaticResource HudBorderThicknessDefault}" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{StaticResource HudCornerRadiusControl}"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.7" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
     </Style>
 
 </ResourceDictionary>

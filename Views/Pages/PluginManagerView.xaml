@@ -2,74 +2,182 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:controls="clr-namespace:NG_bear.Views.Controls">
+             xmlns:controls="clr-namespace:NG_bear.Views.Controls"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
 
+    <!-- 布局：标题 + 插件表格卡片 + 底部风险提示；每个插件一行、行尾独立开关 -->
     <Grid Margin="{StaticResource AppPagePadding}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
-            <StackPanel>
-                <StackPanel Margin="{StaticResource AppPageHeaderMargin}">
-                    <TextBlock Text="插件" Style="{StaticResource AppPageTitleText}" />
-                    <TextBlock Text="可选插件用于后台消息与输入兼容；未安装时相关入口自动隐藏。"
-                               Style="{StaticResource AppCaptionText}"
-                               Margin="{StaticResource AppPageHeaderTitleMargin}" />
-                </StackPanel>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-                <!-- ===== 总开关：左图标、中间说明、右侧状态与开关 ===== -->
-                <controls:AppCardRow Icon="PlugConnected24"
-                                     Title="插件功能"
-                                     Description="启用后在启动辅助时注入一次；停用会立即关闭已有拦截。">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock x:Name="StatusText"
-                                       Style="{StaticResource AppCaptionText}"
-                                       MaxWidth="150"
-                                       TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,12,0"
-                                       Text="已开启：下次启动辅助时注入" />
-                            <ui:ToggleSwitch x:Name="EnableToggle"
-                                             VerticalAlignment="Center"
-                                             Checked="OnEnableChecked"
-                                             Unchecked="OnEnableUnchecked" />
-                        </StackPanel>
-                    </controls:AppCardRow>
+        <StackPanel Grid.Row="0" Margin="{StaticResource AppPageHeaderMargin}">
+            <TextBlock Text="插件" Style="{StaticResource AppPageTitleText}" />
+            <TextBlock Text="每个插件单独启用；停用会立即关闭已有拦截，启用后下次启动辅助时生效。"
+                       Style="{StaticResource AppCaptionText}"
+                       Margin="{StaticResource AppPageHeaderTitleMargin}" />
+        </StackPanel>
 
-                <!-- ===== 已加入的插件 ===== -->
-                <TextBlock Text="已加入的插件"
-                           Style="{StaticResource AppSectionTitleText}"
-                           Margin="4,16,0,8" />
+        <Border Grid.Row="1" Style="{StaticResource AppCardBorder}" Padding="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-                <ItemsControl x:Name="PluginList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <controls:AppCardRow Margin="0,0,0,8"
-                                                 Icon="PlugConnected24"
-                                                 Title="{Binding Title}"
-                                                 Description="{Binding Subtitle}"
-                                                 Detail="{Binding FileName}">
-                                <Border Style="{StaticResource AppChipBorder}"
-                                        VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding State}"
-                                               FontSize="{StaticResource AppFontSizeSmall}"
-                                               Foreground="{StaticResource AppTextMutedBrush}" />
-                                </Border>
-                            </controls:AppCardRow>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <!-- 卡片头：标题 + 插件目录说明 -->
+                <Grid Grid.Row="0"
+                      Height="{StaticResource AppCardRowHeight}"
+                      Margin="16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-                <TextBlock x:Name="EmptyHint"
-                           Visibility="Collapsed"
-                           Style="{StaticResource AppEmptyStateText}"
-                           Text="plugins 目录里没有可用的 DLL。" />
+                    <Border Grid.Column="0" Style="{StaticResource AppCardIconTile}">
+                        <ui:SymbolIcon Symbol="PlugConnected24"
+                                       FontSize="{StaticResource AppIconSizeMedium}"
+                                       Foreground="{StaticResource AppAccentBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                    </Border>
 
-                <!-- ===== 风险提示：常驻在页面底部 ===== -->
-                <controls:AppCardRow Margin="0,12,0,0"
-                                     Icon="Warning24"
-                                     Title="使用风险"
-                                     Description="插件功能有概率封号，确认已知风险后再启用。" />
-            </StackPanel>
-        </ScrollViewer>
+                    <StackPanel Grid.Column="1"
+                                Margin="{StaticResource AppCardTextMargin}"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="插件清单"
+                                   Style="{StaticResource AppBodyText}"
+                                   FontWeight="SemiBold" />
+                        <TextBlock Text="plugins 目录下的 DLL 会列在这里；无法识别的 DLL 显示为「未加载」。"
+                                   Style="{StaticResource AppCaptionText}"
+                                   Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+
+                <Border Grid.Row="1" Style="{StaticResource AppDividerBorder}" />
+
+                <!-- 表头：插件 / 文件 / 状态 / 启用 -->
+                <Border Grid.Row="2" Style="{StaticResource AppTableHeaderBorder}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="插件" Style="{StaticResource AppTableHeaderText}" />
+                        <TextBlock Grid.Column="1" Text="文件" Style="{StaticResource AppTableHeaderText}" />
+                        <TextBlock Grid.Column="2" Text="状态" Style="{StaticResource AppTableHeaderText}" />
+                        <TextBlock Grid.Column="3"
+                                   Text="启用"
+                                   Style="{StaticResource AppTableHeaderText}"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,0,4,0" />
+                    </Grid>
+                </Border>
+
+                <!-- 数据行：每行一个插件，行尾独立开关 -->
+                <Grid Grid.Row="3">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="PluginList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource AppTableRowBorder}">
+                                        <Grid Height="{StaticResource AppTableRowHeight}"
+                                              Margin="{StaticResource AppTableRowPadding}"
+                                              Background="Transparent">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="130" />
+                                                <ColumnDefinition Width="70" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <!-- 插件：图标 + 名称 + 自述说明 -->
+                                            <Grid Grid.Column="0"
+                                                  Margin="0,0,10,0"
+                                                  VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <ui:SymbolIcon Grid.Column="0"
+                                                               Symbol="PlugConnected24"
+                                                               FontSize="{StaticResource AppIconSizeDefault}"
+                                                               Foreground="{StaticResource AppAccentBrush}"
+                                                               Opacity="{Binding IconOpacity}"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,10,0" />
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}"
+                                                               Style="{StaticResource AppBodyText}"
+                                                               FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Description}"
+                                                               Style="{StaticResource AppCaptionText}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding Description}"
+                                                               Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding FileName}"
+                                                       Style="{StaticResource AppCaptionText}"
+                                                       Foreground="{StaticResource AppTextMutedBrush}"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,0,10,0" />
+
+                                            <Border Grid.Column="2"
+                                                    Style="{StaticResource AppChipBorder}"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip="{Binding Message}">
+                                                <TextBlock Text="{Binding State}"
+                                                           FontSize="{StaticResource AppFontSizeSmall}"
+                                                           Foreground="{StaticResource AppTextMutedBrush}" />
+                                            </Border>
+
+                                            <ui:ToggleSwitch Grid.Column="3"
+                                                             IsChecked="{Binding UserEnabled, Mode=TwoWay}"
+                                                             IsEnabled="{Binding Loaded}"
+                                                             HorizontalAlignment="Right"
+                                                             VerticalAlignment="Center"
+                                                             Checked="OnPluginChecked"
+                                                             Unchecked="OnPluginUnchecked" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <TextBlock x:Name="EmptyHint"
+                               Visibility="Collapsed"
+                               Style="{StaticResource AppEmptyStateText}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Text="plugins 目录里没有 DLL。" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 风险提示：常驻在页面底部 -->
+        <controls:AppCardRow Grid.Row="2"
+                             Margin="0,12,0,0"
+                             Icon="Warning24"
+                             Title="使用风险"
+                             Description="插件功能有概率封号，确认已知风险后再启用。" />
     </Grid>
 </UserControl>

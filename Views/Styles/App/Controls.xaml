@@ -395,6 +395,153 @@
         </Setter>
     </Style>
 
+    <!-- ===== ComboBox 变体：等分网格弹层（磁贴式下拉）=====
+         与 AppComboBox 外观一致，只有弹层不同：选项按 UniformGrid 等分成单元格，
+         每项一个独立方框，弹层宽度由内容决定（不跟随输入框拉满），
+         因此选项数量固定时能一屏看完，不出现滚动条。 -->
+    <Style x:Key="AppComboBoxTileGrid" TargetType="ComboBox" BasedOn="{StaticResource AppComboBox}">
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="ComboBoxItem">
+                    <Setter Property="Foreground" Value="{StaticResource AppTextPrimaryBrush}" />
+                    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+                    <Setter Property="FontSize" Value="{StaticResource AppFontSizeBody}" />
+                    <Setter Property="Width" Value="{StaticResource AppComboTileWidth}" />
+                    <Setter Property="Height" Value="{StaticResource AppComboTileHeight}" />
+                    <Setter Property="Margin" Value="{StaticResource AppComboTileMargin}" />
+                    <Setter Property="HorizontalContentAlignment" Value="Center" />
+                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ComboBoxItem">
+                                <Border x:Name="Bd"
+                                        Background="{StaticResource AppSubtleFillBrush}"
+                                        BorderBrush="{StaticResource AppBorderBrush}"
+                                        BorderThickness="{StaticResource AppBorderThicknessDefault}"
+                                        CornerRadius="{StaticResource AppCornerRadiusSmall}"
+                                        SnapsToDevicePixels="True">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsHighlighted" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AppControlHoverBrush}" />
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AppBorderStrongBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AppSelectionBackgroundBrush}" />
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AppAccentBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Foreground" Value="{StaticResource AppTextDisabledBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
+
+        <!-- 4 列等分；选项变多时自动往下加行 -->
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <UniformGrid Columns="4" />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <Border x:Name="Outer"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource AppCornerRadiusMedium}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <ToggleButton x:Name="ToggleButton"
+                                              Focusable="False"
+                                              ClickMode="Press"
+                                              Background="Transparent"
+                                              BorderThickness="0"
+                                              HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Stretch"
+                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent" />
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+
+                                <ContentPresenter x:Name="SelectionPresenter"
+                                                  IsHitTestVisible="False"
+                                                  Content="{TemplateBinding SelectionBoxItem}"
+                                                  ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                  ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                                  Margin="12,0,32,0"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalAlignment="Left"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+
+                                <Path x:Name="Arrow"
+                                      Data="M 0,0 L 4,4 L 8,0"
+                                      Stroke="{StaticResource AppTextSecondaryBrush}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      HorizontalAlignment="Right"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,12,0"
+                                      IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+
+                        <Popup x:Name="PART_Popup"
+                               Placement="Bottom"
+                               IsOpen="{TemplateBinding IsDropDownOpen}"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="Fade">
+                            <Border Margin="0,4,0,0"
+                                    Padding="{StaticResource AppComboTilePanelPadding}"
+                                    Background="{StaticResource AppSurfaceTertiaryBrush}"
+                                    BorderBrush="{StaticResource AppBorderBrush}"
+                                    BorderThickness="{StaticResource AppBorderThicknessDefault}"
+                                    CornerRadius="{StaticResource AppCornerRadiusMedium}"
+                                    SnapsToDevicePixels="True">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.35" Color="Black" />
+                                </Border.Effect>
+                                <!-- 不加 ScrollViewer：选项全部铺开，靠网格行数自适应高度 -->
+                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Outer" Property="BorderBrush" Value="{StaticResource AppBorderStrongBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Outer" Property="BorderBrush" Value="{StaticResource AppAccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsDropDownOpen" Value="True">
+                            <Setter TargetName="Outer" Property="BorderBrush" Value="{StaticResource AppAccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5" />
+                            <Setter Property="Foreground" Value="{StaticResource AppTextDisabledBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ===== 右键菜单 =====
          原生 ContextMenu 只负责承载；菜单项使用 ui:MenuItem，保持与 WPF-UI 主题一致。
          菜单底板统一为三级表面 + 8 圆角 + 轻阴影。 -->

@@ -1,6 +1,8 @@
 using NG_bear.core;
 using NG_bear.core.Hud;
+using NG_bear.core.Platform;
 using System;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,7 +10,7 @@ using System.Windows.Input;
 namespace NG_bear.Views.Pages
 {
     /// <summary>
-    /// 设置页：功能提示显示时长 + HUD 布局调整入口。
+    /// 设置页：功能提示显示时长 + HUD 布局调整入口 + 数据目录入口。
     ///
     /// 时长以文字输入方式修改（回车或离开输入框生效），
     /// 直接写回 NotificationService（1~30 秒自动夹取并持久化），
@@ -26,6 +28,7 @@ namespace NG_bear.Views.Pages
             _notificationService = notificationService;
             _hudManager = hudManager;
             DurationInput.Text = notificationService.DurationSeconds.ToString();
+            DataRootText.Text = AppPaths.Current.Root;
 
             // HUD 可能从右键菜单退出编辑态，按钮文案与「重置位置」可见性跟着同步
             _hudManager.LogEditModeChanged += OnLogEditModeChanged;
@@ -56,6 +59,15 @@ namespace NG_bear.Views.Pages
                 NotificationService.MinDurationSeconds, NotificationService.MaxDurationSeconds);
             _notificationService.DurationSeconds = seconds;
             DurationInput.Text = seconds.ToString();
+        }
+
+        // ===== 数据目录 =====
+
+        /// <summary>在资源管理器里打开配置中心根目录（目录不存在时补建）。</summary>
+        private void OnOpenDataFolderClick(object sender, RoutedEventArgs e)
+        {
+            AppPaths.Current.EnsureDirectories();
+            Process.Start(new ProcessStartInfo(AppPaths.Current.Root) { UseShellExecute = true });
         }
 
         // ===== HUD 布局 =====

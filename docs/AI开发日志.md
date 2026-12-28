@@ -1,9 +1,9 @@
 # NG_bear AI 开发日志
 
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
-> 最后更新：2026-12-06
+> 最后更新：2026-12-16
 > 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build -p:Platform=x64` 0 警告 0 错误；`dotnet test` 171 / 171 通过（2026-12-06）
+> 最近验证：`dotnet build NG_bear.csproj -c Debug` 0 警告 0 错误；`scripts/run-tests.ps1` 195 / 195 通过（2026-12-16）
 
 ---
 
@@ -61,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 - 主工程：`net8.0-windows`、x64、WPF、可空开启；DI 用 `Microsoft.Extensions.Hosting`。
 - 关键包：WPF-UI、CommunityToolkit.Mvvm、OpenCvSharp4、Sdcb.PaddleOCR（CPU + MKL）。
-- 测试：`tests/NG_bear.Tests`（xUnit，171 例）；报告 `tests/reports/latest.md`。
+- 测试：`tests/NG_bear.Tests`（xUnit，195 例）；报告 `tests/reports/latest.md`。
 - 本地数据：`%AppData%\NG_bear\`（见第 7 节）；不写程序目录。
 
 ---
@@ -106,7 +106,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 坐标 | `CoordinatePollingService` | 150ms；仅世界内；登录重试 1000ms；`CoordinateUpdated` 事件 |
 | 后台输入 | `GameInputService` | PostMessage 键/文本/鼠标；游戏世界长按用 SendInput 系统级按下/抬起（仅前台）；按键带 scancode；文本失败可改 WM_CHAR |
 | 原子动作 | `ActionKit` | Click 120ms；ClearText 20 次退格；TypeText 45ms/字符；HoldKey；MouseDown/MouseUp（消息级）；SystemMouseDown/Up（真实按键） |
-| 钓鱼托管 | `FishingController` | 自动：按设定次数（默认 1）循环，右键抛竿 1400~2000ms → 上钩（强爆发 1 帧 / 边缘抬升连续 2 帧）按左键收杆，右侧强红出现当帧松手 → 左上角基准恢复判完成，每轮完成/失败后先连续 500ms 确认退出、再随机等 1000~3000ms 抛下一竿，次数到达或连续失败 3 次停止；半自动开关：常驻等待，右下 world_hud 连续 3 帧消失即进入钓鱼状态，成功/失败仍用左上角实时截图，每轮完成后继续等待 |
+| 钓鱼托管 | `FishingController` | 自动：按设定次数（默认 1）循环，右键抛竿 1400~2000ms → 上钩（强爆发 1 帧 / 边缘抬升连续 2 帧）按左键收杆，右侧强红出现当帧松手 → 左上角基准恢复判完成，每轮完成/失败后先连续 500ms 确认退出、再随机等 1000~3000ms 抛下一竿，次数到达或连续失败 3 次停止；半自动开关：常驻等待，右下 world_hud 连续 3 帧消失即进入钓鱼状态，成功/失败仍用左上角实时截图，每轮完成后继续等待；上钩 / 收杆超时收进 `FishingOptions`（默认 30s / 20s，夹取 3~300s），半自动用实时触发页保存的参数，运行中 `ApplyOptions` 即时生效 |
 | 校验 | `Verifier` | 区域截图、OCR 文本比对、像素变化、`WaitUntilVerified` |
 | 配方 | `Recipe` + `StepRunner` + `IAutomationStep` | 顺序执行、失败即停、步骤内重试 |
 | 填输入框 | `FillInputBoxStep` | 点击 → 清空 → 输入 → 回读；2.5s / 100ms；失败 WM_CHAR 重试一次 |
@@ -117,7 +117,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 热键 | `HotkeyService.Register` | 40ms 单轮询；组合键；`canHandle`；`SuppressUntilRelease`；`GetAsyncKeyState` 低位锁存捕获短按；每轮每键只采样一次；F6 控制台、F9 主窗口+预览、Alt+V 标点 HUD、Ctrl+Shift+D 样式目录、F12 停止任务 |
 | 日志 | `LogService` | Info/Detail/Action/Warning/Error；异步写盘 |
 | 顶部提示 | `NotificationService.Show` | 默认 3s，1~30s，持久化；顶部 14% |
-| 多开 | `GameInstanceManager` | 2s 扫描；实例独立 `MapViewModel`；F9 控制台 5fps |
+| 多开 | `GameInstanceManager` | 2s 扫描；实例独立 `MapViewModel`；控制台默认隐藏，≥2 个游戏窗口才显示并自动 5fps 预览（F9 再切换） |
 
 ---
 
@@ -201,16 +201,28 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 7. 本地数据文件（`%AppData%\NG_bear\`）
 
-| 文件 | 内容 |
+路径统一由 `core/Platform/AppPaths.cs`（配置中心）给出，按用途分目录：
+
+| 位置 | 内容 |
 | --- | --- |
-| `accounts.json` | 账号（明文密码） |
-| `waypoints.json` / `waypoint_folders.json` | 标点 / 文件夹 |
-| `waypoint_paths.json` | 标点 Guid → 路径点 |
-| `overlay_layout.json` | HUD 比例布局 |
-| `notification_duration.txt` | 顶部提示秒数 |
+| `config\hotkeys.json` | 全局热键 |
+| `config\capture_settings.json` | 图像捕获设置 |
+| `config\overlay_layout.json` | HUD 比例布局 |
+| `config\realtime_tasks.json` | 实时功能启用开关 |
+| `config\semi_auto_fishing.json` | 半自动钓鱼时序参数（上钩 / 收杆超时） |
+| `config\notification_duration.txt` | 顶部提示秒数 |
+| `config\plugin_states.json` | 每插件独立的启用开关（键为 DLL 文件名） |
+| `config\plugin_enabled.txt` | 旧版插件总开关（仅作为默认值迁移来源） |
+| `data\accounts.json` | 账号（明文密码） |
+| `data\waypoint_paths.json` | 标点 Guid → 路径点 |
+| `icons\` | 用户上传的标点图标 |
 | `plugins\` | 可选 Hook 插件 |
 | `logs\` | 运行日志，7 天 |
+| `debug\` | 识别失败 / 控制台截图 |
 | `*.corrupt-*` | 损坏 JSON 隔离备份 |
+
+地图标点本体在安装目录 `Assets\waypoints.json` / `waypoint_folders.json`。
+旧版根目录文件由 `AppPaths.MigrateLegacyLayout()` 在启动时迁移，新位置已有文件时保留新文件。
 
 ---
 
@@ -226,6 +238,91 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ---
 
 ## 9. 变更日志（最新在上）
+
+### 2026-12-16 阶段 5：账号 HUD 精简为只读列表 + 切换按钮
+
+- 动机：HUD 内的账号编辑 / 删除 / 添加、右键菜单与内部弹窗与主窗口「账号管理」页完全重复，还会让 HUD 激活抢走游戏前台；按用户确认改为**完全只读**——每行只留一个常驻「切换账号」按钮，编辑类操作全部收敛到账号管理页。
+- `Views/Hud/AccountHudView.xaml`：移除行内「修改 / 删除」按钮、底部「添加新账号」、右键菜单、编辑弹窗与确认遮罩；条目只保留备注名 / 账号与常驻切换按钮；面板高度不再为添加按钮预留空间。
+- `Views/Hud/AccountHudView.xaml.cs`：删除拖拽排序（幻影、占位、保存顺序）、右键菜单、编辑 / 添加 / 删除、确认框与弹窗定位、PasswordBox 同步；保留按钮锚点布局、拉窗帘动画、Esc / 点外部收起、切号后把焦点还给游戏。账号变更仍由 `AccountStore.Changed` 自动刷新列表。
+- `ViewModels/HudViewModel.cs`：只保留只读列表、选中项、切号与结果提示；删除编辑弹窗状态、`BeginEdit` / `AddNew` / `SaveEdit` / `ResetPassword` / `DeleteAccount` 命令、确认框事件与拖拽排序方法。
+- `core/HudManager.cs`：`HideHud` 不再强制关闭编辑弹窗。
+- `Views/Styles/Hud/HudTheme.xaml`、`HudTokens.xaml`：删除 `HudAccountEditButton` / `HudAccountDeleteButton` / `HudAccountAddButton` 样式与对应色值、拖动幻影色值；`HudAccountActionButton` 只服务切换按钮。
+- 验证：`dotnet build NG_bear.csproj -c Debug` 0 警告 0 错误；`scripts/run-tests.ps1` 195 / 195 通过。HUD 展开观感、切换按钮点击与切号后自动收起需实机确认。
+- 回滚：还原 `Views/Hud/AccountHudView.xaml(.cs)`、`ViewModels/HudViewModel.cs`、`core/HudManager.cs`、`Views/Styles/Hud/HudTheme.xaml`、`Views/Styles/Hud/HudTokens.xaml` 并还原本节。
+
+### 2026-12-16 阶段 4：实时触发钓鱼时序参数模型
+
+- 动机：半自动钓鱼的上钩 / 收杆超时一直写死在 `FishingController` 里，实时触发页只有开关、无法调整；需要一份可持久化、可复用的参数模型，同时不影响独立任务页卡片里的参数。
+- 新增 `core/Fishing/FishingOptions.cs`：record，含 `BiteTimeoutMs`（默认 30s）/ `ReelTimeoutMs`（默认 20s）、3~300s 范围常量与 `Normalized()` 夹取。
+- `core/Fishing/FishingController.cs`：`Start` 改为接收 `FishingOptions?`（不传用默认值），移除散落的 `BiteTimeoutMs` / `ReelTimeoutMs` 常量；新增 `ApplyOptions` 供运行中即时更新（两个超时字段改为 volatile，后台循环下一轮即可读到，不打断当前一轮）。
+- 新增 `core/Automation/RealtimeFishingOptions.cs`：半自动参数存储，路径 `config\semi_auto_fishing.json`；读取时夹取，损坏文件隔离为 `.corrupt-*` 并回退默认，保存失败回滚内存值并记错误日志。
+- `core/Automation/RealtimeTaskCoordinator.cs`：注入参数存储，启动半自动时带上 `Current`；新增 `GetSemiAutoOptions` / `TrySaveSemiAutoOptions`——保存成功后若半自动正在运行直接 `ApplyOptions`，不重启任务。
+- `Views/Pages/RealtimeTriggerView.xaml(.cs)`：卡片头可点击展开参数区（箭头旋转，与独立任务页一致），新增「上钩超时 / 收杆超时」两个 `NumberSpinner`（3~300 秒）；修改立即保存并回填，保存失败回滚并弹提示。
+- `Views/Controls/NumberSpinner.xaml.cs`：新增 `ValueChanged` 事件（值没变不触发；程序回填也会触发，调用方自己屏蔽）。
+- `core/Platform/AppPaths.cs`：新增 `SemiAutoFishingFile`；`App.xaml.cs` 注册新存储并传入协调器。
+- `Views/Pages/IndependentTaskView.xaml.cs`：保持自己卡片里的数量与超时，改为用 `FishingOptions` 传入 `Start`，与半自动参数互不影响。
+- 测试：新增 `tests/NG_bear.Tests/FishingOptionsTests.cs` 7 例（默认值、范围夹取、跨实例持久化、写入前规范化、损坏文件回退、保存失败回滚）。
+- 验证：`dotnet build NG_bear.csproj -c Debug` 0 警告 0 错误；`scripts/run-tests.ps1` 195 / 195 通过（新增 7 例）。参数区展开观感、微调后立即写盘与运行中即时生效需实机确认。
+- 回滚：还原 `FishingController.cs`、`RealtimeTaskCoordinator.cs`、`RealtimeTriggerView.xaml(.cs)`、`NumberSpinner.xaml.cs`、`AppPaths.cs`、`App.xaml.cs`、`IndependentTaskView.xaml.cs` 与 README / 两份 docs 的配置表；删除 `FishingOptions.cs`、`RealtimeFishingOptions.cs`、`FishingOptionsTests.cs` 并还原本节。
+
+### 2026-12-16 阶段 3：独立任务目标窗口选择 + 多开控制台显隐
+
+- 动机：独立任务启动时没有「回到游戏」的动作，多开时也不知道要操作哪个窗口；多开控制台（卡片 + F9）在单窗口 / 无窗口时也一直占着启动页，需要改为默认隐藏、只在多开时出现。
+- `core/Window/GameWindowSelector.cs`：新增两个纯函数——`RequiresChoice(windowCount)`（多开才需要用户选择窗口，单开直接用）与 `PickDefaultIndex(windows, preferred)`（选择框默认选中当前前台实例，否则第一个；空列表 -1）。
+- 新增 `Views/Dialogs/GameWindowPickerWindow.xaml(.cs)`：多开启动任务前的窗口选择框，逐行显示窗口标题、句柄、序号与是否前台，默认选中当前前台实例，确认按钮文案为「在选中窗口启动」；标题为空时退化为句柄显示。
+- `Views/Pages/IndependentTaskView.xaml(.cs)`：构造函数新增 `IWindowManager` / `GameInstanceManager`；点「启动任务」先 `ResolveTargetWindow()`——无窗口弹提示、单窗口直接用、多窗口弹选择框（取消则不启动）；任务真正启动成功后 `Activate` 选中窗口回到游戏，并 `SetActiveInstance` 让 HUD 跟随、取帧与键鼠输入落在同一个窗口。卡片说明文案同步为「多开会先选窗口、启动后切回游戏」。
+- `Views/Windows/MainWindow.xaml`：多开控制台卡片命名 `ConsoleCard`，默认 `Visibility="Collapsed"`。
+- `Views/Windows/MainWindow.xaml.cs`：`UpdateInstanceHeader` 内改为按实例数调用 `SyncConsoleAvailability`——首次达到 2 个及以上窗口时显示卡片并自动开始 5fps 预览；回落到单窗口 / 无窗口时隐藏卡片并停止抓帧；只在可用状态变化时执行，新增窗口不会把用户手动关掉的预览重新打开。F9 的 `canHandle` 收紧为 `_isRunning && _consoleAvailable`，`ToggleConsole` 增加多开守卫，并把「主窗口带回前台」固定为每次 F9 的第一步（自动预览后按 F9 也能立刻看到控制台）；`ShowIndependentTasks` 传入新依赖。
+- 测试：`tests/NG_bear.Tests/GameWindowSelectorTests.cs` 新增 4 例（是否需要选择窗口、默认选中前台实例、前台实例不在列表时退回第一个、空列表 -1）。
+- 验证：`dotnet build NG_bear.csproj -c Debug` 0 警告 0 错误；`scripts/run-tests.ps1` 188 / 188 通过（新增 4 例）。多开选择框观感、启动后是否顺利切回游戏、控制台自动出现 / 收回与预览抓帧需实机确认。
+- 回滚：还原 `core/Window/GameWindowSelector.cs`、`Views/Pages/IndependentTaskView.xaml(.cs)`、`Views/Windows/MainWindow.xaml(.cs)`、`tests/NG_bear.Tests/GameWindowSelectorTests.cs`，删除 `Views/Dialogs/GameWindowPickerWindow.xaml(.cs)` 并还原本节。
+
+### 2026-12-16 阶段 2：插件清单化与每插件独立开关
+
+- 动机：取消插件页总开关，改为每个插件独立启停；插件目录允许同时安装多个兼容插件。
+- `core/Plugins/PluginHost.cs`：不再只返回第一个 `IInputCompatPlugin`，改为扫描「程序目录\plugins」与 `%AppData%\NG_bear\plugins` 并加载全部实现；同名 DLL 以程序目录优先、只加载一次；新增 `LoadedPlugin`（路径 / 文件名 / 实例 / 显示名 / 描述）、`SearchDirectories`、`HasPluginDirectory`，类型加载失败时跳过坏类型继续识别。
+- 新增 `core/Plugins/PluginStateStore.cs`：按插件 DLL 文件名把开关存到 `config\plugin_states.json`；写盘失败回滚内存值并记错误日志，损坏文件隔离为 `.corrupt-*`；旧版 `plugin_enabled.txt` 只作为默认值来源（`0` → 全部默认关闭）。
+- `core/Plugins/InputCompatService.cs`：移除 `UserEnabled` 总开关，改为 `IsEnabled(fileName)` / `TrySetEnabled(fileName, enabled)`；启动辅助时逐个注入已启用插件，停止辅助时逐个关闭；新增 `Changed` 事件与每插件状态文案，供插件页刷新。
+- `Views/Pages/PluginManagerView.xaml(.cs)`：布局改为「页面标题 + 表格卡片（插件 / 文件 / 状态 / 启用）+ 底部风险提示」；每行行尾一个独立 `ToggleSwitch`，未加载的 DLL 显示为不可操作行；移除顶部总开关、总状态文本与旧的插件卡片列表。
+- `Views/Windows/MainWindow.xaml.cs`：插件导航改为按 `PluginHost.HasPluginDirectory` 显示。
+- `core/Platform/AppPaths.cs`：新增 `PluginStatesFile`；`PluginEnabledFile` 保留为旧版迁移来源。
+- 文档：README / 开发交接文档 / 本文件第 7 节配置表同步拆分 `plugin_states.json` 与旧版 `plugin_enabled.txt`；`docs/主窗口UI设计语言与组件规范.md` 的插件页布局同步为表格卡片。
+- 验证：`dotnet build tests/NG_bear.Tests/NG_bear.Tests.csproj` 0 警告 0 错误；`scripts/run-tests.ps1` 184 / 184 通过（新增 4 个插件开关用例）。插件页表格观感、行内开关与多插件注入需实机目视确认。
+- 回滚：还原 `core/Plugins/PluginHost.cs`、`core/Plugins/InputCompatService.cs`、`Views/Pages/PluginManagerView.xaml(.cs)`、`App.xaml.cs`、`core/Platform/AppPaths.cs`、`Views/Windows/MainWindow.xaml.cs`、README 与三份 docs；删除 `core/Plugins/PluginStateStore.cs`、`tests/NG_bear.Tests/PluginStateStoreTests.cs` 并还原本节。
+
+### 2026-12-16 标点页交互修正：顶部编辑 / 文件夹选中删除 / 占位拖动 / 滚动与倍率浮层
+
+- 动机：按实机反馈修正阶段 1 的五处交互问题：文件夹删不掉、行内按钮变来变去、列表滚动太快、倍率浮层太小且只在滚轮后闪一下、拖动只有插入线看不清落点。
+- 顶部工具栏：`WaypointManagerView.xaml` 在「删除选中」左侧新增「编辑选中」（`Edit24`、`OnEditSelectedClick`）；单选标点打开编辑窗、多选标点批量修改、单选文件夹改名、混选或空选弹提示。
+- 行内按钮：删除行尾标点「编辑」按钮与文件夹悬停「改名 / 删除」，行模板列数 6 → 4；列表提示文案同步改为「顶部编辑 / 删除作用于选中项」。
+- 文件夹删除：文件夹行改为可选中——普通点击展开 / 收起并收敛为单选，Ctrl 切换多选；顶部「删除选中」统一处理标点与文件夹，文件夹确认后直接删（子标点回根目录、不提供撤回），标点仍走 5 秒撤回条；混选时先确认文件夹，取消则整批不动。`Refresh` 会按 Id 恢复选区，展开 / 收起后仍保持选中。
+- 拖动：删除 `Views/Controls/InsertionAdorner.cs`；新增 `Views/Controls/DragGhostAdorner.cs`（行截图缩略图）。`BeginDrag` 把被拖行从 `ItemsSource` 换成「去掉被拖行 + 同高占位块」的 `ObservableCollection`，缩略图跟随鼠标且 X / Y 都夹在列表内；`UpdatePlaceholder` 只按鼠标 Y 相对各行的上下半区移动占位块；落点即占位块位置，取消或拖到列表外由 `EndDrag` 还原。`WaypointRow` 新增 `IsPlaceholder` / `PlaceholderHeight` / `ShowDragGrip` 与 `CreatePlaceholder`。
+- 滚动：`SmoothScrollBehavior` 每格滚轮改为按 `SystemParameters.WheelScrollLines` 换算像素（-1 视为整页滚动），插值系数 0.35 → 0.2，并增加 1500px/s 的单帧位移上限，滚轮连击不再把列表甩到底。
+- 地图倍率浮层：`WaypointMapControl.xaml` 字号 12 → 14 且加粗、内边距加大；`.cs` 改为鼠标停留 220ms 显示、鼠标离开隐藏，滚轮缩放立即显示，去掉原 700ms 自动隐藏计时。
+- 验证：`dotnet build tests/NG_bear.Tests/NG_bear.Tests.csproj` 0 警告 0 错误（顶层构建时 `bin/x64/Debug` 的 `NG_bear.exe` 正被运行实例占用，关闭程序后需复跑一次 `dotnet build`）；`scripts/run-tests.ps1` 180 / 180 通过。占位拖动手感、缩略图跟手、滚动速度与倍率浮层需实机目视确认。
+- 回滚：恢复 `Views/Controls/InsertionAdorner.cs`，删除 `Views/Controls/DragGhostAdorner.cs`，并 `git checkout -- Views/Pages/WaypointManagerView.xaml Views/Pages/WaypointManagerView.xaml.cs Views/Controls/WaypointMapControl.xaml Views/Controls/WaypointMapControl.xaml.cs Views/Controls/SmoothScrollBehavior.cs`。
+
+### 2026-12-16 标点页交互第一阶段（方案 C · 阶段 1）
+
+- 动机：落实「方案 C（会话化/模型化）」的第一阶段，先解决标点页四个实际问题：文件夹删不掉、查看时被误拖、拖动看不到落点、地图缩放无反馈。
+- 新增 `Views/Pages/WaypointDragPlanner.cs`：把「插入位置 → 插到哪个标点前 / 归哪个文件夹 / 是否放进文件夹」抽成纯函数；新增 5 个单测覆盖文件夹内插入、末尾追加、文件夹行、空列表。
+- 新增 `Views/Controls/InsertionAdorner.cs`：拖动时在两行之间画 2px 强调色插入线，`WaypointManagerView` 用 `AdornerDecorator` 提供装饰层。
+- `WaypointManagerView.xaml`：行模板新增行首 `⋮⋮` 拖动把手（文件夹行不显示）、文件夹行悬停显示「改名 / 删除」；`WaypointManagerView.xaml.cs` 改为只有按住把手才启动拖动，落点交给 `WaypointDragPlanner`，拖到文件夹行统一按「放进文件夹」处理。
+- 文件夹删除：确认框后调用已有 `DeleteFolder`（子标点回根目录）；按用户确认**不提供撤回**，避免出现「有撤回按钮但撤不回来」的假入口。
+- `WaypointMapControl.xaml(.cs)`：左上角新增缩放倍率胶囊（`×1.25`），滚轮缩放时显示、停手 700ms 自动隐藏；新增 `ZoomChanged` 事件供后续 HUD 复用。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 180 / 180 通过（新增 5 个拖动落点用例）。拖动、插入线、倍率浮层的实际观感需实机目视确认。
+- 回滚：删除 `WaypointDragPlanner.cs`、`InsertionAdorner.cs`、`tests/NG_bear.Tests/WaypointDragPlannerTests.cs`，并还原 `WaypointManagerView.xaml(.cs)`、`WaypointMapControl.xaml(.cs)`。
+- 计划：`docs/plans/2026-12-16-标点页交互重构-阶段1.md`。
+
+### 2026-12-16 标点页世界下拉改为等分网格弹层、新增布局术语表
+
+- 动机：世界下拉原来是单列竖排 + 滚动，12 个世界要滚动才能看全；改为展开后每个世界一个独立方框、一屏全部预览。
+- 新增 `AppComboBoxTileGrid`（`Views/Styles/App/Controls.xaml`）：基于 `AppComboBox`，弹层改用 `UniformGrid Columns="4"`，每项一个独立方框（细描边 + 淡底，悬停提亮，选中强调色描边 + 淡强调底）；弹层不再套 `ScrollViewer`，宽度由内容决定（不跟随输入框拉满）。
+- `Views/Styles/App/DesignTokens.xaml` 新增 `AppComboTileWidth`（112）、`AppComboTileHeight`（34）、`AppComboTileMargin`、`AppComboTilePanelPadding`。
+- `Views/Pages/WaypointManagerView.xaml`：世界下拉 `WorldNameCombo` 样式由 `AppComboBox` 换成 `AppComboBoxTileGrid`；编号下拉、编辑弹窗与其他页面不动。
+- 新增 `docs/布局与样式术语表.md`：列出项目实际用过的容器与组合模式（Grid / StackPanel / WrapPanel / UniformGrid / Canvas / Viewbox / 卡片式列表 / 磁贴下拉 / Toast 等）、尺寸策略术语，以及可直接照抄的需求说法。
+- 验证：`dotnet build` 0 警告 0 错误；`scripts/run-tests.ps1` 175 / 175 通过；临时 WPF 探针实测弹层 490×136、无 `ScrollViewer`、12 项按 4×3 排列、每项 112×34（探针已删除）。
+- 回滚：`git checkout -- Views/Styles/App/Controls.xaml Views/Styles/App/DesignTokens.xaml Views/Pages/WaypointManagerView.xaml`，删除 `docs/布局与样式术语表.md` 并还原本节即可。
 
 ### 2026-12-06 标点右键菜单移除、导航顺序与 README 重修
 
@@ -747,6 +844,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | 需要什么 | 读哪里 |
 | --- | --- |
 | 完整架构、三条链路细节、历史、交接清单 | `docs/开发交接文档.md` |
+| 布局 / 样式的准确叫法与项目实际用法 | `docs/布局与样式术语表.md` |
 | 11-21 重构细节、行为变化、回滚 | 已清理，可用 `git show 5cc6bf5:docs/重构修改文档.md` 查看 |
 | 实机验收项 | 已清理，可用 `git show 5cc6bf5:docs/测试清单.md` 查看 |
 | HudManager 拆分 | 暂无计划文件，按需重新规划 |

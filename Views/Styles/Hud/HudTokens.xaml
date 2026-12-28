@@ -20,6 +20,16 @@
     <SolidColorBrush x:Key="HudMapPanelBorderBrush" Color="#55000000" />
     <!-- 强调描边（标点 HUD 窗口、追踪中的标点） -->
     <SolidColorBrush x:Key="HudOverlayAccentBorderBrush" Color="#8800E5FF" />
+    <!-- 日志 HUD：游戏内滚动信息用更轻的底，不描边、小圆角，减少桌面浮窗感 -->
+    <SolidColorBrush x:Key="HudLogPanelBackground" Color="#B3000000" />
+    <!-- HUD 控制台：交互层需要更实的底压住游戏画面，只留一条细描边和小圆角 -->
+    <SolidColorBrush x:Key="HudConsolePanelBackground" Color="#F2101010" />
+    <SolidColorBrush x:Key="HudConsolePanelBorderBrush" Color="#26FFFFFF" />
+    <!-- 控制台分组分隔线：比普通描边更淡，避免把设置项切成一格一格的桌面表单 -->
+    <SolidColorBrush x:Key="HudConsoleDividerBrush" Color="#1FFFFFFF" />
+    <!-- 顶部通知条：接近游戏内飘字，轻底 + 细描边，不加外阴影 -->
+    <SolidColorBrush x:Key="HudToastBackground" Color="#D9000000" />
+    <SolidColorBrush x:Key="HudToastBorderBrush" Color="#26FFFFFF" />
     <!-- 编辑遮罩 / 确认对话框 -->
     <SolidColorBrush x:Key="HudScrimBrush" Color="#80000000" />
     <SolidColorBrush x:Key="HudDialogBackgroundBrush" Color="#FF1A1A1A" />
@@ -32,6 +42,15 @@
     <SolidColorBrush x:Key="HudTextOnLightBrush" Color="#FF2B2B2B" />
     <SolidColorBrush x:Key="HudAccentBrush" Color="#FF64B5F6" />
     <SolidColorBrush x:Key="HudStatusBrush" Color="#FF55C8FF" />
+
+    <!-- ===== 日志 HUD 消息级别 =====
+         普通消息压低存在感；动作 / 警告 / 错误逐级提亮，警告和错误再加行底色。 -->
+    <SolidColorBrush x:Key="HudLogInfoBrush" Color="#B8FFFFFF" />
+    <SolidColorBrush x:Key="HudLogActionBrush" Color="#FFB9E6A0" />
+    <SolidColorBrush x:Key="HudLogWarningBrush" Color="#FFFFC46B" />
+    <SolidColorBrush x:Key="HudLogErrorBrush" Color="#FFFF8A80" />
+    <SolidColorBrush x:Key="HudLogWarningBackground" Color="#24FFB300" />
+    <SolidColorBrush x:Key="HudLogErrorBackground" Color="#2EE53935" />
 
     <!-- ===== 按钮 ===== -->
     <SolidColorBrush x:Key="HudDarkButtonBackground" Color="#FF2B2B2B" />
@@ -52,20 +71,24 @@
     <!-- 玩家箭头需要同一颜色的画笔与阴影，颜色单独抽出来避免两处各写一份 -->
     <Color x:Key="HudPlayerArrowColor">#FF00BFFF</Color>
     <SolidColorBrush x:Key="HudPlayerArrowBrush" Color="{StaticResource HudPlayerArrowColor}" />
-    <SolidColorBrush x:Key="HudWaypointDotBrush" Color="#CCFF8C00" />
+    <SolidColorBrush x:Key="HudWaypointDotBrush" Color="#FFFFA726" />
+    <!-- 标点 / 玩家箭头的深色描边：亮色地形（雪地、云层）上仍然有轮廓 -->
+    <SolidColorBrush x:Key="HudRadarMarkerOutlineBrush" Color="#CC000000" />
+    <!-- 图片标点底衬：压住亮色图标下面的复杂地形 -->
+    <SolidColorBrush x:Key="HudRadarIconBackdropBrush" Color="#99000000" />
     <SolidColorBrush x:Key="HudTrackingBrush" Color="#CCFF4081" />
     <!-- 悬浮面板右下角缩放柄底色 -->
     <SolidColorBrush x:Key="HudResizeHandleBackground" Color="#33000000" />
 
     <!-- ===== 圆形雷达（透明背景，只保留位置与方向信息） ===== -->
-    <!-- 雷达底盘：极低不透明度的圆形背景，标出可拖动范围，方便布局调整时抓取面板 -->
+    <!-- 雷达底盘：只在布局调整时出现，普通状态完全不画圆形底板 -->
     <SolidColorBrush x:Key="HudRadarBackdropBrush" Color="#33101010" />
     <!-- 雷达边界：细线，不能形成大面积边框 -->
-    <SolidColorBrush x:Key="HudRadarRingBrush" Color="#66FFFFFF" />
-    <SolidColorBrush x:Key="HudRadarTickBrush" Color="#44FFFFFF" />
-    <SolidColorBrush x:Key="HudRadarCompassBrush" Color="#99FFFFFF" />
+    <SolidColorBrush x:Key="HudRadarRingBrush" Color="#4DFFFFFF" />
+    <SolidColorBrush x:Key="HudRadarTickBrush" Color="#66FFFFFF" />
+    <SolidColorBrush x:Key="HudRadarCompassBrush" Color="#DDFFFFFF" />
     <!-- 超出显示范围的标点被压在雷达边缘时使用更淡的颜色 -->
-    <SolidColorBrush x:Key="HudRadarClampedBrush" Color="#AAFF8C00" />
+    <SolidColorBrush x:Key="HudRadarClampedBrush" Color="#CCFFA726" />
 
     <!-- ===== 账号 HUD（绿色系，与其它 HUD 刻意区分开） ===== -->
     <SolidColorBrush x:Key="HudAccountPanelBackground" Color="#FFE6F4EA" />
@@ -76,16 +99,9 @@
     <SolidColorBrush x:Key="HudAccountEntryBorderActive" Color="#FF34A853" />
     <SolidColorBrush x:Key="HudAccountText" Color="#FF2E7D32" />
     <SolidColorBrush x:Key="HudAccountTextMuted" Color="#FF66BB6A" />
-    <SolidColorBrush x:Key="HudAccountAddButtonBackground" Color="#FFF1F8E9" />
-    <SolidColorBrush x:Key="HudAccountAddButtonBorder" Color="#FFA5D6A7" />
     <SolidColorBrush x:Key="HudAccountScrollThumbBrush" Color="#FFB7D6A2" />
-    <SolidColorBrush x:Key="HudAccountEditBrush" Color="#FFF0A32A" />
-    <SolidColorBrush x:Key="HudAccountDeleteBrush" Color="#FFE15A47" />
     <SolidColorBrush x:Key="HudAccountSwitchBrush" Color="#FF64A93C" />
     <SolidColorBrush x:Key="HudAccountToggleBorderBrush" Color="#FFD97706" />
-    <!-- 拖动排序时的幻影条 -->
-    <SolidColorBrush x:Key="HudAccountDragGhostBackground" Color="#FFFFE6F7" />
-    <SolidColorBrush x:Key="HudAccountDragGhostBorder" Color="#FF8FC86E" />
 
     <LinearGradientBrush x:Key="HudAccountToggleBrush" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#FFF59E0B" Offset="0" />
@@ -106,5 +122,4 @@
     <CornerRadius x:Key="HudCornerRadiusPanel">8</CornerRadius>
 
     <Thickness x:Key="HudBorderThicknessDefault">1</Thickness>
-    <Thickness x:Key="HudBorderThicknessStrong">2</Thickness>
 </ResourceDictionary>

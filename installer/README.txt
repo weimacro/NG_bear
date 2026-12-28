@@ -40,14 +40,23 @@
 六、用户数据位置
 ----------------
 %AppData%\NG_bear\
-  accounts.json            账号列表（密码为明文，仅保存在本机）
-  waypoint_paths.json      标点路径
-  overlay_layout.json      HUD 布局
-  hotkeys.json             自定义快捷键
-  plugin_enabled.txt       插件开关
+  config\                  配置（按文件区分）
+    hotkeys.json           自定义快捷键
+    capture_settings.json  图像捕获设置
+    overlay_layout.json    HUD 布局
+    realtime_tasks.json    实时功能启用开关
+    notification_duration.txt  顶部提示秒数
+    plugin_enabled.txt     插件开关
+  data\
+    accounts.json          账号列表（密码为明文，仅保存在本机）
+    waypoint_paths.json    标点路径
+  icons\                   用户上传的标点图标
   logs\                    运行日志（保留 7 天）
   plugins\                 用户自行安装的可选插件
   debug\                   截图与识别调试文件
+
+旧版直接放在 %AppData%\NG_bear 根目录的配置文件会在首次启动时自动迁移到 config\ / data\，
+新位置已有同名文件时保留新文件，不覆盖、不删除。
 
 安装目录 Assets\ 下随程序存放标点数据：
   waypoints.json           地图标点

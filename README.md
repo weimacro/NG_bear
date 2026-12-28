@@ -15,13 +15,13 @@
 | 启动（主控台） | 多开实例列表与实时预览：`F9` 唤起主控台并按 5fps 预览所有游戏窗口 |
 | 实时触发 | 半自动钓鱼：辅助运行时自动监测钓鱼画面 |
 | 独立任务 | 全自动钓鱼：可设置钓鱼数量、上钩超时与收杆超时 |
-| 地图标点 | 标点 / 文件夹 / 路径录制、坐标识别与轮询；选中行后行尾显示「编辑」，拖动可排序，`Alt+V` 唤出标点 HUD |
+| 地图标点 | 标点 / 文件夹 / 路径录制、坐标识别与轮询；顶部「编辑 / 删除」作用于选中项，拖动可排序，`Alt+V` 唤出标点 HUD |
 | 账号管理 | 账号添加、行内编辑、批量启动与批量删除；点击行尾「编辑」修改账号 / 密码 / 备注 |
 | 快捷键 | 全局热键可改；默认 `F9` 主控台、`F6` HUD 控制台、`Alt+V` 标点 HUD、`F12` 停止任务 |
-| 插件 | 可选后台输入兼容插件（便携目录 `plugins/` 或 `%AppData%\NG_bear\plugins`） |
+| 插件 | 可选后台输入兼容插件（便携目录 `plugins/` 或 `%AppData%\NG_bear\plugins`），每个插件独立开关 |
 | 设置 | 图像捕获方式等运行参数 |
 
-导航顺序为：启动、实时触发、独立任务、地图标点、账号管理、快捷键；插件页仅在检测到可用插件时显示，
+导航顺序为：启动、实时触发、独立任务、地图标点、账号管理、快捷键；插件页仅在检测到插件目录时显示，
 设置固定在导航栏底部。
 
 HUD 统一挂在唯一的透明窗口上（账号 / 日志 / 地图），`F6` 打开游戏内 HUD 控制台，
@@ -107,18 +107,28 @@ tests/       单元测试（不含实机验证）
 
 ## 本地数据（%AppData%\NG_bear）
 
-| 文件 | 内容 |
+由 `core/Platform/AppPaths.cs`（配置中心）统一定位，按用途分目录存放：
+
+| 位置 | 内容 |
 |---|---|
-| `accounts.json` | 账号列表（明文密码，仅本机） |
-| `waypoints.json` / `waypoint_folders.json` | 地图标点与文件夹 |
-| `waypoint_paths.json` | 标点路径录制数据 |
-| `overlay_layout.json` | HUD 面板布局比例 |
-| `hotkeys.json` | 全局热键配置 |
-| `capture_settings.json` | 图像捕获设置 |
-| `realtime_tasks.json` | 实时功能启用开关（不保存运行状态） |
-| `plugin_enabled.txt` | 插件开关 |
+| `config\hotkeys.json` | 全局热键配置 |
+| `config\capture_settings.json` | 图像捕获设置 |
+| `config\overlay_layout.json` | HUD 面板布局比例 |
+| `config\realtime_tasks.json` | 实时功能启用开关（不保存运行状态） |
+| `config\semi_auto_fishing.json` | 半自动钓鱼时序参数（上钩 / 收杆超时，秒） |
+| `config\notification_duration.txt` | 顶部提示显示秒数 |
+| `config\plugin_states.json` | 每个插件独立的启用开关（键为 DLL 文件名） |
+| `config\plugin_enabled.txt` | 旧版插件总开关（仅作为默认值迁移来源） |
+| `data\accounts.json` | 账号列表（明文密码，仅本机） |
+| `data\waypoint_paths.json` | 标点路径录制数据 |
+| `icons\` | 用户上传的标点图标 |
 | `plugins\` | 可选插件（DLL 直接放目录下） |
 | `logs\` | 按日期 × 分类的日志，保留 7 天 |
+| `debug\` | 识别失败 / 控制台截图 |
+
+地图标点本体在安装目录 `Assets\waypoints.json` / `waypoint_folders.json`，随构建复制。
+旧版直接放在 `%AppData%\NG_bear` 根目录的配置文件会在首次启动时自动迁移到对应子目录
+（新位置已有文件时保留新文件，不覆盖、不删除）。
 
 损坏的 JSON 会被隔离为 `*.corrupt-<时间戳>`，不会静默清空数据。
 

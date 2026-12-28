@@ -58,12 +58,11 @@ namespace NG_bear.core.Fishing
         private const int BiteBaselineMs = 1500;   // 进入等待后先稳定，不判上钩
         private const int BiteWindowMs = 3000;     // 滑动基线窗口：每次抛竿后按最近 3 秒水面滚动计算
         private const int BiteWindowMinSamples = 20;
-        private const int BiteTimeoutMs = 30000;
+        // 上钩 / 收杆超时不再写死在这里：由 FishingOptions 按任务类型传入并夹取
         // 上钩分两档：明显爆发 1 帧直接收杆；边缘抬升要连续 2 个「不同帧」确认，
         // 避免高亮水面/浪花单帧抖动误触，同时仍能在 100ms 左右响应真正的气泡。
         private const int BiteConfirmFrames = 2;
         private const int RedConfirmFrames = 1;
-        private const int ReelTimeoutMs = 20000;
         private const int SlackTimeoutMs = 5000;   // 松手后等鱼竿真正恢复，不能提前重按
         private const int SlackMinMs = 250;        // 松手后最短等待，避免立刻重按
         private const int MaxFailures = 3;
@@ -77,9 +76,7 @@ namespace NG_bear.core.Fishing
         private const int ExitWaitMaxMs = 15000;
 
         // 异常退出时保存识别区域裁剪的目录（与控制台「截图到 debug」一致）
-        private static readonly string DebugDir = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "NG_bear", "debug");
+        private static readonly string DebugDir = NG_bear.core.Platform.AppPaths.Current.DebugDirectory;
         // 地图/背包模板是全帧匹配（实测 5 个探针合计约 240ms）。原来 300ms 一次会把
         // 30ms 的钓鱼循环拖到 6~7fps，气泡最亮的那几帧经常采样不到；
         // 放宽到 1s 后循环基本保持 30ms，手动打开界面最多 1s 内仍会被检测到并停止。
@@ -137,8 +134,10 @@ namespace NG_bear.core.Fishing
         private bool _autoCast = true;
         private int _targetCount = 1;
         private int _completedCount;
-        private int _biteTimeoutMs = BiteTimeoutMs;
-        private int _reelTimeoutMs = ReelTimeoutMs;
+
+        // 超时参数由 UI 线程在保存 / 启动时写入，后台循环每轮读取
+        private volatile int _biteTimeoutMs = FishingOptions.DefaultBiteTimeoutMs;
+        private volatile int _reelTimeoutMs = FishingOptions.DefaultReelTimeoutMs;
         private bool _disposed;
 
         // ===== 循环状态（循环线程读写；跨线程读的只有 Phase / StatusText）=====
@@ -218,10 +217,10 @@ namespace NG_bear.core.Fishing
         /// <param name="autoCast">
         /// true = 程序右键抛竿；false = 玩家手动抛竿，程序只负责检测进入钓鱼模式、上钩识别与收杆。
         /// </param>
-        /// <param name="biteTimeoutMs">等待上钩超时（毫秒），默认 30 秒。</param>
-        /// <param name="reelTimeoutMs">收杆阶段超时（毫秒），默认 20 秒。</param>
-        public void Start(bool autoCast = true, int targetCount = 1,
-            int biteTimeoutMs = BiteTimeoutMs, int reelTimeoutMs = ReelTimeoutMs)
+        /// <param name="options">
+        /// 时序参数（上钩 / 收杆超时）；不传时用默认值，传入值会先夹取到允许范围。
+        /// </param>
+        public void Start(bool autoCast = true, int targetCount = 1, FishingOptions? options = null)
         {
             if (_disposed || IsRunning) return;
 
@@ -233,8 +232,10 @@ namespace NG_bear.core.Fishing
 
             _autoCast = autoCast;
             _targetCount = Math.Max(1, targetCount);
-            _biteTimeoutMs = Math.Clamp(biteTimeoutMs, 3000, 300_000);
-            _reelTimeoutMs = Math.Clamp(reelTimeoutMs, 3000, 300_000);
+
+            FishingOptions timing = (options ?? new FishingOptions()).Normalized();
+            _biteTimeoutMs = timing.BiteTimeoutMs;
+            _reelTimeoutMs = timing.ReelTimeoutMs;
             _completedCount = 0;
             CleanupRun();
             ResetRunState();
@@ -275,6 +276,18 @@ namespace NG_bear.core.Fishing
 
             if (_phase != FishingPhase.Completed && _phase != FishingPhase.Failed)
                 SetPhase(FishingPhase.Stopped, "已停止");
+        }
+
+        /// <summary>
+        /// 运行中更新时序参数：只影响后续的超时判定，不打断当前一轮、不重启任务。
+        /// 供实时触发页保存参数后立即生效；字段是 volatile，后台循环下一轮即可读到。
+        /// </summary>
+        public void ApplyOptions(FishingOptions options)
+        {
+            FishingOptions timing = options.Normalized();
+
+            _biteTimeoutMs = timing.BiteTimeoutMs;
+            _reelTimeoutMs = timing.ReelTimeoutMs;
         }
 
         private void CleanupRun()

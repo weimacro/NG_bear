@@ -8,7 +8,7 @@ namespace NG_bear.core.Hud
     ///
     /// 各功能模块（切号、标点到达、后续的钓鱼 / 找怪 / 脚本等）只调用 <see cref="Show"/>，
     /// 不关心 HUD 具体怎么画、显示多久。显示时长在主界面「设置」里可调，
-    /// 写入时自动夹到 1~30 秒并持久化到 %AppData%\NG_bear\notification_duration.txt。
+    /// 写入时自动夹到 1~30 秒并持久化到 %AppData%\NG_bear\config\notification_duration.txt。
     ///
     /// 设计约束：
     ///   · 不保存历史，只负责「当下这一条」的展示；

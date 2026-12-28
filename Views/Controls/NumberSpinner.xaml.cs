@@ -21,6 +21,12 @@ namespace NG_bear.Views.Controls
 
         public int Step { get; set; } = 1;
 
+        /// <summary>
+        /// 有效值变化：微调、输入回车、失焦校正都会触发；值没变时不触发。
+        /// 程序回填（<see cref="Value"/> setter）同样会触发，调用方需要自己屏蔽。
+        /// </summary>
+        public event EventHandler? ValueChanged;
+
         /// <summary>当前值；读取时会把输入框内容规范化到 [Minimum, Maximum]。</summary>
         public int Value
         {
@@ -37,7 +43,15 @@ namespace NG_bear.Views.Controls
 
         private void ApplyValue(int value)
         {
-            ValueBox.Text = Math.Clamp(value, Minimum, Maximum).ToString();
+            int clamped = Math.Clamp(value, Minimum, Maximum);
+
+            // 输入框不是合法数字（空 / 超长）时也视为变化：会被规范化成范围内的值
+            bool changed = !int.TryParse(ValueBox.Text.Trim(), out int current) || current != clamped;
+
+            ValueBox.Text = clamped.ToString();
+
+            if (changed)
+                ValueChanged?.Invoke(this, EventArgs.Empty);
         }
 
         private void OnUpClick(object sender, System.Windows.RoutedEventArgs e)

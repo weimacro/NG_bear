@@ -12,7 +12,7 @@ namespace NG_bear.Views.Assets
     /// <summary>
     /// 标点图标目录：内置 Emoji + 随程序发布的 Assets/Mapioc 图片 + 用户自己上传的图片。
     /// Waypoint.Icon 里 Emoji 原样保存，图片保存文件名；
-    /// 用户上传的图片存到 %AppData%\NG_bear\icons，不写进程序目录。
+    /// 用户上传的图片存到 %AppData%\NG_bear\icons（配置中心统一给出），不写进程序目录。
     /// </summary>
     public static class WaypointIcons
     {
@@ -32,8 +32,7 @@ namespace NG_bear.Views.Assets
 
         // 用户上传的图标（用户数据目录，避免把游戏资源打包进程序）
         private static readonly string CustomDirectory =
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NG_bear", "icons");
+            NG_bear.core.Platform.AppPaths.Current.IconsDirectory;
 
         /// <summary>
         /// 全部可选图标：先 Emoji，再内置图片，最后用户上传的图片。

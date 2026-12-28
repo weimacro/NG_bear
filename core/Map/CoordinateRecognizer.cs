@@ -45,9 +45,7 @@ namespace NG_bear.core.Map
         private const int TextLinePadding = 6;
 
         // 识别失败时的调试输出目录：带 ROI 框的整屏截图 + ROI 原图，覆盖写入
-        private static readonly string DebugDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "NG_bear", "debug");
+        private static readonly string DebugDirectory = NG_bear.core.Platform.AppPaths.Current.DebugDirectory;
         private const int DebugDumpIntervalMs = 2000;
         private long _lastDumpTick;
 

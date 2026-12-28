@@ -5,6 +5,9 @@
         SnapsToDevicePixels="True">
     <!-- 账号 HUD（UserControl）：按钮贴在游戏用户名输入框右端，点开后在输入框正下方展开账号列表。
 
+         列表只读：每行显示备注名 / 账号，右侧一个切换按钮；编辑、删除、添加统一在
+         主窗口的「账号管理」页处理，HUD 里不再提供任何编辑入口。
+
          它只是 UnifiedHudWindow 根 Canvas 上的一个子元素，尺寸由窗口撑满客户区，
          内部按钮 / 面板按「输入框相对客户区的坐标」绝对定位。
          拖动游戏窗口时相对坐标不变，内部一个控件都不用重排，跟随完全交给窗口平移。
@@ -19,7 +22,7 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <!-- 根 Grid：Canvas 放按钮 / 下拉面板 / 右键菜单，另外两层分别是编辑弹窗和确认遮罩。
+    <!-- 根 Grid：Canvas 放按钮 / 下拉面板。
          注意 Root 和 OverlayCanvas 都不能设置 Background="Transparent"：
          那会让整块区域参与命中测试，挡住下面游戏的鼠标操作 -->
     <Grid x:Name="Root" Background="{x:Null}">
@@ -51,255 +54,48 @@
                     Style="{StaticResource HudAccountPanelBorder}"
                     Panel.ZIndex="5"
                     Visibility="Collapsed">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+                <!-- 只读列表：行内只有「切换账号」一个操作，点按钮直接切号 -->
+                <ListBox x:Name="AccountList"
+                         Style="{StaticResource HudAccountListBox}"
+                         ItemContainerStyle="{StaticResource HudAccountItem}"
+                         ItemsSource="{Binding Accounts}"
+                         SelectionMode="Single"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.Resources>
+                        <!-- 滚动条样式只在账号列表里生效，不影响日志悬浮层的列表 -->
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource HudAccountScrollBar}"/>
+                    </ListBox.Resources>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
 
-                    <!-- 列表：左键选中 / 拖动排序，再次点击已选中行或点行内切换按钮即切换，右键弹出操作菜单 -->
-                    <Grid Grid.Row="0" x:Name="ListHost" ClipToBounds="True">
-                        <ListBox x:Name="AccountList"
-                                 Style="{StaticResource HudAccountListBox}"
-                                 ItemContainerStyle="{StaticResource HudAccountItem}"
-                                 ItemsSource="{Binding Accounts}"
-                                 SelectionMode="Single"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 PreviewMouseLeftButtonDown="OnAccountListPreviewMouseDown"
-                                 PreviewMouseMove="OnAccountListPreviewMouseMove"
-                                 PreviewMouseLeftButtonUp="OnAccountListPreviewMouseUp"
-                                 PreviewMouseRightButtonDown="OnAccountListPreviewMouseRightButtonDown">
-                            <ListBox.Resources>
-                                <!-- 滚动条样式只在账号列表里生效，不影响日志悬浮层的列表 -->
-                                <Style TargetType="ScrollBar" BasedOn="{StaticResource HudAccountScrollBar}"/>
-                            </ListBox.Resources>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="1,0,4,0">
+                                    <TextBlock Text="{Binding ListDisplayName}"
+                                               Style="{StaticResource HudAccountNameText}"/>
+                                    <TextBlock Text="{Binding MaskedAccountName}"
+                                               Style="{StaticResource HudAccountSubText}"/>
+                                </StackPanel>
 
-                                        <StackPanel Grid.Column="0" Margin="1,0,4,0">
-                                            <TextBlock Text="{Binding ListDisplayName}"
-                                                       Style="{StaticResource HudAccountNameText}"/>
-                                            <TextBlock Text="{Binding MaskedAccountName}"
-                                                       Style="{StaticResource HudAccountSubText}"/>
-                                        </StackPanel>
-
-                                        <!-- 切换 / 修改 / 删除：只在鼠标悬停这一行时出现 -->
-                                        <StackPanel x:Name="RowActions"
-                                                    Grid.Column="1"
-                                                    Orientation="Horizontal"
-                                                    VerticalAlignment="Center"
-                                                    Visibility="Collapsed">
-                                            <Button Style="{StaticResource HudAccountSwitchButton}"
-                                                    Click="OnItemSwitchClick"
-                                                    ToolTip="切换账号">
-                                                <Viewbox Width="10" Height="10" Stretch="Uniform">
-                                                    <Path Fill="White"
-                                                          Data="M3,1 L17,10 L3,19 Z"/>
-                                                </Viewbox>
-                                            </Button>
-                                            <Button Style="{StaticResource HudAccountEditButton}"
-                                                    Margin="3,0,0,0"
-                                                    Click="OnItemEditClick"
-                                                    ToolTip="修改账号">
-                                                <Viewbox Width="11" Height="11" Stretch="Uniform">
-                                                    <Path Fill="White"
-                                                          Data="M2,22 L2,17.5 L15.5,4 L20,8.5 L6.5,22 Z"/>
-                                                </Viewbox>
-                                            </Button>
-                                            <Button Style="{StaticResource HudAccountDeleteButton}"
-                                                    Margin="3,0,0,0"
-                                                    Click="OnItemDeleteClick"
-                                                    ToolTip="删除账号">
-                                                <Viewbox Width="11" Height="11" Stretch="Uniform">
-                                                    <Path Fill="White"
-                                                          Data="M8.5,4 H15.5 V7 H8.5 Z M3.5,7 H20.5 V9 H3.5 Z M6,9 H18 L17,21 H7 Z"/>
-                                                </Viewbox>
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                                     Value="True">
-                                            <Setter TargetName="RowActions" Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <!-- 拖拽幻影画在这里：和列表同尺寸并裁剪，幻影不会跑出面板 -->
-                        <Canvas x:Name="GhostCanvas" ClipToBounds="True" IsHitTestVisible="False"/>
-                    </Grid>
-
-                    <Button Grid.Row="1"
-                            x:Name="AddAccountButton"
-                            Content="添加新账号"
-                            Style="{StaticResource HudAccountAddButton}"
-                            Margin="0,6,0,0"
-                            Click="OnAddAccountClick"/>
-                </Grid>
-            </Border>
-
-            <!-- 右键菜单：HUD 内部的小浮层，不用系统 ContextMenu（会新建顶层窗口抢焦点） -->
-            <Border x:Name="ContextMenuPanel"
-                    Width="120"
-                    Canvas.Left="0" Canvas.Top="0"
-                    Panel.ZIndex="50"
-                    Visibility="Collapsed"
-                    Background="{StaticResource HudDialogBackgroundBrush}"
-                    BorderBrush="{StaticResource HudMenuBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="4">
-                <StackPanel>
-                    <Button x:Name="MenuEditButton" Content="修改"
-                            Style="{StaticResource HudDarkButton}"
-                            Height="26" Margin="0,0,0,3"
-                            HorizontalAlignment="Stretch"
-                            Click="OnMenuEditClick"/>
-                    <Button x:Name="MenuDeleteButton" Content="删除"
-                            Style="{StaticResource HudDarkButton}"
-                            Height="26" Margin="0,0,0,3"
-                            HorizontalAlignment="Stretch"
-                            Click="OnMenuDeleteClick"/>
-                    <Button x:Name="MenuAddButton" Content="添加新账号"
-                            Style="{StaticResource HudDarkButton}"
-                            Height="26"
-                            HorizontalAlignment="Stretch"
-                            Click="OnMenuAddClick"/>
-                </StackPanel>
+                                <!-- 切换账号：列表只读，这是行内唯一的操作，常驻显示 -->
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource HudAccountSwitchButton}"
+                                        VerticalAlignment="Center"
+                                        Click="OnItemSwitchClick"
+                                        ToolTip="切换账号">
+                                    <Viewbox Width="10" Height="10" Stretch="Uniform">
+                                        <Path Fill="White"
+                                              Data="M3,1 L17,10 L3,19 Z"/>
+                                    </Viewbox>
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </Border>
         </Canvas>
-
-        <!-- 编辑 / 添加弹窗：只盖住面板区域，不遮挡整块游戏画面 -->
-        <Border x:Name="EditDialog"
-                Margin="6"
-                CornerRadius="8"
-                Background="{StaticResource HudScrimBrush}"
-                Panel.ZIndex="100"
-                Visibility="{Binding IsDialogOpen, Converter={StaticResource BoolToVis}}">
-            <Border Background="{StaticResource HudDialogBackgroundBrush}"
-                    CornerRadius="8"
-                    Margin="6"
-                    Padding="12">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel>
-                        <TextBlock Text="{Binding EditTitle}"
-                                   Foreground="{StaticResource HudTextPrimaryBrush}"
-                                   FontSize="{StaticResource HudFontSizeTitle}"
-                                   FontWeight="Bold" Margin="0,0,0,8"/>
-
-                        <TextBlock Text="备注名"
-                                   Style="{StaticResource HudFieldLabelText}"
-                                   Margin="0,0,0,2"/>
-                        <TextBox Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}"
-                                 Height="24" FontSize="{StaticResource HudFontSizeBody}" Padding="3,1"/>
-
-                        <TextBlock Text="账号"
-                                   Style="{StaticResource HudFieldLabelText}"
-                                   Margin="0,6,0,2"/>
-                        <TextBox Text="{Binding EditAccountName, UpdateSourceTrigger=PropertyChanged}"
-                                 Height="24" FontSize="{StaticResource HudFontSizeBody}" Padding="3,1"/>
-
-                        <TextBlock Text="密码"
-                                   Style="{StaticResource HudFieldLabelText}"
-                                   Margin="0,6,0,2"/>
-                        <Grid Height="24">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <PasswordBox Grid.Column="0"
-                                         x:Name="PasswordInput"
-                                         Height="24"
-                                         FontSize="{StaticResource HudFontSizeBody}"
-                                         Padding="3,1"
-                                         IsEnabled="{Binding IsPasswordEditable}"/>
-                            <Button Grid.Column="1"
-                                    Content="更改密码"
-                                    Command="{Binding ResetPasswordCommand}"
-                                    Height="24"
-                                    FontSize="{StaticResource HudFontSizeSmall}"
-                                    Padding="8,1"
-                                    Margin="4,0,0,0"
-                                    VerticalAlignment="Center"
-                                    Visibility="{Binding IsPasswordEditable, Converter={StaticResource InverseBoolToVis}}"/>
-                        </Grid>
-
-                        <StackPanel Orientation="Horizontal"
-                                    HorizontalAlignment="Right"
-                                    Margin="0,10,0,0"
-                                    Height="28">
-                            <Button Content="取消"
-                                    Command="{Binding CancelEditCommand}"
-                                    Height="28"
-                                    FontSize="{StaticResource HudFontSizeBody}"
-                                    Padding="10,1"
-                                    Margin="0,0,6,0"/>
-                            <Button Content="{Binding SaveButtonText}"
-                                    Command="{Binding SaveEditCommand}"
-                                    Height="28"
-                                    FontSize="{StaticResource HudFontSizeBody}"
-                                    Padding="10,1"/>
-                        </StackPanel>
-                    </StackPanel>
-                </ScrollViewer>
-            </Border>
-        </Border>
-
-        <!-- 确认遮罩层：铺满整个客户区，替代系统 MessageBox，全程不改变前台窗口。
-             内层对话框居中、限宽，避免在全屏遮罩上被拉成一条 -->
-        <Border x:Name="ConfirmOverlay"
-                Margin="0"
-                CornerRadius="0"
-                Background="{StaticResource HudScrimBrush}"
-                Panel.ZIndex="999"
-                Visibility="Collapsed">
-            <Border Background="{StaticResource HudDialogBackgroundBrush}"
-                    CornerRadius="8"
-                    MaxWidth="380"
-                    Margin="24"
-                    Padding="14"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center">
-                <StackPanel>
-                    <TextBlock x:Name="ConfirmMessage"
-                               Text=""
-                               Foreground="{StaticResource HudTextPrimaryBrush}"
-                               FontSize="{StaticResource HudFontSizeName}"
-                               TextWrapping="Wrap"
-                               Margin="0,0,0,14"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button x:Name="ConfirmCancelButton"
-                                Content="取消"
-                                MinWidth="52" Height="28"
-                                FontSize="{StaticResource HudFontSizeBody}"
-                                Padding="8,1"
-                                Margin="0,0,6,0"
-                                Click="OnConfirmCancelClick"/>
-                        <Button x:Name="ConfirmNoButton"
-                                Content="不保存"
-                                MinWidth="52" Height="28"
-                                FontSize="{StaticResource HudFontSizeBody}"
-                                Padding="8,1"
-                                Margin="0,0,6,0"
-                                Visibility="Collapsed"
-                                Click="OnConfirmNoClick"/>
-                        <Button x:Name="ConfirmYesButton"
-                                Content="确定"
-                                MinWidth="52" Height="28"
-                                FontSize="{StaticResource HudFontSizeBody}"
-                                Padding="8,1"
-                                Click="OnConfirmYesClick"/>
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-        </Border>
     </Grid>
 </UserControl>

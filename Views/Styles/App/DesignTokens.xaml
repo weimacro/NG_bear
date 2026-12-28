@@ -307,6 +307,12 @@
     <sys:Double x:Key="AppInputHeight">32</sys:Double>
     <sys:Double x:Key="AppComboMinWidth">130</sys:Double>
     <sys:Double x:Key="AppNumericInputWidth">72</sys:Double>
+
+    <!-- 下拉框网格弹层：每个选项一个等大方框，4 列一屏看全，不出现滚动条 -->
+    <sys:Double x:Key="AppComboTileWidth">112</sys:Double>
+    <sys:Double x:Key="AppComboTileHeight">34</sys:Double>
+    <Thickness x:Key="AppComboTileMargin">4</Thickness>
+    <Thickness x:Key="AppComboTilePanelPadding">4</Thickness>
     <sys:Double x:Key="AppButtonHeight">32</sys:Double>
     <sys:Double x:Key="AppButtonMinWidth">76</sys:Double>
     <sys:Double x:Key="AppPrimaryActionMinWidth">112</sys:Double>

@@ -41,6 +41,22 @@ namespace NG_bear.core.Window
             return best != IntPtr.Zero ? best : windows[0].Hwnd;
         }
 
+        /// <summary>启动独立任务前是否需要让用户选择目标窗口：多开才询问，单开直接用。</summary>
+        public static bool RequiresChoice(int windowCount) => windowCount > 1;
+
+        /// <summary>窗口选择框的默认选中项：优先当前前台实例，其次第一个；空列表返回 -1。</summary>
+        public static int PickDefaultIndex(IReadOnlyList<IntPtr> windows, IntPtr preferred)
+        {
+            if (windows.Count == 0) return -1;
+
+            for (int i = 0; i < windows.Count; i++)
+            {
+                if (windows[i] == preferred) return i;
+            }
+
+            return 0;
+        }
+
         /// <summary>查询「当前已打开」的游戏窗口里最近打开的那个；没开游戏返回 IntPtr.Zero。</summary>
         public static IntPtr FindMostRecentOpenWindow(IWindowManager windowManager)
         {

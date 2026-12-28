@@ -12,7 +12,7 @@ namespace NG_bear.core.Capture
 
     /// <summary>
     /// 截图运行参数：后续所有取帧（FrameHub / 测试捕获 / 多开预览）共享同一份设置。
-    /// 持久化到 %AppData%\NG_bear\capture_settings.json，修改后立即对下一次截图生效。
+    /// 持久化到 %AppData%\NG_bear\config\capture_settings.json，修改后立即对下一次截图生效。
     /// </summary>
     public sealed class CaptureSettings
     {

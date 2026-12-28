@@ -10,9 +10,10 @@
             BorderBrush="{StaticResource AppMapCanvasBorderBrush}"
             BorderThickness="{StaticResource AppBorderThicknessDefault}"
             ClipToBounds="True">
-        <!-- 地图内容层：滚轮 1x-5x 缩放，按住左键拖动。
-             RenderTransformOrigin 锁在左下角，1x 时地图左下角和边框左下角重合 -->
-        <Grid RenderTransformOrigin="0,1">
+        <Grid>
+            <!-- 地图内容层：滚轮 1x-5x 缩放，按住左键拖动。
+                 RenderTransformOrigin 锁在左下角，1x 时地图左下角和边框左下角重合 -->
+            <Grid RenderTransformOrigin="0,1">
             <Grid.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="MapScale" ScaleX="1" ScaleY="1" />
@@ -121,6 +122,26 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </Grid>
+
+            <!-- 缩放倍率：鼠标在地图上停留或滚轮缩放时出现在左上角，鼠标离开后隐藏。
+                 字号 18 / Bold 是刻意大于正文字号：地图底图较亮，倍率需要一眼看清 -->
+            <Border x:Name="ZoomBadge"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    Margin="14"
+                    Padding="16,7"
+                    Background="{StaticResource AppBannerOverlayBrush}"
+                    BorderBrush="{StaticResource AppBorderBrush}"
+                    BorderThickness="{StaticResource AppBorderThicknessDefault}"
+                    CornerRadius="{StaticResource AppCornerRadiusPill}"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False">
+                <TextBlock x:Name="ZoomText"
+                           FontSize="20"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource AppTextPrimaryBrush}" />
+            </Border>
         </Grid>
     </Border>
 </UserControl>

@@ -1,0 +1,69 @@
+<ui:FluentWindow x:Class="NG_bear.Views.Windows.ScriptEditorWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:NG_bear.Views.Controls"
+                 Title="脚本编辑器"
+                 Width="1180" Height="860"
+                 MinWidth="900" MinHeight="620"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 Background="Transparent"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 FontSize="{StaticResource AppFontSizeBody}">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="脚本编辑器" />
+
+        <!-- 脚本信息 + 保存 / 运行 -->
+        <Border Grid.Row="1" Style="{StaticResource AppCardBorder}" Margin="16,0,16,0" Padding="14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <ui:TextBox x:Name="NameBox" ClearButtonEnabled="False" FontWeight="SemiBold"
+                                PlaceholderText="脚本名称"
+                                Text="{Binding ScriptName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ui:TextBox Margin="0,8,0,0" ClearButtonEnabled="False"
+                                PlaceholderText="脚本说明（可留空）"
+                                Text="{Binding ScriptDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource AppCaptionText}"
+                               Text="点击“添加步骤”开始组合操作；每个步骤都可以单独设置。" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Content="保存" Margin="0,0,8,0" Click="OnSaveClick" />
+                    <ui:Button x:Name="RunButton" Content="运行" Appearance="Primary" Click="OnRunClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="16,12,16,14">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <controls:ScriptBlockEditor x:Name="BlockEditor" Grid.Row="0" />
+
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="2,8,0,0">
+                <TextBlock Text="{Binding StatusText}"
+                           Style="{StaticResource AppCaptionText}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="CaptureHint" Visibility="Collapsed" Margin="14,0,0,0"
+                           Foreground="{StaticResource AppAccentBrush}"
+                           Text="请按下要绑定的按键（Esc 取消）" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</ui:FluentWindow>

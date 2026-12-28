@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 using NG_bear.Views.Assets;
 
@@ -30,6 +31,14 @@ namespace NG_bear.Views.Controls
         private const double PathThickness = 4.0;
 
         private double _zoom = MinZoom;
+
+        // 缩放倍率浮层：鼠标停留超过这个时长才显示，快速划过时不闪
+        private const int ZoomBadgeHoverDelayMs = 220;
+
+        private readonly DispatcherTimer _zoomBadgeTimer = new()
+        {
+            Interval = TimeSpan.FromMilliseconds(ZoomBadgeHoverDelayMs)
+        };
 
         // 拖动状态：起点和按下时的平移量
         private bool _panning;
@@ -106,6 +115,9 @@ namespace NG_bear.Views.Controls
             set => SetValue(SelectedWaypointIdProperty, value);
         }
 
+        /// <summary>缩放倍率变化（1x~5x）；外部需要跟随显示时可订阅。</summary>
+        public event Action<double>? ZoomChanged;
+
         public ObservableCollection<WaypointDisplay> DisplayWaypoints { get; } = new();
 
         public WaypointMapControl()
@@ -128,6 +140,25 @@ namespace NG_bear.Views.Controls
             MouseLeftButtonUp += OnMouseLeftButtonUp;
             MouseMove += OnMouseMove;
             LostMouseCapture += (_, _) => EndPan();
+
+            // 鼠标每次经过地图都显示一次倍率；停够 220ms 才出，快速划过不闪
+            MouseEnter += (_, _) =>
+            {
+                _zoomBadgeTimer.Stop();
+                _zoomBadgeTimer.Start();
+            };
+
+            MouseLeave += (_, _) =>
+            {
+                _zoomBadgeTimer.Stop();
+                HideZoomBadge();
+            };
+
+            _zoomBadgeTimer.Tick += (_, _) =>
+            {
+                _zoomBadgeTimer.Stop();
+                ShowZoomBadgeNow();
+            };
         }
 
         private static void OnWorldNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -258,7 +289,32 @@ namespace NG_bear.Views.Controls
             SetTranslate(
                 anchor.X - contentX * zoom,
                 anchor.Y - h - (contentY - h) * zoom);
+
+            ShowZoomBadge();
+            ZoomChanged?.Invoke(_zoom);
         }
+
+        /// <summary>滚轮缩放时立即显示倍率，不等悬停计时。</summary>
+        private void ShowZoomBadge()
+        {
+            _zoomBadgeTimer.Stop();
+            ShowZoomBadgeNow();
+        }
+
+        private void ShowZoomBadgeNow()
+        {
+            ZoomText.Text = FormatZoom(_zoom);
+            ZoomBadge.Visibility = Visibility.Visible;
+        }
+
+        private void HideZoomBadge()
+        {
+            _zoomBadgeTimer.Stop();
+            ZoomBadge.Visibility = Visibility.Collapsed;
+        }
+
+        /// <summary>倍率文案：1x 显示 ×1，其余最多两位小数。</summary>
+        private static string FormatZoom(double zoom) => $"×{zoom:0.##}";
 
         private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
@@ -318,6 +374,8 @@ namespace NG_bear.Views.Controls
             PathLine.StrokeThickness = PathThickness;
             MapTranslate.X = 0;
             MapTranslate.Y = 0;
+            HideZoomBadge();
+            ZoomChanged?.Invoke(_zoom);
         }
     }
 

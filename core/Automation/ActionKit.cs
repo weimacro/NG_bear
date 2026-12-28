@@ -43,6 +43,15 @@ namespace NG_bear.core.Automation
             Sleep(settleMs);
         }
 
+        /// <summary>后台连按同一个键 count 次（脚本「连按」块用）。</summary>
+        public void RepeatKey(IntPtr hwnd, uint virtualKey, int count, int settleMs = 120)
+        {
+            if (hwnd == IntPtr.Zero || count <= 0) return;
+
+            _input.SendBackgroundKeyRepeat(hwnd, virtualKey, count);
+            Sleep(settleMs);
+        }
+
         /// <summary>
         /// 逐字符输入。
         /// asKeyEvents=true 走 VK + Shift 按键消息（游戏自绘输入框认这个）；

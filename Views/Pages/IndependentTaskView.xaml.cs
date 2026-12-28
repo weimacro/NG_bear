@@ -1,7 +1,10 @@
 using NG_bear.core.Fishing;
+using NG_bear.core.MultiInstance;
+using NG_bear.core.Window;
 using NG_bear.Views.Controls;
 using NG_bear.Views.Dialogs;
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,13 +19,20 @@ namespace NG_bear.Views.Pages
     public partial class IndependentTaskView : UserControl
     {
         private readonly FishingController _fishing;
+        private readonly IWindowManager _windowManager;
+        private readonly GameInstanceManager _instanceManager;
         private bool _settingsExpanded;
 
-        public IndependentTaskView(FishingController fishing)
+        public IndependentTaskView(
+            FishingController fishing,
+            IWindowManager windowManager,
+            GameInstanceManager instanceManager)
         {
             InitializeComponent();
 
             _fishing = fishing;
+            _windowManager = windowManager;
+            _instanceManager = instanceManager;
             _fishing.StatusChanged += OnFishingStatusChanged;
 
             Loaded += (_, _) => SyncUi();
@@ -68,6 +78,10 @@ namespace NG_bear.Views.Pages
                 return;
             }
 
+            // 先确定本次要操作的游戏窗口：多开时由用户选择，取消则不启动
+            IntPtr target = ResolveTargetWindow();
+            if (target == IntPtr.Zero) return;
+
             // 值在控件内部已经夹取到范围内，这里再写回一次以规范显示
             int count = CountSpinner.Value;
             int biteSeconds = BiteTimeoutSpinner.Value;
@@ -80,8 +94,11 @@ namespace NG_bear.Views.Pages
             _fishing.Start(
                 autoCast: true,
                 targetCount: count,
-                biteTimeoutMs: biteSeconds * 1000,
-                reelTimeoutMs: reelSeconds * 1000);
+                options: new FishingOptions
+                {
+                    BiteTimeoutMs = biteSeconds * 1000,
+                    ReelTimeoutMs = reelSeconds * 1000,
+                });
 
             if (!_fishing.IsRunning)
             {
@@ -91,9 +108,50 @@ namespace NG_bear.Views.Pages
                     _fishing.StatusText,
                     MessageDialogButtons.Ok,
                     MessageDialogIcon.Warning);
+
+                SyncUi();
+                return;
             }
 
+            // 启动成功后回到游戏：激活选中的窗口，多开时同步前台实例，
+            // 让 HUD 跟随、取帧与键鼠输入都落在同一个窗口上
+            _windowManager.Activate(target);
+            _instanceManager.SetActiveInstance(target);
+
             SyncUi();
+        }
+
+        /// <summary>
+        /// 选择本次任务要操作的窗口：
+        ///   - 没有游戏窗口：提示先进入游戏，返回 0；
+        ///   - 只有一个：直接用它，不再打扰用户；
+        ///   - 多个（多开）：弹窗让用户选择，取消返回 0。
+        /// </summary>
+        private IntPtr ResolveTargetWindow()
+        {
+            IReadOnlyList<IntPtr> windows = _windowManager.GetAllGameWindows();
+
+            if (windows.Count == 0)
+            {
+                MessageDialog.Show(
+                    Window.GetWindow(this),
+                    "没有找到游戏窗口",
+                    "请先通过官方启动器进入游戏，再启动独立任务。",
+                    MessageDialogButtons.Ok,
+                    MessageDialogIcon.Warning);
+                return IntPtr.Zero;
+            }
+
+            if (!GameWindowSelector.RequiresChoice(windows.Count))
+                return windows[0];
+
+            var picker = new GameWindowPickerWindow(
+                _windowManager, windows, _instanceManager.ActiveInstance?.Hwnd ?? IntPtr.Zero)
+            {
+                Owner = Window.GetWindow(this)
+            };
+
+            return picker.ShowDialog() == true ? picker.SelectedHwnd : IntPtr.Zero;
         }
     }
 }

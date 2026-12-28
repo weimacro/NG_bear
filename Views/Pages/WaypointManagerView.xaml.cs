@@ -1,16 +1,20 @@
 using NG_bear.core.Map;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 using NG_bear.Views.Assets;
+using NG_bear.Views.Controls;
 using NG_bear.Views.Dialogs;
 
 namespace NG_bear.Views.Pages
@@ -23,6 +27,13 @@ namespace NG_bear.Views.Pages
     {
         // 删除提示停留时长：期间可以点撤回
         private const int DeleteToastDurationMs = 5000;
+
+        // 占位块最小高度：拖动的行因虚拟化拿不到容器时用它兜底
+        private const double PlaceholderMinHeight = 34.0;
+
+        // AppListCardItem 的行间距与上下内边距：占位块要顶替被拖走的行，高度换算时扣掉
+        private const double ListCardSpacing = 6.0;
+        private const double ListCardVerticalPadding = 14.0;
 
         private readonly WaypointService _service;
         private readonly WaypointPathService _pathService;
@@ -41,8 +52,14 @@ namespace NG_bear.Views.Pages
         // 多选拖动时整组一起移动；单选时为 null
         private List<WaypointRow>? _dragBatch;
 
-        // 点击行尾「编辑」前记录的多选快照：点击按钮会先让 ListBox 收敛选区
-        private List<WaypointRow>? _editSelectionSnapshot;
+        // 拖动中：列表换成「去掉被拖行 + 一块占位」的工作列表，
+        // 占位块跟着鼠标上下移动，落点就是它最后停留的位置
+        private ObservableCollection<WaypointRow>? _dragWorkingRows;
+        private WaypointRow? _dragPlaceholder;
+        private DragGhostAdorner? _dragGhost;
+        private Vector _dragGrabOffset;
+        private bool _dragInProgress;
+        private bool _dropCommitted;
 
         // 删除提示的倒计时：约 60fps 刷新进度条，时间以 Stopwatch 为准
         private readonly DispatcherTimer _deleteToastTimer;
@@ -129,9 +146,41 @@ namespace NG_bear.Views.Pages
             MapControl.WorldName = worldName;
             MapControl.MapSize = MapWorlds.MapSize(worldName);
             MapControl.Waypoints = waypoints;
-            WaypointList.ItemsSource = BuildRows(waypoints, folders);
+
+            // 重建列表会清空选区，先按 Id 记下当前选中项，重建后重新选中；
+            // 文件夹展开 / 收起后仍能保持「选中哪个文件夹」的状态
+            HashSet<Guid> keep = GetSelectedIds();
+            List<WaypointRow> rows = BuildRows(waypoints, folders);
+            WaypointList.ItemsSource = rows;
+            RestoreSelection(rows, keep);
+
             UpdatePathPreview();
             UpdateMapSelection();
+        }
+
+        /// <summary>当前选中的行对应的 Id（文件夹或标点），用于重建列表后恢复选中</summary>
+        private HashSet<Guid> GetSelectedIds()
+        {
+            var ids = new HashSet<Guid>();
+            foreach (var row in WaypointList.SelectedItems.OfType<WaypointRow>())
+            {
+                if (row.Folder != null) ids.Add(row.Folder.Id);
+                else if (row.Waypoint != null) ids.Add(row.Waypoint.Id);
+            }
+
+            return ids;
+        }
+
+        private void RestoreSelection(List<WaypointRow> rows, HashSet<Guid> ids)
+        {
+            if (ids.Count == 0) return;
+
+            foreach (var row in rows)
+            {
+                Guid? id = row.Folder?.Id ?? row.Waypoint?.Id;
+                if (id is Guid value && ids.Contains(value))
+                    WaypointList.SelectedItems.Add(row);
+            }
         }
 
         /// <summary>选中单个标点时，把 HUD 录制好的路径画到静态地图上</summary>
@@ -150,6 +199,9 @@ namespace NG_bear.Views.Pages
 
         private void OnWaypointSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            // 拖动期间列表被换成工作列表，选区会整体清空，这里不跟随刷新预览
+            if (_dragInProgress) return;
+
             UpdatePathPreview();
             UpdateMapSelection();
         }
@@ -229,6 +281,22 @@ namespace NG_bear.Views.Pages
             Refresh();
         }
 
+        /// <summary>文件夹改名：沿用新建文件夹弹窗，初始值填当前名字</summary>
+        private void OpenRenameFolder(WaypointRow row)
+        {
+            if (row.Folder is not { } folder) return;
+
+            var dialog = new WaypointFolderWindow("重命名文件夹", folder.Name)
+            {
+                Owner = Window.GetWindow(this)
+            };
+
+            if (dialog.ShowDialog() != true) return;
+
+            _service.RenameFolder(folder.Id, dialog.FolderName);
+            Refresh();
+        }
+
         private void OnAddClick(object sender, RoutedEventArgs e)
         {
             if (!(WorldNameCombo.SelectedItem is string worldName) ||
@@ -279,35 +347,44 @@ namespace NG_bear.Views.Pages
             Refresh();
         }
 
-        /// <summary>按下编辑按钮时先记下当前多选，避免 ListBox 收敛选区后丢失批量目标。</summary>
-        private void OnEditButtonPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        /// <summary>顶部「编辑」：单个标点打开编辑窗、多个标点批量修改、单个文件夹改名</summary>
+        private void OnEditSelectedClick(object sender, RoutedEventArgs e)
         {
-            _editSelectionSnapshot = GetSelectedWaypointRows();
+            List<WaypointRow> selected = GetSelectedRows();
+            if (selected.Count == 0)
+            {
+                ShowSelectHint("请先选择一个标点或文件夹。");
+                return;
+            }
+
+            List<WaypointRow> waypoints = selected.Where(r => r.Waypoint != null).ToList();
+            List<WaypointRow> folders = selected.Where(r => r.Folder != null).ToList();
+
+            if (folders.Count == 0 && waypoints.Count == 1)
+            {
+                OpenSingleEdit(waypoints[0]);
+                return;
+            }
+
+            if (folders.Count == 0)
+            {
+                OpenBatchEdit(waypoints);
+                return;
+            }
+
+            if (waypoints.Count == 0 && folders.Count == 1)
+            {
+                OpenRenameFolder(folders[0]);
+                return;
+            }
+
+            ShowSelectHint("一次只能编辑一个文件夹或一组标点：请单独选中一个文件夹，或只选中标点。");
         }
 
-        /// <summary>行尾「编辑」：选中一个走单点编辑，选中多个走批量修改</summary>
-        private void OnEditRowClick(object sender, RoutedEventArgs e)
+        private void OpenSingleEdit(WaypointRow row)
         {
-            List<WaypointRow>? snapshot = _editSelectionSnapshot;
-            _editSelectionSnapshot = null;
+            if (row.Waypoint is not { } waypoint) return;
 
-            if ((sender as FrameworkElement)?.DataContext is not WaypointRow row ||
-                row.Waypoint == null)
-            {
-                return;
-            }
-
-            List<WaypointRow> selected = snapshot ?? GetSelectedWaypointRows();
-            if (!selected.Contains(row))
-                selected = new List<WaypointRow> { row };
-
-            if (selected.Count > 1)
-            {
-                OpenBatchEdit(selected);
-                return;
-            }
-
-            var waypoint = row.Waypoint;
             var dialog = new WaypointEditWindow(
                 _service, waypoint, waypoint.WorldName, waypoint.WorldNumber)
             {
@@ -317,48 +394,75 @@ namespace NG_bear.Views.Pages
             if (dialog.ShowDialog() == true) Refresh();
         }
 
-        /// <summary>顶部删除按钮：删除列表里选中的全部标点，支持一次撤回</summary>
+        /// <summary>
+        /// 顶部删除按钮：标点支持一次撤回；文件夹确认后直接删除，里面的标点回到根目录。
+        /// 混选时先确认文件夹，用户取消就整批不动。
+        /// </summary>
         private void OnDeleteSelectedClick(object sender, RoutedEventArgs e)
         {
-            List<WaypointRow> selected = GetSelectedWaypointRows();
+            List<WaypointRow> selected = GetSelectedRows();
             if (selected.Count == 0)
             {
-                ShowSelectHint();
+                ShowSelectHint("请先选择要删除的标点或文件夹。");
                 return;
             }
 
-            _lastDeletedWaypoints.Clear();
-            foreach (var row in selected)
-            {
-                if (row.Waypoint == null) continue;
+            List<WaypointRow> folders = selected.Where(r => r.Folder != null).ToList();
+            List<WaypointRow> waypoints = selected.Where(r => r.Waypoint != null).ToList();
 
-                _lastDeletedWaypoints.Add(row.Waypoint);
-                _service.Delete(row.Waypoint.Id);
+            if (folders.Count > 0 && !ConfirmDeleteFolders(folders)) return;
+
+            foreach (var row in folders)
+            {
+                _service.DeleteFolder(row.Folder!.Id);
+                _expandedFolders.Remove(row.Folder.Id);
             }
 
-            if (_lastDeletedWaypoints.Count == 0) return;
+            _lastDeletedWaypoints.Clear();
+            foreach (var row in waypoints)
+            {
+                _lastDeletedWaypoints.Add(row.Waypoint!);
+                _service.Delete(row.Waypoint!.Id);
+            }
 
             Refresh();
 
-            ShowDeleteToast(_lastDeletedWaypoints.Count == 1
-                ? $"已删除标点「{_lastDeletedWaypoints[0].Name}」"
-                : $"已删除 {_lastDeletedWaypoints.Count} 个标点");
+            if (_lastDeletedWaypoints.Count > 0)
+            {
+                ShowDeleteToast(_lastDeletedWaypoints.Count == 1
+                    ? $"已删除标点「{_lastDeletedWaypoints[0].Name}」"
+                    : $"已删除 {_lastDeletedWaypoints.Count} 个标点");
+            }
         }
 
-        private void ShowSelectHint()
+        /// <summary>文件夹删除确认：不提供撤回（撤回条只保存标点，恢复文件夹需要重建 Id）</summary>
+        private bool ConfirmDeleteFolders(List<WaypointRow> folders)
+        {
+            string target = folders.Count == 1
+                ? $"文件夹「{folders[0].Folder!.Name}」"
+                : $"{folders.Count} 个文件夹";
+
+            return MessageDialog.Show(
+                Window.GetWindow(this),
+                "删除文件夹",
+                $"删除{target}后，里面的标点会回到根目录，且无法恢复。",
+                MessageDialogButtons.Confirm,
+                MessageDialogIcon.Warning);
+        }
+
+        private void ShowSelectHint(string message)
         {
             MessageDialog.Show(
                 Window.GetWindow(this),
                 "标点",
-                "请先在列表里选择一个标点。");
+                message);
         }
 
         // ===== 列表交互：展开 / 拖动 =====
 
         private void OnListPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            // 行尾编辑按钮等交互控件上的点击不参与拖动；
-            // 同时清掉上一次点击留下的拖动候选，避免按住按钮时误启动拖拽而吞掉 Click
+            // 交互控件上的点击不参与拖动；同时清掉上一次点击留下的拖动候选
             if (IsInteractiveSource(e.OriginalSource))
             {
                 _dragCandidate = null;
@@ -369,11 +473,29 @@ namespace NG_bear.Views.Pages
             var row = GetRowAt(e.GetPosition(WaypointList));
             if (row == null) return;
 
-            // 文件夹点一下就展开 / 收起，不参与选中，也不触发拖动
+            // 占位块只是拖动时的视觉占位，不接收选中
+            if (row.IsPlaceholder)
+            {
+                _dragCandidate = null;
+                _dragBatch = null;
+                e.Handled = true;
+                return;
+            }
+
+            // 文件夹：点一下就展开 / 收起，同时按普通点击规则选中它（Ctrl 多选）
             if (row.IsFolder && row.Folder != null)
             {
+                SelectRow(row);
                 ToggleFolder(row.Folder.Id);
                 e.Handled = true;
+                return;
+            }
+
+            // 只有按住行首把手才允许拖动，普通查看 / 选中不会误触发排序
+            if (!IsGripSource(e.OriginalSource))
+            {
+                _dragCandidate = null;
+                _dragBatch = null;
                 return;
             }
 
@@ -386,15 +508,44 @@ namespace NG_bear.Views.Pages
             _dragCandidate = row;
         }
 
-        /// <summary>当前选中的标点行，按列表里的显示顺序排列</summary>
-        private List<WaypointRow> GetSelectedWaypointRows()
+        /// <summary>
+        /// 点击文件夹行时的选中规则：按住 Ctrl 切换该行，否则收敛为只选这一行。
+        /// 点击事件已被标记 Handled，ListBox 默认的选中逻辑不会再执行。
+        /// </summary>
+        private void SelectRow(WaypointRow row)
+        {
+            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+
+            if (ctrl)
+            {
+                if (WaypointList.SelectedItems.Contains(row))
+                    WaypointList.SelectedItems.Remove(row);
+                else
+                    WaypointList.SelectedItems.Add(row);
+                return;
+            }
+
+            if (WaypointList.SelectedItems.Count == 1 && WaypointList.SelectedItems.Contains(row)) return;
+
+            WaypointList.SelectedItems.Clear();
+            WaypointList.SelectedItems.Add(row);
+        }
+
+        /// <summary>当前选中的行（标点或文件夹），按列表里的显示顺序排列</summary>
+        private List<WaypointRow> GetSelectedRows()
         {
             var selected = new HashSet<WaypointRow>(WaypointList.SelectedItems.OfType<WaypointRow>());
 
             return WaypointList.Items
                 .OfType<WaypointRow>()
-                .Where(r => r.Waypoint != null && selected.Contains(r))
+                .Where(r => !r.IsPlaceholder && selected.Contains(r))
                 .ToList();
+        }
+
+        /// <summary>当前选中的标点行，按列表里的显示顺序排列</summary>
+        private List<WaypointRow> GetSelectedWaypointRows()
+        {
+            return GetSelectedRows().Where(r => r.Waypoint != null).ToList();
         }
 
         private void ToggleFolder(Guid folderId)
@@ -407,7 +558,8 @@ namespace NG_bear.Views.Pages
 
         private void OnListPreviewMouseMove(object sender, MouseEventArgs e)
         {
-            if (e.LeftButton != MouseButtonState.Pressed || _dragCandidate?.Waypoint == null) return;
+            if (_dragInProgress || e.LeftButton != MouseButtonState.Pressed || _dragCandidate?.Waypoint == null)
+                return;
 
             Vector offset = e.GetPosition(null) - _dragStartPoint;
             if (Math.Abs(offset.X) < SystemParameters.MinimumHorizontalDragDistance &&
@@ -420,49 +572,209 @@ namespace NG_bear.Views.Pages
             _dragCandidate = null;
             _dragBatch = null;
 
-            DragDrop.DoDragDrop(WaypointList, payload, DragDropEffects.Move);
+            BeginDrag(payload);
+            try
+            {
+                DragDrop.DoDragDrop(
+                    WaypointList,
+                    new DataObject(typeof(List<WaypointRow>), payload),
+                    DragDropEffects.Move);
+            }
+            finally
+            {
+                EndDrag();
+            }
+        }
+
+        /// <summary>
+        /// 开始拖动：把被拖的行从列表里「拿走」，换上一块同尺寸的占位，
+        /// 再抓一张缩略图跟着鼠标走（类似安卓桌面拖动图标）。
+        /// </summary>
+        private void BeginDrag(List<WaypointRow> dragged)
+        {
+            List<WaypointRow> rows = WaypointList.Items.OfType<WaypointRow>().ToList();
+            Point grab = Mouse.GetPosition(WaypointList);
+            double height = 0;
+            int counted = 0;
+            _dragGrabOffset = new Vector(0, 0);
+
+            foreach (var row in dragged)
+            {
+                if (WaypointList.ItemContainerGenerator.ContainerFromItem(row) is not ListBoxItem container)
+                    continue;
+
+                height += container.ActualHeight;
+                counted++;
+
+                if (counted == 1)
+                {
+                    // 缩略图对齐抓取位置：鼠标按在行的哪里，缩略图就从哪里跟手
+                    Point top = container.TransformToAncestor(WaypointList).Transform(new Point(0, 0));
+                    _dragGrabOffset = grab - top;
+                    _dragGhost = CreateGhost(container);
+                }
+            }
+
+            // 扣掉卡片间距与内边距：占位块本身也在一张卡片里，避免列表高度跳动
+            height = Math.Max(
+                PlaceholderMinHeight,
+                height + ListCardSpacing * (counted - 1) - ListCardVerticalPadding);
+
+            _dragPlaceholder = WaypointRow.CreatePlaceholder(height);
+            _dragWorkingRows = new ObservableCollection<WaypointRow>();
+
+            bool inserted = false;
+            foreach (var row in rows)
+            {
+                if (dragged.Contains(row))
+                {
+                    if (!inserted)
+                    {
+                        _dragWorkingRows.Add(_dragPlaceholder);
+                        inserted = true;
+                    }
+
+                    continue;
+                }
+
+                _dragWorkingRows.Add(row);
+            }
+
+            if (!inserted) _dragWorkingRows.Add(_dragPlaceholder);
+
+            _dropCommitted = false;
+            _dragInProgress = true;
+            WaypointList.ItemsSource = _dragWorkingRows;
+            UpdateGhost(grab);
+        }
+
+        /// <summary>抓取单行当前显示效果作为拖动缩略图</summary>
+        private DragGhostAdorner? CreateGhost(FrameworkElement container)
+        {
+            if (container.ActualWidth < 1 || container.ActualHeight < 1) return null;
+
+            DpiScale dpi = VisualTreeHelper.GetDpi(container);
+            var bitmap = new RenderTargetBitmap(
+                (int)Math.Ceiling(container.ActualWidth * dpi.DpiScaleX),
+                (int)Math.Ceiling(container.ActualHeight * dpi.DpiScaleY),
+                96 * dpi.DpiScaleX,
+                96 * dpi.DpiScaleY,
+                PixelFormats.Pbgra32);
+            bitmap.Render(container);
+            bitmap.Freeze();
+
+            AdornerLayer? layer = AdornerLayer.GetAdornerLayer(WaypointList);
+            if (layer == null) return null;
+
+            var ghost = new DragGhostAdorner(
+                WaypointList, bitmap, new Size(container.ActualWidth, container.ActualHeight));
+            layer.Add(ghost);
+            return ghost;
+        }
+
+        /// <summary>缩略图跟随鼠标：X / Y 都夹在列表内，视觉上只能上下移动</summary>
+        private void UpdateGhost(Point point)
+        {
+            if (_dragGhost == null) return;
+
+            double maxX = Math.Max(0, WaypointList.ActualWidth - _dragGhost.GhostSize.Width);
+            double maxY = Math.Max(0, WaypointList.ActualHeight - _dragGhost.GhostSize.Height);
+
+            _dragGhost.ShowAt(new Point(
+                Math.Clamp(point.X - _dragGrabOffset.X, 0, maxX),
+                Math.Clamp(point.Y - _dragGrabOffset.Y, 0, maxY)));
+        }
+
+        /// <summary>把占位块移到鼠标当前所在的空档：只按行的上下半区判断，不做左右移动</summary>
+        private void UpdatePlaceholder(Point point)
+        {
+            if (_dragPlaceholder == null || _dragWorkingRows == null) return;
+
+            int index = 0;
+            foreach (var row in _dragWorkingRows)
+            {
+                if (row.IsPlaceholder) continue;
+                if (WaypointList.ItemContainerGenerator.ContainerFromItem(row) is not ListBoxItem container) continue;
+
+                Rect bounds = container.TransformToAncestor(WaypointList)
+                    .TransformBounds(new Rect(container.RenderSize));
+                if (point.Y < bounds.Top + bounds.Height / 2) break;
+                index++;
+            }
+
+            int current = _dragWorkingRows.IndexOf(_dragPlaceholder);
+            if (current < 0 || current == index) return;
+
+            _dragWorkingRows.Move(current, index);
         }
 
         private void OnListDragOver(object sender, DragEventArgs e)
         {
-            e.Effects = e.Data.GetDataPresent(typeof(List<WaypointRow>))
-                ? DragDropEffects.Move
-                : DragDropEffects.None;
+            bool acceptable = _dragInProgress && e.Data.GetDataPresent(typeof(List<WaypointRow>));
+            e.Effects = acceptable ? DragDropEffects.Move : DragDropEffects.None;
+
+            if (acceptable)
+            {
+                Point point = e.GetPosition(WaypointList);
+                UpdateGhost(point);
+                UpdatePlaceholder(point);
+            }
+
             e.Handled = true;
         }
 
         private void OnListDrop(object sender, DragEventArgs e)
         {
+            if (_dragWorkingRows == null || _dragPlaceholder == null) return;
             if (e.Data.GetData(typeof(List<WaypointRow>)) is not List<WaypointRow> dragged || dragged.Count == 0)
                 return;
 
-            var target = GetRowAt(e.GetPosition(WaypointList));
-            if (target == null) return;
+            // 落点就是占位块最后停的位置：先去掉占位块，再交给落点计算
+            int insertIndex = _dragWorkingRows.IndexOf(_dragPlaceholder);
+            List<WaypointRow> rows = _dragWorkingRows.Where(r => !r.IsPlaceholder).ToList();
+            DropPlan plan = WaypointDragPlanner.Resolve(rows, insertIndex);
 
-            // 拖到选中项自己身上不算移动
-            var draggedIds = dragged
-                .Where(r => r.Waypoint != null)
-                .Select(r => r.Waypoint!.Id)
-                .ToHashSet();
+            _dropCommitted = true;
 
-            if (target.Waypoint != null && draggedIds.Contains(target.Waypoint.Id)) return;
-
-            if (target.IsFolder && target.Folder != null)
+            if (plan.IntoFolder && plan.FolderId is Guid folderId)
             {
-                // 拖到文件夹上：按显示顺序依次放进该文件夹末尾，并展开它
+                // 放到文件夹行：按显示顺序依次放进该文件夹末尾，并展开它
                 foreach (var row in dragged)
-                    _service.MoveWaypoint(row.Waypoint!.Id, target.Folder.Id, null);
+                    _service.MoveWaypoint(row.Waypoint!.Id, folderId, null);
 
-                _expandedFolders.Add(target.Folder.Id);
+                _expandedFolders.Add(folderId);
             }
-            else if (target.Waypoint != null)
+            else
             {
-                // 拖到某个标点上：按显示顺序依次插到它前面，归属跟随目标所在的文件夹
+                // 插到占位块所在位置，归属跟随该位置后面的标点
                 foreach (var row in dragged)
-                    _service.MoveWaypoint(row.Waypoint!.Id, target.Waypoint.FolderId, target.Waypoint.Id);
+                    _service.MoveWaypoint(row.Waypoint!.Id, plan.FolderId, plan.BeforeWaypointId);
             }
 
+            e.Handled = true;
             Refresh();
+        }
+
+        /// <summary>结束拖动：没有落在列表里（取消 / 拖到别处）就还原成拖动前的列表</summary>
+        private void EndDrag()
+        {
+            if (!_dragInProgress) return;
+
+            _dragInProgress = false;
+
+            if (_dragGhost != null)
+            {
+                AdornerLayer.GetAdornerLayer(WaypointList)?.Remove(_dragGhost);
+                _dragGhost = null;
+            }
+
+            _dragWorkingRows = null;
+            _dragPlaceholder = null;
+
+            bool committed = _dropCommitted;
+            _dropCommitted = false;
+
+            if (!committed) Refresh();
         }
 
         private WaypointRow? GetRowAt(Point point)
@@ -470,6 +782,19 @@ namespace NG_bear.Views.Pages
             return WaypointList.InputHitTest(point) is DependencyObject hit
                 ? GetRowFromElement(hit)
                 : null;
+        }
+
+        /// <summary>点击是否落在拖动把手上（把手上带 Tag="DragGrip"）。</summary>
+        private static bool IsGripSource(object? source)
+        {
+            var current = source as DependencyObject;
+            while (current != null)
+            {
+                if (current is FrameworkElement { Tag: "DragGrip" }) return true;
+                current = VisualTreeHelper.GetParent(current);
+            }
+
+            return false;
         }
 
         /// <summary>判断点击是否落在可交互控件上，避免拖动从按钮开始。</summary>
@@ -565,12 +890,19 @@ namespace NG_bear.Views.Pages
         public WaypointFolder? Folder { get; init; }
         public Waypoint? Waypoint { get; init; }
 
+        // 拖动占位行：拖动期间顶替被「拿走」的行，本身不对应任何数据
+        public bool IsPlaceholder { get; init; }
+        public double PlaceholderHeight { get; init; }
+
         public string IconText { get; init; } = "";
         public ImageSource? IconImage { get; init; }
         public bool HasIconImage => IconImage != null;
         public string Name { get; init; } = "";
         public string Subtitle { get; init; } = "";
         public string Chevron { get; init; } = "";
+
+        // 只有真实标点行显示拖动把手；文件夹和占位行不显示
+        public bool ShowDragGrip => !IsFolder && !IsPlaceholder;
 
         // 缩进：文件夹不缩进，文件夹里的标点缩进一级
         public Thickness RowMargin { get; init; }
@@ -601,6 +933,17 @@ namespace NG_bear.Views.Pages
                 Subtitle = $"X: {waypoint.X}  Y: {waypoint.Y}  Z: {waypoint.Z}",
                 // 文件夹里的标点缩进一级；根部的标点靠空的 chevron 列自然对齐
                 RowMargin = new Thickness(inFolder ? 18 : 0, 0, 0, 0)
+            };
+        }
+
+        /// <summary>拖动占位：高度与被拿走的行一致，其他内容全部留空</summary>
+        public static WaypointRow CreatePlaceholder(double height)
+        {
+            return new WaypointRow
+            {
+                IsPlaceholder = true,
+                PlaceholderHeight = Math.Max(0, height),
+                RowMargin = new Thickness(0)
             };
         }
     }

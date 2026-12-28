@@ -196,7 +196,7 @@
                     <Border Padding="16,10">
                         <TextBlock Style="{StaticResource AppCaptionText}"
                                    TextWrapping="Wrap"
-                                   Text="修改立即生效并保存到 %AppData%\NG_bear\hotkeys.json。" />
+                                   Text="修改立即生效并保存到 %AppData%\NG_bear\config\hotkeys.json。" />
                     </Border>
                 </StackPanel>
             </Border>

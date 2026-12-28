@@ -6,8 +6,7 @@
         SnapsToDevicePixels="True"
         MouseRightButtonDown="OnMouseRightButtonDown">
     <!-- 日志悬浮层的界面部分（UserControl），铺在 UnifiedHudWindow 的根 Canvas 上。
-         参考 BetterGI 的 MaskWindow 思路：整块画布铺满游戏客户区，
-         日志面板是画布上的一个「可拖动控件」，按比例定位，换分辨率也不会跑偏。
+         整块画布铺满游戏客户区，日志面板是画布上的一个「可拖动控件」，按比例定位。
          平时不接收鼠标，点击直接落到下面的游戏上；进入布局编辑后才临时接管鼠标，右键退出。
          显隐 / 尺寸 / 跟随由 HudManager 统一管理。 -->
     <UserControl.Resources>
@@ -15,6 +14,84 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Hud/HudTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- 游戏内日志行：
+                 · 不使用 FormattedText，模块名和时间分开排版；
+                 · 同一模块的连续消息在 code-behind 里合并成一组，模块名只出现一次；
+                 · 普通消息压低存在感，警告 / 错误加粗并加行底色。 -->
+            <DataTemplate x:Key="HudLogLineTemplate">
+                <Border x:Name="Row"
+                        Background="Transparent"
+                        CornerRadius="2"
+                        Padding="0,1,4,1"
+                        Margin="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 级别色条：普通消息很淡，重要消息满色 -->
+                        <Border x:Name="LevelBar"
+                                Grid.Column="0"
+                                Width="2"
+                                Margin="0,1,6,1"
+                                CornerRadius="1"
+                                Background="{StaticResource HudLogInfoBrush}"
+                                Opacity="0.45"/>
+
+                        <StackPanel Grid.Column="1">
+                            <!-- 模块名 + 时间：只在每组的第一条出现，都是低对比度小字 -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ModuleText"
+                                           Grid.Column="0"
+                                           Text="{Binding Module}"
+                                           FontSize="{StaticResource HudFontSizeTiny}"
+                                           Foreground="{StaticResource HudTextMutedBrush}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TimeText"
+                                           Grid.Column="2"
+                                           Text="{Binding TimeText}"
+                                           FontSize="{StaticResource HudFontSizeTiny}"
+                                           Foreground="{StaticResource HudTextMutedBrush}"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <TextBlock x:Name="MessageText"
+                                       Text="{Binding MessageText}"
+                                       FontSize="{StaticResource HudFontSizeBody}"
+                                       Foreground="{StaticResource HudLogInfoBrush}"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Level}" Value="Action">
+                        <Setter TargetName="LevelBar" Property="Background" Value="{StaticResource HudLogActionBrush}"/>
+                        <Setter TargetName="LevelBar" Property="Opacity" Value="0.8"/>
+                        <Setter TargetName="MessageText" Property="Foreground" Value="{StaticResource HudLogActionBrush}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Level}" Value="Warning">
+                        <Setter TargetName="Row" Property="Background" Value="{StaticResource HudLogWarningBackground}"/>
+                        <Setter TargetName="LevelBar" Property="Background" Value="{StaticResource HudLogWarningBrush}"/>
+                        <Setter TargetName="LevelBar" Property="Opacity" Value="1"/>
+                        <Setter TargetName="MessageText" Property="Foreground" Value="{StaticResource HudLogWarningBrush}"/>
+                        <Setter TargetName="MessageText" Property="FontWeight" Value="SemiBold"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Level}" Value="Error">
+                        <Setter TargetName="Row" Property="Background" Value="{StaticResource HudLogErrorBackground}"/>
+                        <Setter TargetName="LevelBar" Property="Background" Value="{StaticResource HudLogErrorBrush}"/>
+                        <Setter TargetName="LevelBar" Property="Opacity" Value="1"/>
+                        <Setter TargetName="MessageText" Property="Foreground" Value="{StaticResource HudLogErrorBrush}"/>
+                        <Setter TargetName="MessageText" Property="FontWeight" Value="Bold"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -23,31 +100,21 @@
         <ctrl:OverlayPanel x:Name="LogPanel"
                            LayoutKey="LogPanel"
                            MinWidth="220" MinHeight="90">
-            <Border Style="{StaticResource HudOverlayPanelBorder}">
-                <Grid Margin="9,6,9,6">
+            <Border Style="{StaticResource HudLogPanelBorder}">
+                <Grid Margin="7,4,7,5">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- 标题行：编辑时右侧给出退出提示 -->
-                    <Grid Grid.Row="0" Margin="0,0,0,4">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="TitleText"
-                                   Grid.Column="0"
-                                   Text="运行日志"
-                                   FontSize="{StaticResource HudFontSizeSmall}"
-                                   Foreground="{StaticResource HudTextDimBrush}"
-                                   VerticalAlignment="Center"/>
-                        <TextBlock x:Name="EditHint"
-                                   Grid.Column="1"
-                                   Text="拖动调整 · 右键菜单"
-                                   Style="{StaticResource HudEditHintText}"
-                                   Visibility="Collapsed"/>
-                    </Grid>
+                    <!-- 普通状态没有标题栏；只有布局编辑时才出现一行退出提示 -->
+                    <TextBlock x:Name="EditHint"
+                               Grid.Row="0"
+                               Text="拖动调整 · 右键菜单"
+                               HorizontalAlignment="Right"
+                               Margin="0,0,0,2"
+                               Style="{StaticResource HudEditHintText}"
+                               Visibility="Collapsed"/>
 
                     <!-- 日志主体：不可点击，滚轮 / 点击都穿透给游戏；新日志自动滚到底 -->
                     <ScrollViewer x:Name="LogScrollViewer"
@@ -56,18 +123,8 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   IsHitTestVisible="False"
                                   Focusable="False">
-                        <ItemsControl ItemsSource="{Binding Logs}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding FormattedText}"
-                                               Foreground="{Binding Color}"
-                                               FontFamily="{StaticResource HudMonoFontFamily}"
-                                               FontSize="{StaticResource HudFontSizeBody}"
-                                               TextWrapping="Wrap"
-                                               Margin="0,1"/>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <ItemsControl x:Name="LogItems"
+                                      ItemTemplate="{StaticResource HudLogLineTemplate}"/>
                     </ScrollViewer>
                 </Grid>
             </Border>

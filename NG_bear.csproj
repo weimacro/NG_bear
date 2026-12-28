@@ -15,6 +15,8 @@
     <Version>0.1.0</Version>
     <Product>NG_bear</Product>
     <AssemblyTitle>NG_bear</AssemblyTitle>
+    <!-- 程序图标与安装包共用同一份 ico，避免两处图标不一致 -->
+    <ApplicationIcon>installer\assets\installer_icon.ico</ApplicationIcon>
     <Company>NG_bear</Company>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

@@ -119,7 +119,8 @@ namespace NG_bear.core
             LoginScreenMonitor loginScreenMonitor,
             ChatWindowMonitor chatWindowMonitor,
             NotificationService notificationService,
-            FishingController fishingController)
+            FishingController fishingController,
+            ScriptEditorViewModel scriptEditor)
         {
             _viewModel = viewModel;
             _mapViewModel = mapViewModel;
@@ -161,7 +162,7 @@ namespace NG_bear.core
             _consoleCoordinator = new HudConsoleCoordinator(
                 windowManager, hotkeyService, logService,
                 () => TrackedHwnd, () => IsLogEditMode, CurrentRadarSize,
-                fishingController);
+                fishingController, scriptEditor);
             _consoleCoordinator.SectionEnabledChanged += OnConsoleSectionEnabledChanged;
             _consoleCoordinator.RadarSizeRequested += OnConsoleRadarSizeRequested;
             _consoleCoordinator.LayoutEditRequested += OnConsoleLayoutEditRequested;
@@ -581,9 +582,6 @@ namespace NG_bear.core
 
             var transition = _hudWindow.AccountHud.Transition;
             if (!transition.IsVisible || transition.IsHiding) return;
-
-            // 如果编辑弹窗还开着，强制关掉（放弃未保存的修改）
-            _viewModel.ForceCloseDialog();
 
             // 窗口切换（Alt+Tab / 切到别的窗口）不播动画，直接收起；
             // 登录界面消失这类状态变化才播 300ms 内的收起动画

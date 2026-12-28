@@ -25,7 +25,7 @@ namespace NG_bear.core.Platform
     /// <summary>
     /// 全局热键配置：默认按键、用户修改、持久化与变更通知。
     /// 各窗口注册热键时读取这里的组合键，并在 Changed 后重新注册。
-    /// 配置文件：%AppData%\NG_bear\hotkeys.json。
+    /// 配置文件：%AppData%\NG_bear\config\hotkeys.json（由 AppPaths 统一给出）。
     /// </summary>
     public static class HotkeySettings
     {
@@ -45,10 +45,7 @@ namespace NG_bear.core.Platform
         /// <summary>任意热键被修改后触发；监听者据此重新注册。</summary>
         public static event Action? Changed;
 
-        private static string SettingsPath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "NG_bear",
-            "hotkeys.json");
+        private static string SettingsPath => AppPaths.Current.HotkeysFile;
 
         /// <summary>取某个功能的当前热键；返回副本，调用方不能直接改内部数组。</summary>
         public static int[] Get(HotkeyAction action)

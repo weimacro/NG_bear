@@ -9,7 +9,7 @@ namespace NG_bear.core.Map
 {
     /// <summary>
     /// 标点 / 收纳文件夹的增删改查与本地持久化。
-    /// 单例注册（见 App.xaml.cs），文件放在 %AppData%\NG_bear\：
+    /// 单例注册（见 App.xaml.cs），文件随构建复制到安装目录 Assets\：
     ///   waypoints.json          —— 标点列表
     ///   waypoint_folders.json   —— 收纳文件夹（单独一个文件，兼容旧版只有标点的数据）
     /// 文件被外部直接编辑时会自动重新加载，并触发 <see cref="Changed"/>。

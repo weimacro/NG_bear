@@ -13,8 +13,9 @@ namespace NG_bear.Views.Controls
     public static class SmoothScrollBehavior
     {
         private const double ReferenceFrameMs = 1000.0 / 60.0; // 插值系数对应的基准帧长
-        private const double WheelSensitivity = 0.27; // 每单位滚轮增量对应的像素
-        private const double Interpolation = 0.35;    // 每个基准帧向目标逼近的比例
+        private const double PixelsPerLine = 16.0;    // 系统「每次滚动行数」换算成像素时的单行高度
+        private const double Interpolation = 0.2;     // 每个基准帧向目标逼近的比例
+        private const double MaxSpeed = 1500.0;       // 每秒最大滚动像素，防止一次大幅滚轮把内容甩飞
         private const double MinStep = 0.3;           // 小于该距离直接对齐并停止
 
         private static readonly HashSet<ScrollViewer> Attached = new();
@@ -54,7 +55,8 @@ namespace NG_bear.Views.Controls
 
             e.Handled = true;
 
-            double step = -e.Delta * WheelSensitivity;
+            // 一格滚轮对应 Windows「每次滚动行数」设置；高精度滚轮的不足一格增量按比例换算
+            double step = -e.Delta / 120.0 * GetNotchPixels(viewer);
 
             if (!state.Running)
             {
@@ -111,8 +113,23 @@ namespace NG_bear.Views.Controls
             }
 
             double blend = 1 - Math.Pow(1 - Interpolation, elapsedMs / ReferenceFrameMs);
-            state.Current += delta * blend;
+
+            // 单帧位移按真实帧间隔限速：滚轮连击时目标会累积很远，不限制会一下甩到底
+            double maxStep = MaxSpeed * elapsedMs / 1000.0;
+            state.Current += Clamp(delta * blend, -maxStep, maxStep);
             viewer.ScrollToVerticalOffset(Clamp(state.Current, 0, viewer.ScrollableHeight));
+        }
+
+        /// <summary>
+        /// 一格滚轮要滚多少像素：按系统「每次滚动行数」换算；
+        /// 系统设置为「整页滚动」时（-1）用视口高度。
+        /// </summary>
+        private static double GetNotchPixels(ScrollViewer viewer)
+        {
+            int lines = SystemParameters.WheelScrollLines;
+
+            if (lines < 0) return Math.Max(PixelsPerLine, viewer.ViewportHeight);
+            return Math.Max(1, lines) * PixelsPerLine;
         }
 
         private static ScrollViewer? FindNearestViewer(DependencyObject? node)

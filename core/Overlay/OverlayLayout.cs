@@ -31,7 +31,7 @@ namespace NG_bear.core.Overlay
     }
 
     /// <summary>
-    /// 悬浮布局的持久化：key → 比例，保存在 %AppData%\NG_bear\overlay_layout.json。
+    /// 悬浮布局的持久化：key → 比例，保存在 %AppData%\NG_bear\config\overlay_layout.json。
     /// 以后新增悬浮面板只要给一个 LayoutKey，不用再写读写代码。
     /// </summary>
     public class OverlayLayoutStore

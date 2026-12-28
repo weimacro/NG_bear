@@ -1,7 +1,8 @@
 <UserControl x:Class="NG_bear.Views.Pages.RealtimeTriggerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:NG_bear.Views.Controls">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
@@ -9,7 +10,7 @@
 
             <StackPanel Margin="{StaticResource AppPageHeaderMargin}">
                 <TextBlock Text="实时触发" Style="{StaticResource AppPageTitleText}" />
-                <TextBlock Text="在辅助运行期间自动响应的任务；开关状态会跨程序重启保留。"
+                <TextBlock Text="在辅助运行期间自动响应的任务；开关状态与参数修改后立即保存，跨程序重启保留。"
                            Style="{StaticResource AppCaptionText}"
                            Margin="{StaticResource AppPageHeaderTitleMargin}" />
             </StackPanel>
@@ -17,7 +18,10 @@
             <!-- 半自动钓鱼：玩家自己抛竿，程序负责上钩识别 / 收杆，开关常驻 -->
             <Border Style="{StaticResource AppCardBorder}" Padding="0">
                 <StackPanel>
-                    <Grid Height="{StaticResource AppCardRowHeight}" Margin="16,0">
+                    <Grid Height="{StaticResource AppCardRowHeight}"
+                          Margin="16,0"
+                          Background="Transparent"
+                          MouseLeftButtonUp="OnHeaderClick">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -41,12 +45,78 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
 
-                        <CheckBox x:Name="SemiAutoSwitch"
-                                  Grid.Column="2"
-                                  VerticalAlignment="Center"
-                                  Style="{StaticResource AppSwitchCheckBox}"
-                                  Click="OnSwitchClick" />
+                        <StackPanel Grid.Column="2"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <CheckBox x:Name="SemiAutoSwitch"
+                                      Style="{StaticResource AppSwitchCheckBox}"
+                                      Click="OnSwitchClick" />
+                            <ui:SymbolIcon x:Name="SettingsChevron"
+                                           Symbol="ChevronDown24"
+                                           FontSize="{StaticResource AppIconSizeSmall}"
+                                           Margin="10,0,0,0"
+                                           VerticalAlignment="Center"
+                                           RenderTransformOrigin="0.5,0.5"
+                                           Foreground="{StaticResource AppTextSecondaryBrush}">
+                                <ui:SymbolIcon.RenderTransform>
+                                    <RotateTransform x:Name="SettingsChevronRotate" />
+                                </ui:SymbolIcon.RenderTransform>
+                            </ui:SymbolIcon>
+                        </StackPanel>
                     </Grid>
+
+                    <!-- 参数区：默认收起，展开后可调整半自动监测的两个超时 -->
+                    <StackPanel x:Name="SettingsPanel" Visibility="Collapsed">
+                        <Border Style="{StaticResource AppDividerBorder}" />
+
+                        <Grid Margin="16,12,16,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- 上钩超时 -->
+                            <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                                <TextBlock Text="上钩超时"
+                                           Style="{StaticResource AppBodyText}"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="抛竿后超过该时间仍未上钩则判定失败，单位秒。"
+                                           Style="{StaticResource AppCaptionText}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <controls:NumberSpinner x:Name="BiteTimeoutSpinner"
+                                                    Grid.Row="0" Grid.Column="1"
+                                                    Minimum="3"
+                                                    Maximum="300"
+                                                    Value="30"
+                                                    VerticalAlignment="Center" />
+
+                            <Border Grid.Row="1" Grid.ColumnSpan="2"
+                                    Style="{StaticResource AppDividerBorder}"
+                                    Margin="0,10" />
+
+                            <!-- 收杆超时 -->
+                            <StackPanel Grid.Row="2" VerticalAlignment="Center">
+                                <TextBlock Text="收杆超时"
+                                           Style="{StaticResource AppBodyText}"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="上钩后持续收杆超过该时间仍未完成则判定失败，单位秒。"
+                                           Style="{StaticResource AppCaptionText}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <controls:NumberSpinner x:Name="ReelTimeoutSpinner"
+                                                    Grid.Row="2" Grid.Column="1"
+                                                    Minimum="3"
+                                                    Maximum="300"
+                                                    Value="20"
+                                                    VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </StackPanel>

@@ -70,7 +70,9 @@ $version = @($csproj.Project.PropertyGroup | ForEach-Object { $_.Version } | Whe
 if (-not $version) { Fail "NG_bear.csproj 中没有 <Version>，无法确定发布版本。" }
 Write-Host ("版本：v" + $version)
 
-if (Get-Process -Name 'NG_bear' -ErrorAction SilentlyContinue) {
+# 只用进程名判断会把已退出但进程对象残留的僵尸项也算在内，需再排除 HasExited 的实例
+$runningBear = @(Get-Process -Name 'NG_bear' -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited })
+if ($runningBear.Count -gt 0) {
     Fail "NG_bear 正在运行，请先退出程序再发布（避免 exe/dll 被占用）。"
 }
 

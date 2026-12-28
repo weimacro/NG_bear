@@ -7,7 +7,7 @@ namespace NG_bear.core.Automation
 {
     /// <summary>
     /// 实时功能启用配置：只保存「用户是否启用」，不保存任务是否正在运行。
-    /// 持久化到 %AppData%\NG_bear\realtime_tasks.json，修改后立即写盘；
+    /// 持久化到 %AppData%\NG_bear\config\realtime_tasks.json，修改后立即写盘；
     /// 辅助停止不会修改这里的值。
     /// </summary>
     public sealed class RealtimeTaskSettings
