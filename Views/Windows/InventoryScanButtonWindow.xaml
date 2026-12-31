@@ -1,0 +1,41 @@
+<Window x:Class="NG_bear.Views.Windows.InventoryScanButtonWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="物品识别按钮"
+        Width="96"
+        SizeToContent="WidthAndHeight"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        Opacity="0"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- 独立顶层浮窗：复用 HUD 主题，样式与标点 HUD 保持一致 -->
+                <ResourceDictionary Source="pack://application:,,,/NG_bear;component/Views/Styles/Hud/HudTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <!-- 检测到背包 / 储物箱界面时贴在面板右侧弹出的「识别」按钮；
+         独立顶层窗口，直接接收鼠标点击（不受统一 HUD 穿透影响） -->
+    <Border x:Name="Panel" Style="{StaticResource HudAccentPanelBorder}" Padding="3">
+        <Button x:Name="ScanButton"
+                Content="识别"
+                Style="{StaticResource HudOverlayButton}"
+                Height="34"
+                MinWidth="88"
+                Padding="10,0"
+                FontSize="15"
+                FontWeight="SemiBold"
+                Click="OnScanClick" />
+    </Border>
+</Window>

@@ -1,6 +1,7 @@
 using NG_bear.core.Logging;
 using NG_bear.core.Fishing;
 using NG_bear.core.Hud;
+using NG_bear.core.Inventory;
 using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Overlay;
@@ -66,6 +67,9 @@ namespace NG_bear.core
         // 独立标点 HUD 窗口的创建、贴靠、收放
         private readonly WaypointHudCoordinator _waypointHud;
 
+        // 物品识别「识别」浮窗的创建、定位、收放
+        private readonly InventoryOverlayCoordinator _inventoryOverlay;
+
         // 独立的 HUD 控制台（F6 唤出，居中显示，跟随主 HUD 一起收放）
         private readonly HudConsoleCoordinator _consoleCoordinator;
 
@@ -120,6 +124,7 @@ namespace NG_bear.core
             ChatWindowMonitor chatWindowMonitor,
             NotificationService notificationService,
             FishingController fishingController,
+            InventoryRecognitionService inventoryRecognition,
             ScriptEditorViewModel scriptEditor)
         {
             _viewModel = viewModel;
@@ -153,6 +158,10 @@ namespace NG_bear.core
             _waypointHud = new WaypointHudCoordinator(
                 windowManager, waypointService, waypointPathService, hotkeyService,
                 () => _follower.TrackedHwnd, notificationService);
+
+            // 物品识别的「识别」浮窗：跟随主 HUD 生命周期，由物品识别服务的检测结果驱动显隐
+            _inventoryOverlay = new InventoryOverlayCoordinator(
+                windowManager, inventoryRecognition, () => _follower.TrackedHwnd, logService);
 
             // 功能运行提示统一走主 HUD 顶部的 NotificationHud：
             // HUD 未启动时 _hudWindow 为空，这条订阅是无操作，不会抛异常
@@ -256,7 +265,14 @@ namespace NG_bear.core
 
             // 调整地图面板时先收起标点 HUD，避免挡在面板下方妨碍拖动
             if (enabled)
+            {
                 _waypointHud.HideImmediate();
+                _inventoryOverlay.HideImmediate();
+            }
+            else
+            {
+                _inventoryOverlay.Restore();
+            }
 
             // 编辑时即使前台是自己的主界面也要保持显示
             UpdateHudPositions();
@@ -463,12 +479,16 @@ namespace NG_bear.core
             // 独立的标点 HUD 窗口：和统一 HUD 一起创建，初始隐藏
             _waypointHud.Create(_activeMap, _hudWindow.MapHud);
 
+            // 物品识别的「识别」浮窗：和主 HUD 同一生命周期，初始隐藏
+            _inventoryOverlay.Create();
+
             // 独立的 HUD 控制台：和主 HUD 同一生命周期，初始隐藏
             _consoleCoordinator.Create();
 
             // 位置 / 尺寸立刻对齐客户区
             _follower.Follow();
             _waypointHud.UpdatePlacement();
+            _inventoryOverlay.UpdatePlacement();
             _consoleCoordinator.UpdatePlacement();
 
             // 两个 HUD 初始都是隐藏的，由 UpdateHudPositions 决定何时出现
@@ -603,6 +623,9 @@ namespace NG_bear.core
 
             // 标点 HUD 引用着地图控件，必须先关，否则 MapHud 销毁后它还在监听
             _waypointHud.Close();
+
+            // 物品识别「识别」浮窗：注销前台豁免并销毁
+            _inventoryOverlay.Close();
 
             if (_hudWindow == null) return;
 
@@ -795,6 +818,9 @@ namespace NG_bear.core
             // 标点 HUD 是独立窗口，主窗口的透明带不走它，必须显式收起
             _waypointHud.HideImmediate();
 
+            // 物品识别「识别」浮窗同样独立，切换窗口时收起
+            _inventoryOverlay.HideImmediate();
+
             // 控制台同样跟随主 HUD 一起收起（下次按 F6 再唤出）
             _consoleCoordinator.HideImmediate();
 
@@ -831,6 +857,9 @@ namespace NG_bear.core
             // 标点面板要等地图面板恢复可见后才能贴靠，放在最后单独恢复
             if (waypointWasOpen)
                 _waypointHud.RestoreOpen();
+
+            // 物品识别「识别」浮窗：回到游戏后按当前检测结果重新决定是否显示
+            _inventoryOverlay.Restore();
 
             // 切走前开着的控制台恢复显示，但不抢焦点
             if (consoleWasOpen)
@@ -910,6 +939,7 @@ namespace NG_bear.core
             }
 
             _waypointHud.UpdatePlacement();
+            _inventoryOverlay.UpdatePlacement();
             _consoleCoordinator.UpdatePlacement();
         }
 
@@ -924,6 +954,7 @@ namespace NG_bear.core
         {
             // 拖动游戏窗口期间地图面板也在动，标点 HUD 先收起，松手后重新按 Alt+V 唤出
             _waypointHud.HideImmediate();
+            _inventoryOverlay.HideImmediate();
 
             if (_hudWindow != null)
                 _hudWindow.Opacity = 0;
@@ -942,6 +973,9 @@ namespace NG_bear.core
             UpdateHudPositions();
 
             _hudWindow.Opacity = 1;
+
+            // 拖动结束后重新按当前检测结果决定「识别」浮窗是否显示
+            _inventoryOverlay.Restore();
         }
 
         /// <summary>跟踪句柄变化时拖拽状态作废：HUD 不能一直停在透明状态</summary>
@@ -949,6 +983,7 @@ namespace NG_bear.core
         {
             if (_hudWindow != null)
                 _hudWindow.Opacity = 1;
+            _inventoryOverlay.Restore();
         }
 
         /// <summary>

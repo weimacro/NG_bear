@@ -70,6 +70,9 @@ namespace NG_bear.core.Platform
         /// <summary>半自动钓鱼的时序参数（上钩 / 收杆超时），与实时功能开关分开存放。</summary>
         public string SemiAutoFishingFile => Path.Combine(ConfigDirectory, "semi_auto_fishing.json");
 
+        /// <summary>物品识别参数（识别速度 / 自动识别），实时触发页「物品识别」展开面板使用。</summary>
+        public string InventoryRecognitionFile => Path.Combine(ConfigDirectory, "inventory_recognition.json");
+
         public string NotificationDurationFile => Path.Combine(ConfigDirectory, "notification_duration.txt");
 
         /// <summary>每个插件各自的启用状态，键是插件 DLL 文件名。</summary>
@@ -81,6 +84,9 @@ namespace NG_bear.core.Platform
         // ===== data\ =====
         public string AccountsFile => Path.Combine(DataDirectory, "accounts.json");
         public string WaypointPathsFile => Path.Combine(DataDirectory, "waypoint_paths.json");
+
+        /// <summary>物品账本：背包 / 储物箱最近一次识别结果汇总后的物品清单。</summary>
+        public string InventoryLedgerFile => Path.Combine(DataDirectory, "inventory_ledger.json");
 
         /// <summary>建齐所有目录；可在任意阶段重复调用。</summary>
         public void EnsureDirectories()

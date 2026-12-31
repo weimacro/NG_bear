@@ -93,6 +93,18 @@
     </Content>
   </ItemGroup>
 
+  <!-- 物品识别素材：PC 图标图集整页 PNG（pages/）、图集索引、中文名字典与数量字形模板，
+       构建时复制到输出目录的 Assets/Inventory/，运行期按 BaseDirectory 定位 -->
+  <ItemGroup>
+    <None Remove="Assets\Inventory\**\*" />
+    <Content Include="Assets\Inventory\**\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\Inventory\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
   <!-- 后台兼容 Hook 不进主程序：源码在仓库外的 E:\study\ngbear-hook（C++ 工程 + 插件工程），
        用户把它的产物安装到 plugins\NG_BearHook 后才生效。主程序保持零注入。 -->
 

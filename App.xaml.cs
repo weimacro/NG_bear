@@ -338,12 +338,39 @@ public partial class App : Application
                 paths.SemiAutoFishingFile,
                 sp.GetRequiredService<ILogService>()));
 
-        // 实时任务协调器：把启用配置翻译成辅助生命周期内的半自动任务启停
+        // 物品识别：图标图集（Assets/Inventory，含 PC 图标整页 PNG 与中文名字典）、数量 OCR、
+        // 账本与识别服务。图集在功能启用时才后台加载，关闭时释放内存。
+        string inventoryAssetDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Inventory");
+        builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.InventoryCatalog(
+            System.IO.Path.Combine(inventoryAssetDir, "item_names.json")));
+        builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.InventoryAtlas(
+            inventoryAssetDir,
+            sp.GetRequiredService<ILogService>()));
+        builder.Services.AddSingleton<NG_bear.core.Inventory.InventoryQuantityReader>();
+        builder.Services.AddSingleton<NG_bear.core.Inventory.InventoryScanner>();
+        builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.InventoryOptionsStore(
+            paths.InventoryRecognitionFile,
+            sp.GetRequiredService<ILogService>()));
+        builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.InventoryLedger(
+            paths.InventoryLedgerFile,
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryCatalog>(),
+            sp.GetRequiredService<ILogService>()));
+        builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.InventoryRecognitionService(
+            sp.GetRequiredService<IFrameProvider>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryScanner>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryAtlas>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryOptionsStore>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryLedger>(),
+            sp.GetRequiredService<NG_bear.core.Hud.NotificationService>(),
+            sp.GetRequiredService<ILogService>()));
+
+        // 实时任务协调器：把启用配置翻译成辅助生命周期内的半自动任务启停（含物品识别服务）
         builder.Services.AddSingleton(sp =>
             new RealtimeTaskCoordinator(
                 sp.GetRequiredService<FishingController>(),
                 sp.GetRequiredService<RealtimeTaskSettings>(),
                 sp.GetRequiredService<RealtimeFishingOptions>(),
+                sp.GetRequiredService<NG_bear.core.Inventory.InventoryRecognitionService>(),
                 sp.GetRequiredService<ILogService>()));
 
         // 可选插件宿主：主程序遵守项目规则，不注入、不 hook；
