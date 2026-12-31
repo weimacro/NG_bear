@@ -75,9 +75,15 @@ namespace NG_bear.Views.Windows
                 EmptyHint.Visibility = Visibility.Collapsed;
             }
 
-            SourcesText.Text = summary.Sources.Count == 0
+            string sourcesText = summary.Sources.Count == 0
                 ? "尚未识别：打开背包或储物箱，点击弹出的「识别」按钮（或在实时触发页开启自动识别）。"
                 : string.Join("    ·    ", summary.Sources.Select(s => FormatSource(s, summary.Chests)));
+
+            // 身份不确定 / 快照不完整的观察不计入已确认库存，单独提示
+            if (summary.Pending.Count > 0)
+                sourcesText += $"    待确认观察 {summary.Pending.Count} 次（{summary.PendingTotalQuantity} 件，未计入已确认库存）";
+
+            SourcesText.Text = sourcesText;
 
             FooterText.Text = _service.StatusText;
         }

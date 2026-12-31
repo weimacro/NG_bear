@@ -246,6 +246,8 @@ public partial class App : Application
 
         // 坐标识别器：截图 + OCR 解析游戏内坐标，后续给地图 HUD 用
         builder.Services.AddSingleton<CoordinateRecognizer>();
+        // 玩家坐标共享缓存：坐标轮询写入，物品识别等只读消费者按新鲜度取用（仅作辅助证据）
+        builder.Services.AddSingleton<NG_bear.core.Map.PlayerCoordinateCache>();
 
         // 标点仓储：手动标注的地图点，数据文件随项目维护（Assets/waypoints.json），
         // 构建时复制到输出目录，运行期读写输出目录里的这份
@@ -362,7 +364,8 @@ public partial class App : Application
             sp.GetRequiredService<NG_bear.core.Inventory.InventoryOptionsStore>(),
             sp.GetRequiredService<NG_bear.core.Inventory.InventoryLedger>(),
             sp.GetRequiredService<NG_bear.core.Hud.NotificationService>(),
-            sp.GetRequiredService<ILogService>()));
+            sp.GetRequiredService<ILogService>(),
+            sp.GetRequiredService<NG_bear.core.Map.PlayerCoordinateCache>()));
 
         // 实时任务协调器：把启用配置翻译成辅助生命周期内的半自动任务启停（含物品识别服务）
         builder.Services.AddSingleton(sp =>

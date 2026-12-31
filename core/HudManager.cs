@@ -37,6 +37,7 @@ namespace NG_bear.core
         private readonly ILogService _logService;
         private readonly OverlayLayoutStore _overlayLayoutStore;
         private readonly CoordinatePollingService _coordPolling;
+        private readonly PlayerCoordinateCache _playerCoordinateCache;
         private readonly IOcrEngine _ocrEngine;
         private readonly FrameHub _frameHub;
         private readonly HotkeyService _hotkeyService;
@@ -125,11 +126,13 @@ namespace NG_bear.core
             NotificationService notificationService,
             FishingController fishingController,
             InventoryRecognitionService inventoryRecognition,
+            PlayerCoordinateCache playerCoordinateCache,
             ScriptEditorViewModel scriptEditor)
         {
             _viewModel = viewModel;
             _mapViewModel = mapViewModel;
             _activeMap = mapViewModel;
+            _playerCoordinateCache = playerCoordinateCache;
             _windowManager = windowManager;
             _windowTarget = windowTarget;
             _logService = logService;
@@ -1028,6 +1031,10 @@ namespace NG_bear.core
         /// </summary>
         private void OnCoordinateUpdated(GameInstance instance, CoordinateResult coordinate)
         {
+            // 玩家坐标缓存（仅作箱子身份匹配的辅助证据，不作为身份依据）
+            if (coordinate.IsFound)
+                _playerCoordinateCache.Update(coordinate.WorldName, coordinate.X, coordinate.Y, coordinate.Z);
+
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null) return;
 
