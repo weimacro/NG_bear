@@ -1,0 +1,158 @@
+using NG_bear.core.Inventory;
+using NG_bear.core.Logging;
+using NG_bear.core.Window;
+using NG_bear.Views.Windows;
+using System;
+using System.Drawing;
+using System.Windows.Interop;
+
+namespace NG_bear.core.Hud
+{
+    /// <summary>
+    /// 「识别」浮窗的协调者：创建 / 关闭窗口、跟随物品识别服务的状态显隐、
+    /// 把检测到的面板锚点换算成屏幕坐标并贴着面板右侧摆放。
+    /// HudManager 只决定「什么时候该收起 / 恢复」，窗口与位置细节都留在这里。
+    /// </summary>
+    public sealed class InventoryOverlayCoordinator
+    {
+        private readonly IWindowManager _windowManager;
+        private readonly InventoryRecognitionService _service;
+        private readonly Func<IntPtr> _trackedHwnd;
+        private readonly ILogService _log;
+
+        private InventoryScanButtonWindow? _window;
+
+        // 切走窗口 / 布局编辑 / 拖动游戏窗口期间强制收起，恢复后重新按服务状态判断
+        private bool _suppressed;
+
+        public InventoryOverlayCoordinator(
+            IWindowManager windowManager,
+            InventoryRecognitionService service,
+            Func<IntPtr> trackedHwnd,
+            ILogService log)
+        {
+            _windowManager = windowManager;
+            _service = service;
+            _trackedHwnd = trackedHwnd;
+            _log = log;
+        }
+
+        /// <summary>和统一 HUD 窗口一起创建：先 Show 一次拿句柄、设样式并登记前台豁免，再隐藏。</summary>
+        public void Create()
+        {
+            if (_window != null) return;
+
+            _window = new InventoryScanButtonWindow(_windowManager, _service)
+            {
+                ShowActivated = false,
+            };
+            _window.InitializeHidden();
+
+            IntPtr hwnd = new WindowInteropHelper(_window).Handle;
+            if (hwnd != IntPtr.Zero)
+                _windowManager.RegisterForegroundExempt(hwnd);
+
+            _service.StateChanged += OnServiceStateChanged;
+        }
+
+        /// <summary>关闭窗口并注销前台豁免（必须在统一 HUD 窗口销毁之前调用）。</summary>
+        public void Close()
+        {
+            _service.StateChanged -= OnServiceStateChanged;
+
+            if (_window == null) return;
+
+            IntPtr hwnd = new WindowInteropHelper(_window).Handle;
+            if (hwnd != IntPtr.Zero)
+                _windowManager.UnregisterForegroundExempt(hwnd);
+
+            _window.Close();
+            _window = null;
+        }
+
+        /// <summary>游戏窗口移动 / 界面变化后重新定位（未显示时也会尝试按最新状态显示）。</summary>
+        public void UpdatePlacement() => Refresh();
+
+        /// <summary>立即收起（切走窗口 / 拖动游戏窗口 / 布局编辑时用）。</summary>
+        public void HideImmediate()
+        {
+            _suppressed = true;
+            _window?.HideButton();
+        }
+
+        /// <summary>从其他窗口返回游戏 / 拖动结束后恢复显示判断。</summary>
+        public void Restore()
+        {
+            _suppressed = false;
+            Refresh();
+        }
+
+        private void OnServiceStateChanged()
+        {
+            var window = _window;
+            if (window == null) return;
+
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            if (dispatcher.CheckAccess())
+                Refresh();
+            else
+                dispatcher.BeginInvoke(new Action(Refresh));
+        }
+
+        private void Refresh()
+        {
+            var window = _window;
+            if (window == null) return;
+
+            if (_suppressed || !_service.IsRunning || !_service.TryGetAnchor(out int right, out int top, out int frameWidth, out int frameHeight))
+            {
+                window.HideButton();
+                return;
+            }
+
+            IntPtr hwnd = _trackedHwnd();
+            if (hwnd == IntPtr.Zero)
+            {
+                window.HideButton();
+                return;
+            }
+
+            // 游戏在后台 / 本程序主界面在前台时收起；前台是本程序的 HUD 豁免窗口时保持
+            if (!_windowManager.IsForeground(hwnd) && !_windowManager.IsForegroundExempt())
+            {
+                window.HideButton();
+                return;
+            }
+
+            Rectangle client = _windowManager.GetClientScreenRect(hwnd);
+            if (client.Width <= 0 || client.Height <= 0)
+            {
+                window.HideButton();
+                return;
+            }
+
+            // 检测锚点是捕获帧（客户区物理像素）坐标；与当前客户区尺寸不一致时按比例换算
+            double sx = frameWidth > 0 ? client.Width / (double)frameWidth : 1.0;
+            double sy = frameHeight > 0 ? client.Height / (double)frameHeight : 1.0;
+            double dpi = 1.0;
+            try
+            {
+                dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window).DpiScaleX;
+            }
+            catch
+            {
+                // 窗口尚未完成初始化时按 1.0 处理
+            }
+
+            int gapX = (int)Math.Round(8 * dpi);
+            int offsetY = (int)Math.Round(4 * dpi);
+
+            int x = client.X + (int)Math.Round(right * sx) + gapX;
+            int y = client.Y + (int)Math.Round(top * sy) + offsetY;
+
+            window.ShowAt(_service.IsScanning, x, y);
+        }
+    }
+}

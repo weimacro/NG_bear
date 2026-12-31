@@ -15,6 +15,9 @@ namespace NG_bear.core.Automation
         /// <summary>半自动钓鱼（实时监测）。</summary>
         public const string SemiAutoFishing = "semi_auto_fishing";
 
+        /// <summary>物品识别（检测背包 / 储物箱界面，弹出「识别」按钮或自动识别）。</summary>
+        public const string ItemRecognition = "item_recognition";
+
         private readonly string _path;
         private readonly ILogService _log;
         private readonly object _sync = new();

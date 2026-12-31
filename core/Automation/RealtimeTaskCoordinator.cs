@@ -1,4 +1,5 @@
 using NG_bear.core.Fishing;
+using NG_bear.core.Inventory;
 using NG_bear.core.Logging;
 using System;
 using System.Threading;
@@ -9,7 +10,7 @@ namespace NG_bear.core.Automation
     /// <summary>
     /// 实时功能协调器：把「用户启用配置」翻译成「辅助运行期间的实时任务」。
     ///
-    /// 只负责半自动钓鱼的启停协调，不处理图像识别、截图、输入或 HUD；
+    /// 负责半自动钓鱼与物品识别服务的启停协调，不处理图像识别、截图、输入或 HUD；
     /// Enabled（用户配置）与 TaskRunning（任务运行）严格分离，任何任务结束都不会改写配置。
     /// </summary>
     public sealed class RealtimeTaskCoordinator : IDisposable
@@ -22,6 +23,7 @@ namespace NG_bear.core.Automation
         private readonly FishingController _fishing;
         private readonly RealtimeTaskSettings _settings;
         private readonly RealtimeFishingOptions _fishingOptions;
+        private readonly InventoryRecognitionService _inventory;
         private readonly ILogService _log;
         private readonly object _sync = new();
 
@@ -39,13 +41,16 @@ namespace NG_bear.core.Automation
             FishingController fishing,
             RealtimeTaskSettings settings,
             RealtimeFishingOptions fishingOptions,
+            InventoryRecognitionService inventory,
             ILogService log)
         {
             _fishing = fishing;
             _settings = settings;
             _fishingOptions = fishingOptions;
+            _inventory = inventory;
             _log = log;
             _fishing.StatusChanged += OnFishingStatusChanged;
+            _inventory.StateChanged += RaiseStateChanged;
         }
 
         /// <summary>启用配置或任务运行状态变化；可能来自后台线程（钓鱼 StatusChanged）。</summary>
@@ -88,6 +93,18 @@ namespace NG_bear.core.Automation
                     StopSemiAutoIfRunning();
                 }
             }
+            else if (string.Equals(id, RealtimeTaskSettings.ItemRecognition, StringComparison.OrdinalIgnoreCase))
+            {
+                if (enabled)
+                {
+                    StartInventoryIfEnabled();
+                }
+                else
+                {
+                    _inventory.Stop();
+                    _inventory.ReleaseAtlas();
+                }
+            }
 
             _log.Info("实时任务", $"{(enabled ? "启用" : "关闭")}实时功能：{id}");
             RaiseStateChanged();
@@ -105,6 +122,7 @@ namespace NG_bear.core.Automation
 
             _log.Info("实时任务", "辅助已启动，检查已启用的实时功能");
             TryStartSemiAuto();
+            StartInventoryIfEnabled();
             RaiseStateChanged();
         }
 
@@ -123,8 +141,35 @@ namespace NG_bear.core.Automation
             if (_fishing.IsRunning)
                 _fishing.Stop();
 
+            // 物品识别依赖实时画面：停止检测并释放图集内存（启用配置保留，辅助再次启动时自动恢复）
+            _inventory.Stop();
+            _inventory.ReleaseAtlas();
+
             _lastStartFailed = false;
             RaiseStateChanged();
+        }
+
+        /// <summary>物品识别服务（实时触发页 / 物品清单窗使用）。</summary>
+        public InventoryRecognitionService Inventory => _inventory;
+
+        /// <summary>实时触发页「物品识别」状态文本。</summary>
+        public string GetInventoryStatusText()
+        {
+            if (!_settings.IsEnabled(RealtimeTaskSettings.ItemRecognition))
+                return "功能已关闭。开启后辅助启动时检测背包 / 储物箱界面；辅助未启动也可以提前开启。";
+
+            if (!IsHelperRunning)
+                return "已启用，等待辅助启动。";
+
+            return "已启用，" + _inventory.StatusText;
+        }
+
+        private void StartInventoryIfEnabled()
+        {
+            if (_disposed) return;
+            if (!_settings.IsEnabled(RealtimeTaskSettings.ItemRecognition)) return;
+            if (!IsHelperRunning) return;
+            _inventory.Start();
         }
 
         /// <summary>半自动钓鱼当前的时序参数（已夹取到允许范围）。</summary>
@@ -331,6 +376,7 @@ namespace NG_bear.core.Automation
             }
 
             _fishing.StatusChanged -= OnFishingStatusChanged;
+            _inventory.StateChanged -= RaiseStateChanged;
         }
     }
 }

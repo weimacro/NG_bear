@@ -1,146 +1,354 @@
 # NG_bear
 
-奶块（netcraft）纯视觉辅助工具：截帧 + OpenCV 模板匹配 / PaddleOCR 识别游戏界面，提供账号管理、地图标点、游戏内 HUD、钓鱼自动化与多开主控台。
+<p align="center">
+  <strong>为《奶块》打造的纯视觉游戏辅助工具箱</strong>
+</p>
 
-原则：**主程序零注入**（不注入、不 Hook 游戏进程）。需要后台输入的用户自行安装可选插件
-（`%AppData%\NG_bear\plugins`），插件缺失时相关入口自动隐藏。
+<p align="center">
+  一个让游戏信息更直观、让日常操作更便捷的外置辅助工具。
+</p>
 
-官方启动器（NetcraftLauncher / `updater.exe`）由玩家自行打开；本工具只检测并挂载已经进入游戏的
-`netcraft.exe` 主窗口（类名 `CIrrDeviceWin32`），不拉起启动器，也不识别启动器界面。
+<p align="center">
+  <a href="https://github.com/weimacro/NG_bear">GitHub Repository</a>
+  ·
+  <a href="https://github.com/weimacro/NG_bear/issues">Issues</a>
+  ·
+  <a href="https://github.com/weimacro/NG_bear/releases">Releases</a>
+</p>
 
-## 功能
+---
 
-| 页面 / 模块 | 说明 |
+## 简介
+
+**NG_bear** 是一款面向《奶块》（Netcraft）的 Windows 外置游戏辅助工具箱。
+
+项目通过实时游戏画面捕获、视觉识别和数据处理，将游戏中的信息转化为可理解、可展示、可利用的数据，并通过 HUD、辅助工具和交互功能改善玩家的游戏体验。
+
+NG_bear 不以单一自动化脚本为核心，而是希望成为玩家日常游戏过程中长期使用的辅助工具箱。
+
+我们的目标是让原本需要反复查看、记忆、计算和操作的信息，变得更加直观和便捷。
+
+## 核心理念
+
+NG_bear 采用纯视觉的信息获取方式，不依赖游戏进程内存读取或游戏文件修改。
+
+项目围绕三个层次构建：
+
+| 层次 | 职责 |
 |---|---|
-| 启动（主控台） | 多开实例列表与实时预览：`F9` 唤起主控台并按 5fps 预览所有游戏窗口 |
-| 实时触发 | 半自动钓鱼：辅助运行时自动监测钓鱼画面 |
-| 独立任务 | 全自动钓鱼：可设置钓鱼数量、上钩超时与收杆超时 |
-| 地图标点 | 标点 / 文件夹 / 路径录制、坐标识别与轮询；顶部「编辑 / 删除」作用于选中项，拖动可排序，`Alt+V` 唤出标点 HUD |
-| 账号管理 | 账号添加、行内编辑、批量启动与批量删除；点击行尾「编辑」修改账号 / 密码 / 备注 |
-| 快捷键 | 全局热键可改；默认 `F9` 主控台、`F6` HUD 控制台、`Alt+V` 标点 HUD、`F12` 停止任务 |
-| 插件 | 可选后台输入兼容插件（便携目录 `plugins/` 或 `%AppData%\NG_bear\plugins`），每个插件独立开关 |
-| 设置 | 图像捕获方式等运行参数 |
+| 基础能力 | 游戏画面捕获、图像处理、视觉识别、数据传递和输入接口 |
+| 逻辑组件 | 对识别结果进行分析、计算、状态维护和数据组织 |
+| 功能模块 | 将基础能力和逻辑组件组合成玩家可以直接使用的功能 |
 
-导航顺序为：启动、实时触发、独立任务、地图标点、账号管理、快捷键；插件页仅在检测到插件目录时显示，
-设置固定在导航栏底部。
+这种设计让不同功能可以共享识别能力，减少重复开发，同时保持功能之间的相对独立。
 
-HUD 统一挂在唯一的透明窗口上（账号 / 日志 / 地图），`F6` 打开游戏内 HUD 控制台，
-可单独开关各区块；标点 HUD 是独立窗口，显隐跟随主 HUD。坐标、日志与状态只在
-前台游戏实例上扫描，多开时自动跟随切窗。
+## 功能特性
 
-## 界面规范
+NG_bear 正在围绕游戏信息增强、操作体验优化和辅助工具扩展持续开发。
 
-主窗口与全部正式页面共用一套设计语言：颜色、字体、间距、圆角、控件尺寸统一取自
-`Views/Styles/App/DesignTokens.xaml`，基础控件与组合组件分别在 `Controls.xaml`、`Components.xaml`。
-页面不再单独定义颜色、字号或圆角。
+以下为项目功能方向，具体可用状态以实际发布版本为准。
 
-- 运行程序后按 `Ctrl+Shift+D` 打开组件参考库（颜色、字体、按钮、输入、表格、弹窗等）。
-- 设计语言、BGI 参考映射、截图库与验收清单见 [docs/主窗口UI设计语言与组件规范.md](docs/主窗口UI设计语言与组件规范.md)。
-- 实际渲染截图位于 `docs/ui-reference/`。
+### 游戏信息增强
+
+- **HUD 信息展示**：将识别到的游戏信息以独立 HUD 形式呈现。
+- **实时状态识别**：识别游戏界面及相关状态，为功能提供判断依据。
+- **坐标信息**：获取和展示玩家游戏坐标。
+- **实时地图与标点**：辅助玩家查看位置及管理自定义标点。
+- **多实例监控**：支持对多个游戏实例进行监控。
+
+### 物品与资源管理
+
+- **物品视觉识别**：通过游戏画面识别物品及其数量。
+- **仓库库存管理**：探索通过视觉观察维护箱子库存快照。
+- **材料计算**：辅助整理建筑和合成所需材料。
+- **物品追踪**：围绕物品存取、库存变化和材料需求提供辅助信息。
+
+### 游戏操作辅助
+
+- **钓鱼辅助**：通过视觉识别游戏钓鱼状态，提供相应辅助功能。
+- **快捷操作**：减少部分重复的游戏操作。
+- **账号管理**：提供游戏账号切换相关能力。
+- **功能脚本**：探索由玩家配置和组合的辅助操作。
+
+### 可扩展能力
+
+- 模块化功能设计。
+- 可选功能插件。
+- HUD 与功能相互独立。
+- 为后续识别能力扩展预留接口。
+
+> 注意：以上功能分类包含项目现有能力和规划方向，并不代表所有功能已经完成或在当前发行版本中可用。
+
+## 技术特点
+
+| 技术 | 用途 |
+|---|---|
+| C# / .NET 8 | 核心开发环境 |
+| WPF | Windows 桌面界面 |
+| OpenCV | 图像处理与视觉匹配 |
+| PaddleOCR | 文字识别 |
+| Windows 图形接口 | 游戏窗口捕获及交互 |
+| JSON | 配置和结构化数据存储 |
+
+### 纯视觉识别
+
+NG_bear 通过游戏窗口画面获取信息。
+
+基本工作流程：
+
+```text
+游戏窗口
+    |
+    v
+画面捕获
+    |
+    v
+图像处理与视觉识别
+    |
+    v
+数据分析与逻辑判断
+    |
+    +------> HUD 信息展示
+    |
+    +------> 功能模块
+    |
+    +------> 辅助交互
+```
+
+识别结果是功能模块的数据来源。
+
+功能模块不需要重复实现基础图像捕获和识别能力，从而降低功能开发的重复成本。
+
+### 非侵入式设计
+
+项目的核心程序采用外置视觉识别方案：
+
+- 不读取游戏进程内存。
+- 不修改游戏客户端文件。
+- 不通过修改游戏客户端实现功能。
+- 以游戏窗口画面作为主要信息来源。
+
+部分可选扩展能力可能使用额外的输入兼容方案，具体行为以对应模块说明为准。
+
+纯视觉识别也存在客观限制，例如画面遮挡、分辨率变化、动画干扰和相同画面无法区分等情况。项目会优先保证识别结果的可靠性，而不是在证据不足时强行输出结果。
+
+## 项目架构
+
+项目采用基础能力、逻辑组件、功能模块的分层设计。
+
+```text
+NG_bear
+│
+├── Core
+│   ├── Platform
+│   ├── Window
+│   ├── Capture
+│   ├── Vision
+│   └── Recognition
+│
+├── Logic
+│   ├── State
+│   ├── Data
+│   └── Shared Components
+│
+├── Features
+│   ├── Account
+│   ├── Fishing
+│   ├── Map
+│   ├── HUD
+│   ├── Warehouse
+│   └── Automation
+│
+├── Plugins
+│   └── Optional Extensions
+│
+└── UI
+    ├── Main Window
+    ├── Settings
+    └── Feature Console
+```
+
+以上为职责示意图，不代表当前仓库的实际目录结构。
+
+项目开发遵循以下原则：
+
+1. 基础能力优先复用。
+2. 识别器负责识别，状态管理负责状态维护。
+3. 功能模块只处理自身业务。
+4. 避免为简单功能引入不必要的抽象。
+5. 优先保证代码可读性和局部可维护性。
 
 ## 运行环境
 
-- Windows 10 / 11 x64，.NET 8 桌面运行时（自包含发布版免装运行时）
-- 默认以普通权限启动；只有插件 / 跨进程注入才需要管理员
-- 游戏以管理员运行并处于前台时，UIPI 可能使普通权限进程读不到按键，此时可单独以管理员身份
-  重启本程序；启动日志会记录本程序与游戏进程的完整性级别，便于排查
+当前项目面向 Windows 平台。
 
-## 构建、测试与发布
+开发环境：
 
-```powershell
-dotnet build NG_bear.csproj -p:Platform=x64
-scripts/run-tests.ps1                  # 单元测试 + 报告（tests/reports/latest.md）
-scripts/publish-release.ps1            # Release 构建 → 测试 → 自包含发布 → MicaSetup 安装包
+- Windows 10 / Windows 11
+- .NET 8 SDK
+- Visual Studio 2022 或兼容的 .NET IDE
+- 支持项目所需的原生依赖及运行环境
+
+具体依赖版本以项目配置文件为准。
+
+## 安装与运行
+
+### 方式一：使用发行版本
+
+前往 [Releases](https://github.com/weimacro/NG_bear/releases) 查看可用发行版本。
+
+如果项目尚未提供正式发行包，请使用源码构建方式。
+
+### 方式二：从源码构建
+
+克隆项目：
+
+```bash
+git clone https://github.com/weimacro/NG_bear.git
+cd NG_bear
 ```
 
-- 版本唯一来源：`NG_bear.csproj` 的 `<Version>`，升级只改这一处
-- 发布脚本支持 `-SkipTests`（会醒目警告）与 `-SkipInstaller`（只出发布目录）
-- 安装包使用 MicaSetup 编译，需要 Visual Studio 2022+ 的 MSBuild
-- 提交前要求：`dotnet build` 0 警告 + `run-tests.ps1` 全绿
+检查 .NET SDK：
 
-## 代码地图
-
-```
-core/
- ├─ Platform/   NativeMethods（唯一 P/Invoke）  JsonFile / DataStore<T>（原子 JSON 持久化）
- │              HotkeyService（全局热键唯一轮询）  HotkeySettings（默认键 / 持久化）
- │              ProcessPermissionInfo（进程完整性级别诊断）  VirtualKeys（虚拟键码）
- ├─ Window/     WindowTarget / WindowManager（操作哪个窗口、多开扫描）、GameWindowSelector
- ├─ Capture/    IScreenCapture / BitBltScreenCapture、FrameHub 单帧总线（唯一截图处）、CaptureSettings
- ├─ Vision/     TemplateStore（一图一解码）  TemplateProbe（匹配 + ROI + 多尺度 + 去抖）
- │              RoiMatcher  ScaledTemplateCache  ViewportMetrics
- ├─ StateMachine/ GameStateMachine（状态 + 能力中心）+ StateConfirmation + IGameStateGate
- ├─ Recognition/ LoginScreenMonitor、ChatWindowMonitor、OpenCV 匹配器、PaddleOCR 引擎
- ├─ Automation/  ActionKit（原子动作） Verifier（回读断言） Recipe + StepRunner（配方执行）
- │              RealtimeTaskCoordinator / RealtimeTaskSettings（实时功能启用开关）
- ├─ Fishing/     FishingController、FishingModeRecognizer（半自动 / 全自动钓鱼）
- ├─ Account/     AccountStore（账号唯一数据入口）+ JsonAccountRepository + 后台切号
- ├─ Map/         标点 / 文件夹 / 路径、坐标识别与轮询、坐标变化去重
- ├─ MultiInstance/ 多开实例、统一输入出口
- ├─ Hud/         HUD 跟随、显隐策略、标点窗口协调、通知
- ├─ Logging/     按日期 × 分类落盘，界面仅保留最近 200 条
- ├─ Plugins/     可选插件宿主（主程序自身不注入）
- └─ HudManager.cs  HUD 生命周期编排（坐标轮询 / 控制台已抽出为协调器）
-Views/       XAML 与 code-behind（Windows/Pages/Hud/Dialogs/Controls/Converters/Styles/Assets/Dev，见 Views/README.md）
-ViewModels/  页面与 HUD 的数据管家
-tests/       单元测试（不含实机验证）
+```bash
+dotnet --info
 ```
 
-## 扩展规则（新增功能必须遵守）
+还原依赖：
 
-1. **大规模改动先留本地检查点**：跨模块重构、批量样式替换、批量文件迁移等大规模修改前，
-   先在本地 `git commit` 保存一次可回退的检查点（不要求推送远端），确认 `git status`
-   与构建基线后再开始改动。
-2. **不新增 Win32 声明**：需要新 API 时加到 `core/Platform/NativeMethods.cs`，用
-   `using static NG_bear.core.Platform.NativeMethods;` 调用。
-3. **不新增截图循环**：识别判定统一走 `TemplateProbe`（ROI / 多尺度 / 连续帧确认 / 局部跟踪都在里面）；
-   需要新识别服务时先复用现有 Monitor 模式，取帧一律从 `FrameHub` 借。
-4. **不新增 JSON 读写**：持久化统一走 `JsonFile` / `DataStore<T>`（原子写 + 损坏文件隔离 + 热重载）。
-5. **不新增"操作哪个游戏窗口"的判断**：一律用 `IWindowTarget`（跟踪窗口 → 前台实例 → 进程名兜底）。
-6. **不新增手写流程**：动作走 `ActionKit`、断言走 `Verifier`、多步流程组合成 `Recipe` 交给 `StepRunner`；
-   不要散落 `Thread.Sleep` 与"输入后轮询校验"。
-7. **不新增热键轮询**：一律用 `HotkeyService.Register`（全程序只有一个轮询定时器）。
-8. **模板图只从 `TemplateStore` 取**，使用方不得 `Dispose`（仓库统一释放）。
-9. **正式页面不写死视觉值**：颜色、字号、圆角、控件尺寸优先用 `App*` 资源；新增组件样式放入
-   `Views/Styles/App/`，并在组件参考库中补充展示。
-10. **视图文件按 `Views/README.md` 分层放置**；一个 PR 只做一类事，提交时保持构建 0 警告 + 测试全绿。
+```bash
+dotnet restore NG_bear.slnx
+```
 
-## 本地数据（%AppData%\NG_bear）
+构建项目：
 
-由 `core/Platform/AppPaths.cs`（配置中心）统一定位，按用途分目录存放：
+```bash
+dotnet build NG_bear.slnx
+```
 
-| 位置 | 内容 |
-|---|---|
-| `config\hotkeys.json` | 全局热键配置 |
-| `config\capture_settings.json` | 图像捕获设置 |
-| `config\overlay_layout.json` | HUD 面板布局比例 |
-| `config\realtime_tasks.json` | 实时功能启用开关（不保存运行状态） |
-| `config\semi_auto_fishing.json` | 半自动钓鱼时序参数（上钩 / 收杆超时，秒） |
-| `config\notification_duration.txt` | 顶部提示显示秒数 |
-| `config\plugin_states.json` | 每个插件独立的启用开关（键为 DLL 文件名） |
-| `config\plugin_enabled.txt` | 旧版插件总开关（仅作为默认值迁移来源） |
-| `data\accounts.json` | 账号列表（明文密码，仅本机） |
-| `data\waypoint_paths.json` | 标点路径录制数据 |
-| `icons\` | 用户上传的标点图标 |
-| `plugins\` | 可选插件（DLL 直接放目录下） |
-| `logs\` | 按日期 × 分类的日志，保留 7 天 |
-| `debug\` | 识别失败 / 控制台截图 |
+运行程序：
 
-地图标点本体在安装目录 `Assets\waypoints.json` / `waypoint_folders.json`，随构建复制。
-旧版直接放在 `%AppData%\NG_bear` 根目录的配置文件会在首次启动时自动迁移到对应子目录
-（新位置已有文件时保留新文件，不覆盖、不删除）。
+请在 Visual Studio 中打开解决方案，选择实际 WPF 启动项目运行。
 
-损坏的 JSON 会被隔离为 `*.corrupt-<时间戳>`，不会静默清空数据。
+具体启动项目、构建配置和原生依赖要求以当前仓库为准。
 
-## 文档
+## 使用说明
 
-- [docs/主窗口UI设计语言与组件规范.md](docs/主窗口UI设计语言与组件规范.md)：设计 Token、组件规范、BGI 参考映射、截图库与验收清单
-- [docs/开发交接文档.md](docs/开发交接文档.md)：项目全貌、数据获取 / 处理 / 操作三条链路、开发历史与交接清单
-- [docs/AI开发日志.md](docs/AI开发日志.md)：AI 协作上下文、可复用工具箱、常量速查与变更日志
-- [docs/多分辨率与DPI适配方案.md](docs/多分辨率与DPI适配方案.md)：客户区尺度、模板匹配策略、ROI/OCR 像素阈值、DPI 与跨尺寸测试矩阵
-- [Views/README.md](Views/README.md)：视图目录分层与样式字典规则
+NG_bear 是面向《奶块》的外置辅助程序。
 
-## 风险声明
+首次使用建议：
 
-自动化操作可能违反游戏用户协议，账号存在封禁风险；后台输入能力还依赖第三方插件。
-请在了解风险的前提下自行决定是否使用，本项目不对账号损失负责。
+1. 启动 NG_bear。
+2. 启动《奶块》客户端。
+3. 根据实际游戏窗口配置程序。
+4. 检查画面捕获和基础识别是否正常。
+5. 根据需要启用对应功能。
+6. 在功能设置中调整显示和交互选项。
+
+部分功能可能依赖特定游戏界面、识别模板或运行条件。
+
+具体使用说明将逐步整理到项目文档中。
+
+## 开发与测试
+
+项目使用 .NET 工具链进行构建和测试。
+
+构建：
+
+```bash
+dotnet build NG_bear.slnx
+```
+
+运行测试：
+
+```bash
+dotnet test
+```
+
+注意：测试命令的实际适用范围取决于当前仓库是否包含测试项目。
+
+项目开发优先保证：
+
+- 构建稳定。
+- 识别逻辑可验证。
+- 功能边界清晰。
+- 修改范围可控。
+- 不破坏已有功能。
+
+## 开发计划
+
+NG_bear 目前仍处于持续开发阶段。
+
+未来主要围绕以下方向推进：
+
+- [ ] 完善基础视觉识别能力。
+- [ ] 提高游戏状态识别可靠性。
+- [ ] 完善 HUD 信息展示。
+- [ ] 完善仓库与物品库存管理。
+- [ ] 完善建筑材料与合成计算。
+- [ ] 丰富玩家日常使用的辅助工具。
+- [ ] 完善可选功能插件体系。
+- [ ] 优化整体使用体验。
+
+开发计划会根据实际测试、玩家反馈和技术可行性调整。
+
+## 问题反馈
+
+如果你在使用过程中遇到问题，或者有功能建议，欢迎通过 GitHub Issues 提交。
+
+[提交 Bug 或功能建议](https://github.com/weimacro/NG_bear/issues)
+
+建议提交时附带：
+
+- NG_bear 版本。
+- Windows 系统版本。
+- 游戏分辨率及显示缩放。
+- 问题发生的操作步骤。
+- 相关日志或截图。
+- 预期结果与实际结果。
+
+请勿在公开 Issue 中上传账号密码、个人隐私或其他敏感信息。
+
+## 贡献
+
+NG_bear 希望通过实际使用反馈持续改善。
+
+如果你对项目有兴趣，欢迎：
+
+- 提交 Bug。
+- 提出功能建议。
+- 参与问题讨论。
+- 帮助验证不同运行环境。
+- 参与代码改进。
+
+涉及代码提交的贡献方式、分支规范和审核流程，以后续发布的贡献指南为准。
+
+## 项目边界与免责声明
+
+NG_bear 是独立开发的第三方辅助软件，与《奶块》游戏开发及运营方无隶属关系。
+
+本项目不代表游戏官方立场。
+
+玩家应自行了解并遵守游戏的用户协议及相关规则。使用任何辅助功能可能存在相应风险，请根据实际情况合理使用。
+
+本项目的纯视觉设计不代表所有功能在任何环境下都能保证识别正确，也不保证所有扩展模块均适用于所有游戏版本。
+
+## 许可证
+
+请以仓库根目录中的 `LICENSE` 文件为准。
+
+如仓库尚未设置正式许可证，项目代码的使用、修改和再分发权限尚未明确，不应默认视为允许自由复制或商业使用。
+
+## 致谢
+
+NG_bear 的设计与开发参考并吸收了优秀开源项目在视觉识别、模块化设计和桌面应用体验方面的经验。
+
+感谢所有提供测试反馈、问题报告和功能建议的玩家。
+
+---
+
+<p align="center">
+  <strong>NG_bear</strong>
+  <br/>
+  让游戏信息更清晰，让游戏体验更顺手。
+</p>
