@@ -242,6 +242,14 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2027-01-02 仓库分支收敛为仅 main + 上传守卫
+
+- 动机：用户要求「只有指定的分支才能上传至 GitHub 仓库，删除除指定分支外的 git 上传」，并确认指定分支为 `main`。
+- 分支整理：本地 `master` 上两个提交（物品清单/长线扫描/死锁修复、箱子只扫右侧）cherry-pick 到 `origin/main`（7cfded9 Merge PR #1 之上）得到 `2892aa9`、`10ab4db` 并推送；删除远端 `master` 分支与本地 `master` 分支，现远端与本地均只有 `main`。
+- 上传守卫：`git config remote.origin.push refs/heads/main:refs/heads/main`（不带分支的 `git push` 只会推 `main`）；新增本地钩子 `.git/hooks/pre-push`，任何试图推送非 `main` 引用的操作都会被拒绝（钩子在本机 `.git` 内，不随仓库分发）。
+- 验证：`git ls-remote --heads origin` 仅剩 `refs/heads/main`；测试推送其它分支名被 pre-push 拒绝。代码无变化。
+- 回滚：需要恢复时可在 GitHub 设置中改默认分支并重新创建分支；删除 `.git/hooks/pre-push` 与 `git config --unset remote.origin.push` 可解除守卫。
+
 ### 2027-01-02 仓库识别只扫描右侧储物箱，不识别左侧精灵背包
 
 - 动机：用户明确「仓库物品识别时不识别左侧背包，仅扫描识别右侧的箱子」；此前容器界面扫描同时识别左侧「精灵背包」并写入背包快照（会覆盖真正「我的背包」快照、内容变化还会触发无意义重扫）。
