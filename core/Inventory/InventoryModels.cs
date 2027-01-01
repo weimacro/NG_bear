@@ -130,5 +130,7 @@ namespace NG_bear.core.Inventory
         public string SourceText { get; init; } = "";
         public string StacksText { get; init; } = "";
         public string ShareText { get; init; } = "";
+        /// <summary>该物品库存最近一次发生增减的时间（用于「按最新」排序；从未变动过为 DateTime.MinValue）。</summary>
+        public DateTime LastUpdatedAt { get; init; }
     }
 }

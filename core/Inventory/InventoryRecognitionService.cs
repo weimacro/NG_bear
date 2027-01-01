@@ -26,10 +26,12 @@ namespace NG_bear.core.Inventory
     /// </summary>
     public sealed class InventoryRecognitionService : IDisposable
     {
-        /// <summary>界面出现后等待多久再自动识别（毫秒），避免面板开启动画期间截到半透明帧。</summary>
-        private const int AutoScanDelayMs = 250;
-        /// <summary>面板短暂消失的宽限（毫秒）：避免滚动 / 帧抖动把同一箱拆成两个箱号。</summary>
-        private const int ChestSessionGraceMs = 250;
+        /// <summary>空余时长（毫秒）：面板打开 / 画面内容变化后需停稳这么久才自动识别，避免滚动或动画中截到半成品。</summary>
+        private const int AutoScanSettleMs = 450;
+        /// <summary>未退出箱子的宽限（毫秒）：滚动 / 帧抖动导致面板瞬时识别失败时仍视为同一箱、同一会话。</summary>
+        private const int ChestSessionGraceMs = 1000;
+        /// <summary>长线扫描：箱子保持打开、画面停稳满该时长后默认扫描完成（提交已累计的行）。</summary>
+        private const int ChestIdleCompleteMs = 800;
         /// <summary>面板签名变化占比达到该值视为内容变化（滚动 / 物品变动），触发自动重新识别。</summary>
         private const double AutoChangeRatio = 0.05;
         private const int DetectFrameMaxAgeMs = 400;
@@ -62,6 +64,10 @@ namespace NG_bear.core.Inventory
         private ChestMatchResult? _sessionMatch;
         private long _chestMissingSince;        // 面板离开储物箱后的宽限计时起点
         private byte[]? _lastScannedSignature;  // 最近一次识别所用画面的面板签名
+        private byte[]? _currentSignature;      // 画面停稳跟踪：最近一次内容签名
+        private long _signatureSameSince;       // 画面内容（面板签名）保持不变的起点
+        private long _lastChestScanTick;        // 当前储物箱会话最近一次扫描完成时刻
+        private bool _sessionSettledChecked;    // 本轮扫描后是否已做过「停稳默认完成」提交
         private bool _unloadWhenIdle;
         private volatile bool _scanning;
         private volatile string _message = "";
@@ -185,6 +191,10 @@ namespace NG_bear.core.Inventory
                 _sessionMatch = null;
                 _chestMissingSince = 0;
                 _lastScannedSignature = null;
+                _currentSignature = null;
+                _signatureSameSince = 0;
+                _lastChestScanTick = 0;
+                _sessionSettledChecked = false;
                 _observationBuffer.Clear();
                 CancellationToken token = _cts.Token;
                 _loopTask = Task.Run(() => LoopAsync(token));
@@ -211,6 +221,10 @@ namespace NG_bear.core.Inventory
                 _sessionMatch = null;
                 _chestMissingSince = 0;
                 _lastScannedSignature = null;
+                _currentSignature = null;
+                _signatureSameSince = 0;
+                _lastChestScanTick = 0;
+                _sessionSettledChecked = false;
                 _observationBuffer.Clear();
                 if ((InventoryPanelKind)_panel != InventoryPanelKind.None)
                 {
@@ -341,21 +355,64 @@ namespace NG_bear.core.Inventory
             UpdatePanel(panel, right, top, frame.Width, frame.Height);
             UpdateChestSession(panel);
 
-            if (!_options.Current.AutoRecognize) return;
+            long now = Environment.TickCount64;
+            bool auto = _options.Current.AutoRecognize;
+
+            // 持续跟踪画面签名：内容在变化（滚动 / 拿放材料）时把「稳定起点」不断顺延，
+            // 停稳「空余时长」之后才自动识别，避免滚动过程中截到半成品画面
+            byte[]? signature = null;
+            if (auto || panel == InventoryPanelKind.Chest)
+            {
+                signature = _scanner.ComputeSignature(frame, panel);
+                lock (_sync)
+                {
+                    if (_currentSignature == null || InventoryScanner.SignatureChangeRatio(_currentSignature, signature) >= AutoChangeRatio)
+                    {
+                        _currentSignature = signature;
+                        _signatureSameSince = now;
+                    }
+                }
+            }
+
+            // 长线扫描：箱子未关闭且画面在最新位置停稳满「空余时长」→ 默认扫描完成，提交会话累计的行序列
+            if (panel == InventoryPanelKind.Chest)
+            {
+                int commitSession = 0;
+                lock (_sync)
+                {
+                    if (_sessionId != 0 && _chestId > 0 && _lastChestScanTick > 0 && !_scanning && !_sessionSettledChecked)
+                    {
+                        long stableSince = Math.Max(_lastChestScanTick, _signatureSameSince);
+                        if (now - stableSince >= ChestIdleCompleteMs)
+                        {
+                            _sessionSettledChecked = true;
+                            commitSession = _sessionId;
+                        }
+                    }
+                }
+                if (commitSession > 0)
+                    _ledger.TryCommitSessionProgress(commitSession, DateTime.Now, "ScanSettled");
+            }
+
+            if (!auto) return;
             if (_scanning) return;
 
             long openedTick;
+            long sameSince;
             byte[]? lastSignature;
             lock (_sync)
             {
                 openedTick = _panelOpenedTick;
+                sameSince = _signatureSameSince;
                 lastSignature = _lastScannedSignature;
             }
 
-            if (Environment.TickCount64 - openedTick < AutoScanDelayMs) return;
+            // 空余时长：面板刚打开 / 内容刚变化时先不扫，停稳后再扫
+            long settleStart = Math.Max(openedTick, sameSince);
+            if (now - settleStart < AutoScanSettleMs) return;
 
             // 与最近一次识别所用画面比对：内容没变（仍停在原画面）就不重复扫
-            byte[] signature = _scanner.ComputeSignature(frame, panel);
+            if (signature == null) signature = _scanner.ComputeSignature(frame, panel);
             if (lastSignature != null && InventoryScanner.SignatureChangeRatio(lastSignature, signature) < AutoChangeRatio)
                 return;
 
@@ -372,16 +429,20 @@ namespace NG_bear.core.Inventory
             if (panel == InventoryPanelKind.Chest)
             {
                 bool started = false;
+                List<string>? logs = null;
                 lock (_sync)
                 {
                     _chestMissingSince = 0;
                     if (_sessionId == 0 && _cts != null && !_disposed)
                     {
-                        StartChestSessionLocked(Environment.TickCount64);
+                        logs = new List<string>();
+                        StartChestSessionLocked(Environment.TickCount64, logs);
                         started = _sessionId != 0;
                     }
                 }
 
+                // 日志必须在锁外写：LogService 会同步切回 UI 线程，持锁写日志会与 UI 线程读取状态互相等待
+                WriteLogs(logs);
                 if (started) RaiseStateChanged();
                 return;
             }
@@ -403,6 +464,8 @@ namespace NG_bear.core.Inventory
                         _chestId = 0;
                         _sessionMatch = null;
                         _chestMissingSince = 0;
+                        _lastChestScanTick = 0;
+                        _sessionSettledChecked = false;
                     }
                 }
             }
@@ -418,8 +481,9 @@ namespace NG_bear.core.Inventory
         /// 开始一次储物箱打开会话（调用方已持有 _sync）：
         /// 分配 SessionId → 用打开前历史帧构建准星目标观察 → 视觉身份匹配 → 创建会话。
         /// 匹配结论只决定是否关联已有 ChestId；Uncertain 时 ChestId = 0（不合并、不进入已确认库存）。
+        /// 注意：这里只把日志写入 logs 收集，由调用方在释放 _sync 后再真正输出（防止与 UI 线程死锁）。
         /// </summary>
-        private void StartChestSessionLocked(long openTickMs)
+        private void StartChestSessionLocked(long openTickMs, List<string> logs)
         {
             int sessionId = _ledger.AllocateSessionId();
             string observationId = $"Obs_{sessionId:0000}";
@@ -432,16 +496,18 @@ namespace NG_bear.core.Inventory
             _sessionId = sessionId;
             _chestId = chestId;
             _sessionMatch = match;
+            _lastChestScanTick = 0;
+            _sessionSettledChecked = false;
 
-            LogObservation(sessionId, observation);
-            _log.Info("物品识别",
+            logs.Add(FormatObservation(sessionId, observation));
+            logs.Add(
                 $"[ChestRecognition] Session=Session_{sessionId:000} Match={match.OutcomeText} " +
                 $"ChestId={(chestId > 0 ? $"Chest_{chestId:000}" : "-")} Evidence={(match.Evidence.Length > 0 ? match.Evidence : "-")} " +
                 $"Confidence={match.Confidence:0.00} Candidates={(match.Candidates.Count > 0 ? string.Join(",", match.Candidates.Select(c => $"Chest_{c:000}")) : "-")} " +
                 $"InventoryUpdated=false Reason=SessionStarted MatchReason={(match.Reason.Length > 0 ? match.Reason : "-")}");
         }
 
-        private void LogObservation(int sessionId, ChestTargetObservation observation)
+        private static string FormatObservation(int sessionId, ChestTargetObservation observation)
         {
             string player = observation.HasPlayerPosition
                 ? $"{observation.PlayerWorld}({observation.PlayerX},{observation.PlayerY},{observation.PlayerZ})"
@@ -449,11 +515,18 @@ namespace NG_bear.core.Inventory
             string region = observation.RegionWidth > 0
                 ? $"{observation.RegionX},{observation.RegionY},{observation.RegionWidth},{observation.RegionHeight}"
                 : "-";
-            _log.Info("物品识别",
+            return
                 $"[ChestObservation] Session=Session_{sessionId:000} Obs={observation.ObservationId} Frames={observation.SampleFrames} " +
                 $"Confidence={observation.Confidence:0.00} TargetRegion={region} Player={player} " +
                 $"CameraDirection={(observation.CameraDirection.Length > 0 ? observation.CameraDirection : "-")} " +
-                $"Failure={(observation.FailureReason.Length > 0 ? observation.FailureReason : "-")}");
+                $"Failure={(observation.FailureReason.Length > 0 ? observation.FailureReason : "-")}";
+        }
+
+        /// <summary>在锁外输出日志（LogService 可能同步切回 UI 线程）。</summary>
+        private void WriteLogs(List<string>? logs)
+        {
+            if (logs == null) return;
+            foreach (string line in logs) _log.Info("物品识别", line);
         }
 
         private void UpdatePanel(InventoryPanelKind panel, int right, int top, int frameWidth, int frameHeight)
@@ -475,6 +548,8 @@ namespace NG_bear.core.Inventory
                         changed = true;
                         _panelOpenedTick = Environment.TickCount64;
                         _lastScannedSignature = null;
+                        _currentSignature = null;
+                        _signatureSameSince = _panelOpenedTick;
                     }
                 }
             }
@@ -527,17 +602,28 @@ namespace NG_bear.core.Inventory
                 byte[] signature = _scanner.ComputeSignature(lease.Image, panel);
                 int sessionId;
                 int chestId;
+                var startLogs = new List<string>();
                 lock (_sync)
                 {
                     _lastScannedSignature = signature;
                     if (panel == InventoryPanelKind.Chest && _sessionId == 0 && _cts != null && !_disposed)
-                        StartChestSessionLocked(Environment.TickCount64);
+                        StartChestSessionLocked(Environment.TickCount64, startLogs);
                     sessionId = _sessionId;
                     chestId = _chestId;
                 }
+                WriteLogs(startLogs);
 
                 InventoryScanResult result = _scanner.Scan(lease.Image, panel);
                 _ledger.ApplySessionScan(sessionId, result);
+
+                if (panel == InventoryPanelKind.Chest)
+                {
+                    lock (_sync)
+                    {
+                        _lastChestScanTick = Environment.TickCount64;
+                        _sessionSettledChecked = false;
+                    }
+                }
 
                 int kinds;
                 int total;

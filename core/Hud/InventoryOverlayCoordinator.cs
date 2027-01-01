@@ -21,6 +21,7 @@ namespace NG_bear.core.Hud
         private readonly ILogService _log;
 
         private InventoryScanButtonWindow? _window;
+        private InventoryStockHudWindow? _stockWindow;
 
         // 切走窗口 / 布局编辑 / 拖动游戏窗口期间强制收起，恢复后重新按服务状态判断
         private bool _suppressed;
@@ -52,6 +53,17 @@ namespace NG_bear.core.Hud
             if (hwnd != IntPtr.Zero)
                 _windowManager.RegisterForegroundExempt(hwnd);
 
+            // 打开储物箱时显示在游戏画面左侧的「已有库存」HUD
+            _stockWindow = new InventoryStockHudWindow(_windowManager, _service)
+            {
+                ShowActivated = false,
+            };
+            _stockWindow.InitializeHidden();
+
+            IntPtr stockHwnd = new WindowInteropHelper(_stockWindow).Handle;
+            if (stockHwnd != IntPtr.Zero)
+                _windowManager.RegisterForegroundExempt(stockHwnd);
+
             _service.StateChanged += OnServiceStateChanged;
         }
 
@@ -59,6 +71,15 @@ namespace NG_bear.core.Hud
         public void Close()
         {
             _service.StateChanged -= OnServiceStateChanged;
+
+            if (_stockWindow != null)
+            {
+                IntPtr stockHwnd = new WindowInteropHelper(_stockWindow).Handle;
+                if (stockHwnd != IntPtr.Zero)
+                    _windowManager.UnregisterForegroundExempt(stockHwnd);
+                _stockWindow.Close();
+                _stockWindow = null;
+            }
 
             if (_window == null) return;
 
@@ -78,6 +99,7 @@ namespace NG_bear.core.Hud
         {
             _suppressed = true;
             _window?.HideButton();
+            _stockWindow?.HideHud();
         }
 
         /// <summary>从其他窗口返回游戏 / 拖动结束后恢复显示判断。</summary>
@@ -108,28 +130,28 @@ namespace NG_bear.core.Hud
 
             if (_suppressed || !_service.IsRunning || !_service.TryGetAnchor(out int right, out int top, out int frameWidth, out int frameHeight))
             {
-                window.HideButton();
+                HideAll();
                 return;
             }
 
             IntPtr hwnd = _trackedHwnd();
             if (hwnd == IntPtr.Zero)
             {
-                window.HideButton();
+                HideAll();
                 return;
             }
 
             // 游戏在后台 / 本程序主界面在前台时收起；前台是本程序的 HUD 豁免窗口时保持
             if (!_windowManager.IsForeground(hwnd) && !_windowManager.IsForegroundExempt())
             {
-                window.HideButton();
+                HideAll();
                 return;
             }
 
             Rectangle client = _windowManager.GetClientScreenRect(hwnd);
             if (client.Width <= 0 || client.Height <= 0)
             {
-                window.HideButton();
+                HideAll();
                 return;
             }
 
@@ -153,6 +175,29 @@ namespace NG_bear.core.Hud
             int y = client.Y + (int)Math.Round(top * sy) + offsetY;
 
             window.ShowAt(_service.IsScanning, x, y);
+
+            // 已有库存 HUD：仅在储物箱界面打开时显示在游戏画面左侧（面板左边缘之外的空闲区域）
+            if (_stockWindow != null)
+            {
+                if (_service.CurrentPanel == InventoryPanelKind.Chest)
+                {
+                    int stockX = client.X + (int)Math.Round(12 * dpi);
+                    int stockY = client.Y + (int)Math.Round(top * sy);
+                    int minY = client.Y + (int)Math.Round(8 * dpi);
+                    if (stockY < minY) stockY = minY;
+                    _stockWindow.ShowAt(stockX, stockY);
+                }
+                else
+                {
+                    _stockWindow.HideHud();
+                }
+            }
+        }
+
+        private void HideAll()
+        {
+            _window?.HideButton();
+            _stockWindow?.HideHud();
         }
     }
 }

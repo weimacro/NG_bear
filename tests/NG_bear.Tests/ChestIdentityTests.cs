@@ -241,7 +241,7 @@ namespace NG_bear.Tests
 
             File.WriteAllText(path, $$"""
             {
-              "SchemaVersion": 4,
+              "SchemaVersion": 5,
               "Chests": [
                 {
                   "Id": 1, "Label": "储物箱", "IdentityState": "visual", "HasConfirmedSnapshot": true,
@@ -324,7 +324,7 @@ namespace NG_bear.Tests
         }
 
         [Fact]
-        public void T10_IncompleteSnapshot_DoesNotOverwriteComplete_ThenCompletesAfterScroll()
+        public void T10_LongScanSession_CommitsWhenSettledOrClosed()
         {
             var ledger = NewLedger();
             ChestTargetObservation obs = Observation(1);
@@ -334,26 +334,54 @@ namespace NG_bear.Tests
             ledger.EndChestSession(s1);
             Assert.Equal(30, ledger.Summarize().TotalQuantity);
 
-            // 同一箱子，只看到上方两行（末行仍有物品 → 不完整）→ 不覆盖已确认库存
+            // 同一箱子：只看到上方两行（末行仍有物品，未看到箱底空行）→ 扫描时不立即提交，也不产生待确认
             int s2 = OpenSession(ledger, obs, out ChestMatchResult m2, out _);
             Assert.Equal(ChestMatchOutcome.Matched, m2.Outcome);
             Scan(ledger, s2, "items_a.png:10 items_b.png:20 . .", "items_c.png:40 items_d.png:50 . .");
 
             InventoryLedgerSummary mid = ledger.Summarize();
-            Assert.Equal(30, mid.TotalQuantity);                   // 仍是旧完整快照
-            Assert.Single(mid.Pending);
-            Assert.Equal("IncompleteSnapshot", mid.Pending[0].Reason);
-            Assert.False(mid.Pending[0].RowsComplete);
-            Assert.Equal(120, mid.PendingTotalQuantity);
+            Assert.Equal(30, mid.TotalQuantity);                   // 尚未停稳/关箱，先不动已确认快照
+            Assert.Empty(mid.Pending);                             // 长线扫描：中途不产生待确认
 
-            // 继续向下滚动，看到箱底空行 → 会话行序列完整 → 覆盖已确认快照，待确认记录清除
+            // 滚动停下、画面停稳（长线扫描默认完成）→ 提交会话累计行序列
+            Assert.True(ledger.TryCommitSessionProgress(s2, DateTime.Now, "ScanSettled"));
+            Assert.Equal(120, ledger.Summarize().TotalQuantity);   // 10+20+40+50
+            Assert.Empty(ledger.Summarize().Pending);
+            Assert.False(ledger.TryCommitSessionProgress(s2, DateTime.Now, "ScanSettled")); // 无新内容不重复提交
+
+            // 继续向下滚到箱底空行再关箱：仍是同一会话，不重复计数
             Scan(ledger, s2, "items_c.png:40 items_d.png:50 . .", ". . . .");
             ledger.EndChestSession(s2);
 
             InventoryLedgerSummary done = ledger.Summarize();
-            Assert.Equal(120, done.TotalQuantity);                 // 10+20+40+50
+            Assert.Equal(120, done.TotalQuantity);
             Assert.Empty(done.Pending);
             Assert.Equal(120, done.Chests[0].TotalQuantity);
+        }
+
+        [Fact]
+        public void T10b_CloseChestWithoutBottomRow_CommitsScannedRows()
+        {
+            var ledger = NewLedger();
+            ChestTargetObservation obs = Observation(1);
+
+            int s1 = OpenSession(ledger, obs, out _, out _);
+            Scan(ledger, s1, "items_a.png:99 items_b.png:99 . .", "items_c.png:1 . . ."); // 末行仍有物品
+            ledger.EndChestSession(s1);
+
+            // 未滚动到底部空行直接关闭箱子：默认扫描完成，提交已累计的行
+            InventoryLedgerSummary sum = ledger.Summarize();
+            Assert.Equal(199, sum.TotalQuantity);
+            Assert.Single(sum.Chests);
+            Assert.Empty(sum.Pending);
+
+            // 再次打开同一箱子重扫同样两行：同一箱、不重复计数
+            int s2 = OpenSession(ledger, obs, out ChestMatchResult m2, out _);
+            Assert.Equal(ChestMatchOutcome.Matched, m2.Outcome);
+            Scan(ledger, s2, "items_a.png:99 items_b.png:99 . .", "items_c.png:1 . . .");
+            ledger.EndChestSession(s2);
+            Assert.Equal(199, ledger.Summarize().TotalQuantity);
+            Assert.Single(ledger.Summarize().Chests);
         }
 
         [Fact]
@@ -406,8 +434,8 @@ namespace NG_bear.Tests
             Assert.Equal("legacy", legacy.Chests[0].IdentityState);   // 旧记录标记为待关联
 
             // 旧文件保留备份，迁移后的文件写入版本号
-            Assert.True(File.Exists(path + ".pre_v4.bak"));
-            Assert.Contains("\"SchemaVersion\": 4", File.ReadAllText(path));
+            Assert.True(File.Exists(path + ".pre_v5.bak"));
+            Assert.Contains("\"SchemaVersion\": 5", File.ReadAllText(path));
 
             // 新观察不会自动合并进 legacy 旧记录：创建新箱子，旧记录原样保留
             int s = OpenSession(ledger, Observation(1), out ChestMatchResult m, out int c);
@@ -457,6 +485,153 @@ namespace NG_bear.Tests
             Assert.All(s2.Chests, c => Assert.Equal("legacy", c.IdentityState));
             // 箱号计数器不会与旧记录冲突
             Assert.True(ledger2.BeginChestSession(ledger2.AllocateSessionId(), Observation(1), new ChestMatchResult { Outcome = ChestMatchOutcome.NewChest }) >= 3);
+        }
+
+        [Fact]
+        public void PendingObservation_ManualConfirmAndDismiss()
+        {
+            var ledger = NewLedger();
+
+            // 已有箱子 c1（完整快照 50）
+            ChestTargetObservation obs = Observation(1);
+            int s1 = OpenSession(ledger, obs, out _, out int c1);
+            Scan(ledger, s1, "items_b.png:50 . . .", ". . . .");
+            ledger.EndChestSession(s1);
+            Assert.Equal(50, ledger.Summarize().TotalQuantity);
+
+            // 身份不确定（坐标冲突：视觉像 c1 但玩家坐标很远）→ 待确认，候选 #c1
+            int s2 = OpenSession(ledger, Observation(1, posX: 500, posY: 20, posZ: 500), out ChestMatchResult m2, out _);
+            Assert.Equal(ChestMatchOutcome.Uncertain, m2.Outcome);
+            Scan(ledger, s2, "items_b.png:80 . . .", ". . . .");
+            ledger.EndChestSession(s2);
+
+            // 身份不确定（目标观察不可用，无候选）→ 待确认
+            int s3 = OpenSession(ledger, Observation(3, failure: "TargetNotStable"), out _, out _);
+            Scan(ledger, s3, "items_a.png:99 . . .", ". . . .");
+            ledger.EndChestSession(s3);
+
+            InventoryLedgerSummary sum = ledger.Summarize();
+            Assert.Equal(50, sum.TotalQuantity);
+            Assert.Equal(2, sum.Pending.Count);
+            InventoryPendingSummary withCandidate = sum.Pending.Single(p => p.TotalQuantity == 80);
+            InventoryPendingSummary noCandidate = sum.Pending.Single(p => p.TotalQuantity == 99);
+            Assert.Equal("PlayerPositionConflict", withCandidate.Reason);
+            Assert.Contains(c1, withCandidate.CandidateChestIds);
+            Assert.Empty(noCandidate.CandidateChestIds);
+
+            // 手动「归入 #c1」→ 覆盖该箱快照（50 → 80）
+            Assert.Equal(c1, ledger.ConfirmPendingObservation(withCandidate.ObservationId, c1));
+            InventoryLedgerSummary afterMerge = ledger.Summarize();
+            Assert.Equal(80, afterMerge.TotalQuantity);
+            Assert.Equal(80, afterMerge.Chests.Single(c => c.Id == c1).TotalQuantity);
+            Assert.Single(afterMerge.Pending);
+
+            // 手动「确认为新箱」
+            int newChest = ledger.ConfirmPendingObservation(noCandidate.ObservationId, 0);
+            Assert.True(newChest > 0 && newChest != c1);
+            InventoryLedgerSummary afterNew = ledger.Summarize();
+            Assert.Equal(179, afterNew.TotalQuantity);          // 80 + 99
+            Assert.Empty(afterNew.Pending);
+
+            // 忽略
+            int s4 = OpenSession(ledger, Observation(5, failure: "NoTargetObservation"), out _, out _);
+            Scan(ledger, s4, "items_d.png:7 . . .", ". . . .");
+            ledger.EndChestSession(s4);
+            Assert.Single(ledger.Summarize().Pending);
+            Assert.True(ledger.DismissPendingObservation(ledger.Summarize().Pending[0].ObservationId));
+            Assert.Empty(ledger.Summarize().Pending);
+            Assert.Equal(179, ledger.Summarize().TotalQuantity);
+        }
+
+        [Fact]
+        public void Journal_RecordsIncreasesDecreasesWithDate_AndItemUpdatedAt()
+        {
+            string path = Path.Combine(_dir, "ledger_journal.json");
+            var ledger = new InventoryLedger(path, _catalog, _log);
+            ChestTargetObservation obs = Observation(1);
+
+            // 1) 新箱子入库 a=10, b=20 → 日志两条增加记录
+            int s1 = OpenSession(ledger, obs, out _, out int c1);
+            Scan(ledger, s1, "items_a.png:10 items_b.png:20 . .", ". . . .");
+            ledger.EndChestSession(s1);
+
+            InventoryLedgerSummary sum1 = ledger.Summarize();
+            Assert.Equal(2, sum1.Journal.Count);
+            InventoryJournalSummary ja1 = sum1.Journal.Single(j => j.CanonicalName == "items_a.png");
+            InventoryJournalSummary jb1 = sum1.Journal.Single(j => j.CanonicalName == "items_b.png");
+            Assert.Equal(10, ja1.Delta);
+            Assert.Equal(10, ja1.TotalAfter);
+            Assert.Equal($"储物箱 #{c1}", ja1.Source);
+            Assert.NotEqual(DateTime.MinValue, ja1.Timestamp);
+            Assert.Equal(20, jb1.Delta);
+            Assert.Equal(20, jb1.TotalAfter);
+
+            DateTime firstSeen = ja1.Timestamp;
+            Assert.Equal(firstSeen, sum1.Rows.Single(r => r.CanonicalName == "items_a.png").LastUpdatedAt);
+
+            // 2) 同一箱子内容变化：a 不变、b 20 → 5（减少 15）→ 只记录 b 的减少，带减少后的总数
+            int s2 = OpenSession(ledger, obs, out ChestMatchResult m2, out _);
+            Assert.Equal(ChestMatchOutcome.Matched, m2.Outcome);
+            Scan(ledger, s2, "items_a.png:10 items_b.png:5 . .", ". . . .");
+            ledger.EndChestSession(s2);
+
+            InventoryLedgerSummary sum2 = ledger.Summarize();
+            Assert.Equal(3, sum2.Journal.Count);
+            InventoryJournalSummary latest = sum2.Journal[0];     // 最新在上
+            Assert.Equal("items_b.png", latest.CanonicalName);
+            Assert.Equal(-15, latest.Delta);
+            Assert.Equal(5, latest.TotalAfter);
+            Assert.Equal(15, sum2.TotalQuantity);
+            // a 没变，最近变动时间仍是第一次入库时间
+            Assert.Equal(firstSeen, sum2.Rows.Single(r => r.CanonicalName == "items_a.png").LastUpdatedAt);
+
+            // 3) 背包快照：a=7 → 仓库 a 由 10 → 17（+7，来源「背包」）
+            ledger.ApplySessionScan(0, new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Bag,
+                ScannedAt = DateTime.Now,
+                Grids = new[]
+                {
+                    new InventoryGridScan
+                    {
+                        GridId = "bag",
+                        SourceKey = InventoryLedger.BagSource,
+                        SourceLabel = "背包",
+                        Cells = ChestGrid("items_a.png:7 . . .").Cells,
+                    },
+                },
+            });
+
+            InventoryLedgerSummary sum3 = ledger.Summarize();
+            Assert.Equal(4, sum3.Journal.Count);
+            InventoryJournalSummary bagEntry = sum3.Journal[0];
+            Assert.Equal("items_a.png", bagEntry.CanonicalName);
+            Assert.Equal(7, bagEntry.Delta);
+            Assert.Equal(17, bagEntry.TotalAfter);
+            Assert.Equal("背包", bagEntry.Source);
+            Assert.True(sum3.Rows.Single(r => r.CanonicalName == "items_a.png").LastUpdatedAt >= firstSeen);
+
+            // 4) 持久化后重新加载：日志与最近变动时间保留
+            var reloaded = new InventoryLedger(path, _catalog, _log);
+            InventoryLedgerSummary persisted = reloaded.Summarize();
+            Assert.Equal(4, persisted.Journal.Count);
+            Assert.Equal("背包", persisted.Journal[0].Source);
+            Assert.Equal(22, persisted.TotalQuantity);            // a 17 + b 5
+        }
+
+        [Fact]
+        public void Journal_ClearResetsJournal()
+        {
+            var ledger = NewLedger();
+            int s1 = OpenSession(ledger, Observation(1), out _, out _);
+            Scan(ledger, s1, "items_a.png:10 . . .", ". . . .");
+            ledger.EndChestSession(s1);
+            Assert.Single(ledger.Summarize().Journal);
+
+            ledger.Clear();
+            InventoryLedgerSummary cleared = ledger.Summarize();
+            Assert.Empty(cleared.Journal);
+            Assert.Equal(0, cleared.TotalQuantity);
         }
 
         // ================= 目标观察（打开前历史帧） =================

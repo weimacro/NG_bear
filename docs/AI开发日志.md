@@ -1,9 +1,9 @@
 # NG_bear AI 开发日志
 
 > 用途：后续 AI 对话的项目上下文入口。**开工前只读本文件**；需要细节时按第 10 节索引定点读取，禁止重新全量扫代码。
-> 最后更新：2026-12-16
-> 代码基线：`5cc6bf5`（2026-11-21 13:06）+ 11-22 功能补全（已提交）
-> 最近验证：`dotnet build NG_bear.csproj -c Debug` 0 警告 0 错误；`scripts/run-tests.ps1` 195 / 195 通过（2026-12-16）
+> 最后更新：2027-01-02
+> 代码基线：`2832ef3`（2027-01-01 物品识别 / 储物箱视觉身份）；2027-01-02 修复与 UI 变更见第 9 节
+> 最近验证：Release 构建 0 警告 0 错误；测试 228 / 228 通过（2027-01-02；本机 `scripts/run-tests.ps1` 的 x86 testhost 受权限限制，改用等价的 x64 Release `dotnet vstest` 执行）
 
 ---
 
@@ -213,8 +213,11 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 | `config\notification_duration.txt` | 顶部提示秒数 |
 | `config\plugin_states.json` | 每插件独立的启用开关（键为 DLL 文件名） |
 | `config\plugin_enabled.txt` | 旧版插件总开关（仅作为默认值迁移来源） |
+| `config\inventory_recognition.json` | 物品识别设置（功能开关 / 识别速度 ms / 自动识别开关） |
 | `data\accounts.json` | 账号（明文密码） |
 | `data\waypoint_paths.json` | 标点 Guid → 路径点 |
+| `data\inventory_ledger.json` | 物品账本 v5：背包 / 储物箱快照、待确认观察、清单日志与最近变动时间 |
+| `data\inventory_ledger.json.pre_v5.bak` | 旧版账本迁移前原文件备份（一次性） |
 | `icons\` | 用户上传的标点图标 |
 | `plugins\` | 可选 Hook 插件 |
 | `logs\` | 运行日志，7 天 |
@@ -238,6 +241,62 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 ---
 
 ## 9. 变更日志（最新在上）
+
+### 2027-01-02 物品清单表格化 + 搜索 / 排序 + 清单日志
+
+- 动机：用户要求物品清单改为表格显示（图标 + 名称 + 数量），增加搜索与排序（按类型 / 按数量 / 按最新，升序 / 降序），并新增清单日志记录仓库物品的增加 / 减少（带日期与来源）。
+- `core/Inventory/InventoryLedger.cs`：数据版本 4 → 5；`InventoryLedgerData` 新增 `Journal`（`InventoryJournalEntry{Timestamp, CanonicalName, Delta, TotalAfter, Source}`，上限 500 条）与 `ItemUpdatedAt`（物品 → 最近一次库存变动时间）；新增 `ComputeConfirmedTotalsLocked` / `RecordInventoryDeltaLocked`，在背包快照替换、箱子快照提交（`CommitSessionRowsLocked`）、待确认手动确认（`ConfirmPendingObservation`）时对比变更前后的已确认总数，为每个增加 / 减少的物品写日志并刷新 `ItemUpdatedAt`；汇总新增 `InventoryLedgerSummary.Journal`（`InventoryJournalSummary`，已解析中文名，最新在上最多 200 条）与 `InventoryLedgerRow.LastUpdatedAt`；旧文件迁移备份为 `.pre_v5.bak`，缺少 `Journal` / `ItemUpdatedAt` 时补空集合（不伪造历史日期）；`Clear()` 一并清空日志。
+- `Views/Windows/InventoryListWindow.xaml(.cs)`：清单改为表格（表头 图标 / 名称 / 数量（99/组备注）；行高 50，名称副行显示 贴图名 · 类别，数量副行显示 99 组备注）；新增工具栏：搜索框（按名称 / 贴图名 / 类别过滤、占位文案与「匹配 x / y 种」计数）、排序下拉（按数量 / 按类型 / 按最新）+ 升降序切换按钮；新增「清单日志」面板（日期 / 物品 / 变化 ±（绿增红减）/ 变动后库存 / 来源，最新在上）与空态提示；待确认观察面板保留。`InventoryListRow` 改为图标 + 名称 + 数量模型（新增 `SubText` / `Total` / `LastUpdatedAt`），新增 `InventoryJournalRow`。
+- 测试：`tests/NG_bear.Tests/ChestIdentityTests.cs` 新增 `Journal_RecordsIncreasesDecreasesWithDate_AndItemUpdatedAt`（增加 / 减少 / 背包变更 / 重载后保留）与 `Journal_ClearResetsJournal`；T07b / T12 的账本版本断言更新到 v5（`.pre_v5.bak`）。
+- 验证：Release 构建 0 警告 0 错误；测试 228 / 228 通过（2027-01-02）。表格、搜索与日志面板观感需实机确认（当前环境无游戏实例）。
+- 回滚：还原 `Views/Windows/InventoryListWindow.xaml(.cs)`、`core/Inventory/InventoryLedger.cs`、`core/Inventory/InventoryModels.cs`、`tests/NG_bear.Tests/ChestIdentityTests.cs` 并还原本节；旧账本字段兼容无需回滚数据。
+
+### 2027-01-02 长线扫描（空余时长 / 滑动同箱 / 停稳或关箱默认完成）+ 左侧「已有库存」HUD
+
+- 动机：用户反馈待确认观察大量积压（多为「快照不完整」）；要求滚动时默认同一箱（未退出箱子）、扫描需要画面停稳的「空余时长」、只要箱子未关闭且滑到底部即默认扫描完成；并要求打开箱子后在游戏画面左侧显示已有库存 HUD，拿放材料时实时变化。
+- `core/Inventory/InventoryRecognitionService.cs`：`AutoScanDelayMs` → `AutoScanSettleMs`（450ms，面板打开 / 内容变化后停稳才自动扫，滚动时不断顺延）；`ChestSessionGraceMs` 250 → 1000ms（滚动导致面板检测抖动不拆箱）；新增 `ChestIdleCompleteMs`（800ms）与画面签名稳定起点跟踪：箱子保持打开且画面停稳后调用账本提交累计行；扫描完成后重置停稳检查。
+- `core/Inventory/InventoryLedger.cs`：`ActiveChestSession` 用 `RowsVersion` / `CommittedVersion` 替代 `ConfirmedCommitted`；新增 `TryCommitSessionProgress(sessionId, when, reason)`；`TryCommitSessionLocked` 拆为 `TryCommitOnCompleteLocked`（扫描到箱底空行时立即提交）与 `CommitSessionRowsLocked`（统一提交 + 清单日志）；`EndChestSession`：已确认身份的会话关闭时默认完成提交（`SessionClosed`），未扫描不产生待确认；仅身份不确定（Uncertain）会话写入待确认观察，中途不再产生 `IncompleteSnapshot` 待确认。
+- 新增 `Views/Windows/InventoryStockHudWindow.xaml(.cs)`：左侧「已有库存」HUD（标题、`N 种 · 共 X 件`、物品中文名 / ×数量 / 99 组备注、可滚动、待确认提示），订阅账本与状态变化实时刷新，独立顶层 HUD 样式不抢焦点。
+- `core/Hud/InventoryOverlayCoordinator.cs`：创建 / 关闭 / 前台豁免 / 隐藏（切窗、拖动、布局编辑）同时管理识别按钮与库存 HUD；仅当 `CurrentPanel == Chest` 时把库存 HUD 显示在游戏客户区左侧（箱子面板左缘之外），其余收起。
+- 测试：T10 改为 `T10_LongScanSession_CommitsWhenSettledOrClosed`，新增 `T10b_CloseChestWithoutBottomRow_CommitsScannedRows`；`PendingObservation_ManualConfirmAndDismiss` 改用身份不确定场景。
+- 验证：Release 构建 0 警告 0 错误；测试 226 / 226 通过（本轮新增行为后）。左侧 HUD 位置观感与实机滚动手感待实机确认。
+- 回滚：还原 `InventoryRecognitionService.cs`、`InventoryLedger.cs`、`InventoryOverlayCoordinator.cs`、`ChestIdentityTests.cs`，删除 `InventoryStockHudWindow.xaml(.cs)` 并还原本节。
+
+### 2027-01-02 修复启动卡死（持锁写日志死锁）+ 待确认观察手动确认 / 忽略 GUI
+
+- 动机：用户反馈项目启动后直接卡死。日志 `2027-01-01_main.log` 停在 `[ChestObservation] Session_001`，进程仍在运行；根因：`LogService` 后台线程用 `dispatcher.Invoke` 同步等待 UI 线程，而新代码持锁（服务 `_sync` / 账本 `_sync`）时写日志，UI 线程同时经 `RealtimeTriggerView.SyncState → GetInventoryStatusText → StatusText / TryGetAnchor()` 等同一把锁，形成 ABBA 死锁（启动后自动识别检测到储物箱即触发）。另用户询问待确认观察如何确认，补充手动处理界面。
+- `core/Inventory/InventoryRecognitionService.cs`：`StartChestSessionLocked(openTickMs, logs)` 只收集日志文本，调用方释放 `_sync` 后 `WriteLogs()` 输出；`LogObservation` 改为 `FormatObservation`。
+- `core/Inventory/InventoryLedger.cs`：`SaveLocked` 改为返回错误文本，由 `LogIfError` 在锁外记录；`TryCommitSessionLocked` 日志改为收集参数；`AllocateSessionId` / `BeginChestSession` / `ApplySessionScan` / `EndChestSession` / `Clear` 一律在锁外写日志与触发 `Changed`；新增 `ConfirmPendingObservation(observationId, chestId)`（归入已有箱子或新建箱子并覆盖/写入快照）与 `DismissPendingObservation`。
+- `Views/Windows/InventoryListWindow.xaml(.cs)`：汇总增加待确认提示；新增待确认面板（编号 / 会话 / 格数 / 件数 / 时间 / 中文原因 / 候选 + 「归入 #N」「确认为新箱」「忽略」按钮，确认类操作弹二次确认）。
+- 验证：Release 构建 0 警告 0 错误；测试 225 / 225 通过（当时）。修复后未再复现日志中断；实机长时间运行需重新确认。
+- 回滚：还原 `InventoryRecognitionService.cs`、`InventoryLedger.cs`、`InventoryListWindow.xaml(.cs)` 并还原本节。
+
+### 2027-01-01 储物箱视觉身份识别与库存快照去重（任务书实现）
+
+- 动机：同一箱子重开被当成新箱导致重复库存；按 `AITask/储物箱视觉身份识别与库存去重修改任务书.md` 建立基于视觉证据的箱子身份匹配与库存快照去重。
+- 新增 `core/Inventory/ChestVisualIdentity.cs`（`ChestTargetObservation` / `ChestMatchResult` / `ChestIdentityMatcher`：准星目标 16×16 灰度描述子 + 周围 32×18 场景缩略图 NCC，结论 Matched / Uncertain / NewChest，玩家坐标仅作远距冲突约束）、`core/Inventory/FrameHistoryBuffer.cs`（64 帧 / 2.5s 环形历史帧，打开前目标观察，复用检测循环不新增截图线程）、`core/Map/PlayerCoordinateCache.cs`（玩家坐标共享缓存）。
+- `core/Inventory/InventoryLedger.cs`：拆分 SessionId / ChestId；`AllocateSessionId` / `MatchChest` / `BeginChestSession` / `ApplySessionScan` / `EndChestSession`；每个 ChestId 仅保存最近一次快照，完整才覆盖、遮挡继承、空位清除；不完整或身份不确定保存为待确认观察；旧账本迁移到 v4、旧箱子标记 legacy 待关联、原文件备份 `.pre_v4.bak`；新增 `[ChestRecognition]` / `[ChestObservation]` 日志。
+- `core/Inventory/InventoryRecognitionService.cs`、`core/HudManager.cs`、`App.xaml.cs`、`Views/Windows/InventoryListWindow.xaml.cs`：接入历史帧喂帧、会话身份、坐标缓存与待确认提示。
+- 测试：新增 `tests/NG_bear.Tests/ChestIdentityTests.cs` 20 例（T01–T12 + 目标观察 / 歧义 / 坐标冲突 / 目标观察构建），全量 224 通过；提交 `43e3afc`（随后 README 重写 `2832ef3`）。
+- 验证：Release 构建 0 警告 0 错误；实机测试 A–G 当时未执行（无游戏实例），需实机确认。详见本节 2027-01-02 的长线扫描与死锁修复两条后续调整。
+- 回滚：`git revert 43e3afc` 并还原本节。
+
+### 2027-01-01 储物箱按打开会话编号 + 滚动行序列去重 + 自动识别按内容变化重扫
+
+- 动机：用户要求自动识别时按识别的识别速度持续捕获并在后台识别；箱子内可滚动且滚动物品不重复计数；多个箱子放同一种物品时不能被误合并。
+- `core/Inventory/InventoryRecognitionService.cs`：开启自动识别后检测循环每 `识别速度` 捕获一帧；面板出现（稳定动画后）自动识别一次；画面内容变化（滚动 / 物品变动 / 换箱）立即后台重扫，单任务处理最新画面不积压；自动识别只写日志不弹提示，手动「识别」保留提示。
+- `core/Inventory/InventoryLedger.cs`：箱号按「打开箱子」分配（持久化不重号，面板消失宽限防抖）；新增行序列对齐合并（重叠行去重、滚回不新增、遮挡格保留旧确定值并可回填、向下滚过整屏追加到末尾）；内容相同的不同箱子各自独立编号（去掉了「内容相同即同箱」规则）；`Clear()` 重置编号；旧格式 v1 / v2 迁移到 v3（带箱号批次）。
+- 验证：Release 构建 0 警告 0 错误；全量测试通过；真实截图模拟滚动验证行合并与同内容新箱独立计数（详见提交 `f603b68` 后本轮改动）。
+- 回滚：还原 `InventoryRecognitionService.cs`、`InventoryLedger.cs` 并还原本节。
+
+### 2027-01-01 C# 物品识别与初版仓库 / 物品清单系统（从 Python 原型移植）
+
+- 动机：把已验证的 Python 物品识别原型转换为项目内 C#，作为初版仓库 / 物品识别系统；要求在打开背包 / 箱子时自动检测并弹出「识别」按钮，实时触发页新增物品识别卡片（开关、展开后：打开物品录入清单、识别速度默认 20ms、自动识别开关）；需要游戏内中文名、数量按 99/组备注。
+- 资源：`assets/Inventory/`（图集 `pages/page_03..41.png`、`index.json`、`item_names.json` 2504 条游戏内中文名、`digits.json`），`NG_bear.csproj` 输出复制到 `Assets/Inventory/`。
+- 新增 `core/Inventory/`：`InventoryModels.cs`、`InventoryAtlas.cs`（9752 瓦片、掩码去均值灰度 + 颜色 NCC、16×16 低分辨率预筛 top128、特殊底色格 strict 重算、别名合并）、`InventoryQuantityReader.cs`（黄字数字 OCR + ★收藏标跳过，无数字=1）、`InventoryCatalog.cs`（中文名 / 贴图名 / 类别 / 99 组备注）、`InventoryOptions.cs`（设置存储）、`InventoryLedger.cs`、`InventoryScanner.cs`（背包 9×4、储物箱左 5×4 + 右侧自动行数检测）、`InventoryRecognitionService.cs`。
+- 新增 `Views/Windows/InventoryScanButtonWindow.xaml(.cs)`、`core/Hud/InventoryOverlayCoordinator.cs`、`Views/Windows/InventoryListWindow.xaml(.cs)`；修改 `Views/Pages/RealtimeTriggerView.xaml(.cs)`（物品识别卡片与展开面板）、`core/Automation/RealtimeTaskCoordinator.cs`、`RealtimeTaskSettings.cs`（`ItemRecognition = "item_recognition"`）、`core/Platform/AppPaths.cs`（`InventoryRecognitionFile` / `InventoryLedgerFile`）、`core/HudManager.cs`、`App.xaml.cs`。
+- 验证：Release 构建 0 警告 0 错误；与 Python 原型真实截图逐格对照一致（7 张储物箱 252 格 + 1 张背包 36 格，状态 / 数量 / 规范名一致，仅别名顺序等良性差异）；图集加载约 1.1s，背包扫描约 0.9s，储物箱扫描约 1.0s。提交 `f603b68`。
+- 回滚：`git revert f603b68` 并还原本节。
 
 ### 2026-12-16 阶段 5：账号 HUD 精简为只读列表 + 切换按钮
 

@@ -3,8 +3,8 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="物品清单"
-                 Width="1040" Height="760"
-                 MinWidth="880" MinHeight="560"
+                 Width="1020" Height="860"
+                 MinWidth="840" MinHeight="660"
                  WindowStartupLocation="CenterOwner"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
@@ -17,7 +17,10 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -50,131 +53,291 @@
             </Grid>
         </Border>
 
-        <!-- 列标题 -->
-        <Border Grid.Row="2"
+        <!-- 待确认观察：身份不确定或快照不完整的识别结果，不计入已确认库存，可手动确认入库或忽略 -->
+        <Border x:Name="PendingPanel"
+                Grid.Row="2"
+                Style="{StaticResource AppCardBorder}"
                 Margin="16,12,16,0"
-                Padding="12,6"
-                CornerRadius="6"
-                Background="{StaticResource AppSurfaceSecondaryBrush}">
+                Padding="14,10"
+                Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="PendingTitle"
+                           Style="{StaticResource AppBodyText}"
+                           FontWeight="SemiBold"
+                           Text="待确认观察" />
+                <TextBlock Text="以下识别结果尚未计入已确认库存（身份不确定，或没看到箱子底部的空行）。可重新打开 / 滚动箱子再识别让其自动确认，也可以在这里手动确认入库或忽略。"
+                           Style="{StaticResource AppSmallText}"
+                           Margin="0,3,0,4"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="150"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="PendingList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderThickness="0,1,0,0"
+                                        BorderBrush="{StaticResource AppBorderBrush}"
+                                        Padding="0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Title}"
+                                                       Style="{StaticResource AppBodyText}"
+                                                       TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Detail}"
+                                                       Style="{StaticResource AppSmallText}"
+                                                       Margin="0,2,0,0"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <ItemsControl Grid.Column="1"
+                                                      ItemsSource="{Binding Actions}"
+                                                      VerticalAlignment="Center">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding Label}"
+                                                            Style="{Binding ButtonStyle}"
+                                                            Tag="{Binding}"
+                                                            Margin="6,0,0,0"
+                                                            Click="OnPendingActionClick" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+        <!-- 搜索 + 排序工具栏 -->
+        <Border Grid.Row="3" Style="{StaticResource AppCardBorder}" Margin="16,12,16,0" Padding="12,8">
+            <StackPanel Orientation="Horizontal">
+                <Grid Width="240" VerticalAlignment="Center">
+                    <TextBox x:Name="SearchBox"
+                             Height="30"
+                             Padding="8,4"
+                             VerticalContentAlignment="Center"
+                             Background="Transparent"
+                             BorderBrush="{StaticResource AppBorderBrush}"
+                             BorderThickness="1"
+                             TextChanged="OnSearchTextChanged" />
+                    <TextBlock x:Name="SearchPlaceholder"
+                               Text="搜索物品名称…"
+                               Margin="10,0,0,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"
+                               Style="{StaticResource AppCaptionText}" />
+                </Grid>
+
+                <TextBlock Text="排序"
+                           Style="{StaticResource AppCaptionText}"
+                           VerticalAlignment="Center"
+                           Margin="16,0,6,0" />
+                <ComboBox x:Name="SortCombo"
+                          Width="132"
+                          Height="30"
+                          VerticalContentAlignment="Center"
+                          SelectionChanged="OnSortChanged">
+                    <ComboBoxItem Content="按数量" Tag="qty" IsSelected="True" />
+                    <ComboBoxItem Content="按类型" Tag="type" />
+                    <ComboBoxItem Content="按最新" Tag="latest" />
+                </ComboBox>
+                <Button x:Name="OrderButton"
+                        Content="降序 ↓"
+                        Style="{StaticResource AppSecondaryButton}"
+                        Margin="8,0,0,0"
+                        Click="OnOrderClick" />
+
+                <TextBlock x:Name="FilterCountText"
+                           Style="{StaticResource AppCaptionText}"
+                           VerticalAlignment="Center"
+                           Margin="14,0,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- 表头：图标 / 名称 / 数量 -->
+        <Border Grid.Row="4"
+                Margin="16,10,16,0"
+                Background="{StaticResource AppSurfaceSecondaryBrush}"
+                CornerRadius="6,6,0,0"
+                Padding="12,8">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="36" />
+                    <ColumnDefinition Width="48" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="96" />
-                    <ColumnDefinition Width="84" />
-                    <ColumnDefinition Width="120" />
-                    <ColumnDefinition Width="170" />
-                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="190" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="1" Text="物品（游戏内中文名 / 贴图名）" Style="{StaticResource AppCaptionText}" Margin="8,0,8,0" />
-                <TextBlock Grid.Column="2" Text="类别" Style="{StaticResource AppCaptionText}" />
-                <TextBlock Grid.Column="3" Text="总数" Style="{StaticResource AppCaptionText}" HorizontalAlignment="Right" Margin="0,0,8,0" />
-                <TextBlock Grid.Column="4" Text="99/组备注" Style="{StaticResource AppCaptionText}" Margin="8,0" />
-                <TextBlock Grid.Column="5" Text="来源拆分" Style="{StaticResource AppCaptionText}" Margin="8,0" />
-                <TextBlock Grid.Column="6" Text="占比" Style="{StaticResource AppCaptionText}" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="0" Text="图标" Style="{StaticResource AppCaptionText}" />
+                <TextBlock Grid.Column="1" Text="名称" Style="{StaticResource AppCaptionText}" Margin="4,0,0,0" />
+                <TextBlock Grid.Column="2" Text="数量（99/组备注）" Style="{StaticResource AppCaptionText}" HorizontalAlignment="Right" />
             </Grid>
         </Border>
 
-        <!-- 清单列表 -->
-        <Grid Grid.Row="3" Margin="16,4,16,0">
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl x:Name="ItemList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource AppBorderBrush}">
-                                <Grid Height="46" Margin="12,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="36" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="96" />
-                                        <ColumnDefinition Width="84" />
-                                        <ColumnDefinition Width="120" />
-                                        <ColumnDefinition Width="170" />
-                                        <ColumnDefinition Width="64" />
-                                    </Grid.ColumnDefinitions>
+        <!-- 表格内容 -->
+        <Grid Grid.Row="5" Margin="16,0,16,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Border Background="{StaticResource AppSurfaceSecondaryBrush}" CornerRadius="0,0,6,6">
+                    <ItemsControl x:Name="ItemList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderThickness="0,1,0,0"
+                                        BorderBrush="{StaticResource AppBorderBrush}"
+                                        Padding="12,0">
+                                    <Grid Height="50">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="48" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="190" />
+                                        </Grid.ColumnDefinitions>
 
-                                    <Image Grid.Column="0"
-                                           Source="{Binding Icon}"
-                                           Width="32" Height="32"
-                                           VerticalAlignment="Center"
-                                           Stretch="Uniform"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
-
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,8,0">
-                                        <TextBlock Text="{Binding DisplayName}"
-                                                   Style="{StaticResource AppBodyText}"
-                                                   FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding TextureLabel}"
-                                                   Style="{StaticResource AppSmallText}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-
-                                    <Border Grid.Column="2"
-                                            Background="{StaticResource AppSurfaceSecondaryBrush}"
-                                            CornerRadius="4"
-                                            Padding="6,2"
-                                            HorizontalAlignment="Left"
-                                            VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Category}" Style="{StaticResource AppSmallText}" />
-                                    </Border>
-
-                                    <TextBlock Grid.Column="3"
-                                               Text="{Binding TotalText}"
-                                               Style="{StaticResource AppBodyText}"
-                                               FontWeight="SemiBold"
-                                               HorizontalAlignment="Right"
+                                        <Image Grid.Column="0"
+                                               Source="{Binding Icon}"
+                                               Width="32"
+                                               Height="32"
                                                VerticalAlignment="Center"
-                                               Margin="0,0,8,0" />
+                                               HorizontalAlignment="Left"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
 
-                                    <TextBlock Grid.Column="4"
-                                               Text="{Binding GroupNote}"
-                                               Style="{StaticResource AppCaptionText}"
-                                               VerticalAlignment="Center"
-                                               Margin="8,0" />
+                                        <StackPanel Grid.Column="1"
+                                                    Margin="4,0,10,0"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       Style="{StaticResource AppBodyText}"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding SubText}"
+                                                       Style="{StaticResource AppCaptionText}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
 
-                                    <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="8,0">
-                                        <TextBlock Text="{Binding SourceText}"
-                                                   Style="{StaticResource AppCaptionText}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding StacksText}"
-                                                   Style="{StaticResource AppSmallText}" />
-                                    </StackPanel>
-
-                                    <TextBlock Grid.Column="6"
-                                               Text="{Binding ShareText}"
-                                               Style="{StaticResource AppCaptionText}"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" />
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                                        <StackPanel Grid.Column="2"
+                                                    VerticalAlignment="Center"
+                                                    HorizontalAlignment="Right">
+                                            <TextBlock Text="{Binding QuantityText}"
+                                                       Style="{StaticResource AppBodyText}"
+                                                       FontWeight="SemiBold"
+                                                       HorizontalAlignment="Right" />
+                                            <TextBlock Text="{Binding GroupNote}"
+                                                       Style="{StaticResource AppCaptionText}"
+                                                       HorizontalAlignment="Right"
+                                                       Visibility="{Binding GroupNoteVisibility}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
             </ScrollViewer>
 
             <StackPanel x:Name="EmptyHint"
-                        HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Margin="0,40,0,0"
+                        HorizontalAlignment="Center"
                         Visibility="Collapsed">
-                <TextBlock Text="暂无物品记录"
-                           Style="{StaticResource AppBodyText}"
-                           FontWeight="SemiBold"
-                           HorizontalAlignment="Center" />
-                <TextBlock Text="打开背包或储物箱并点击弹出的「识别」按钮后，这里会列出识别结果。"
+                <TextBlock x:Name="EmptyTitle"
                            Style="{StaticResource AppEmptyStateText}"
-                           Margin="0,6,0,0"
-                           HorizontalAlignment="Center" />
+                           HorizontalAlignment="Center"
+                           Text="暂无已录入物品" />
+                <TextBlock x:Name="EmptyDesc"
+                           Style="{StaticResource AppCaptionText}"
+                           Margin="0,8,0,0"
+                           HorizontalAlignment="Center"
+                           Text="打开背包或储物箱后点击弹出的「识别」按钮。" />
             </StackPanel>
         </Grid>
 
-        <!-- 状态栏 -->
+        <!-- 清单日志：仓库物品增加 / 减少，带日期 -->
+        <Border Grid.Row="6" Style="{StaticResource AppCardBorder}" Margin="16,10,16,0" Padding="12,10" Height="188">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Orientation="Horizontal">
+                    <TextBlock Text="清单日志"
+                               Style="{StaticResource AppBodyText}"
+                               FontWeight="SemiBold" />
+                    <TextBlock Text="仓库物品增加 / 减少记录（含日期与来源）"
+                               Style="{StaticResource AppCaptionText}"
+                               Margin="10,0,0,2"
+                               VerticalAlignment="Bottom" />
+                </StackPanel>
+
+                <Border Grid.Row="1" BorderThickness="0,1,0,1" BorderBrush="{StaticResource AppBorderBrush}" Margin="0,6,0,0" Padding="0,4">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="128" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="84" />
+                            <ColumnDefinition Width="88" />
+                            <ColumnDefinition Width="160" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="日期" Style="{StaticResource AppCaptionText}" />
+                        <TextBlock Grid.Column="1" Text="物品" Style="{StaticResource AppCaptionText}" />
+                        <TextBlock Grid.Column="2" Text="变化" Style="{StaticResource AppCaptionText}" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="3" Text="变动后库存" Style="{StaticResource AppCaptionText}" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="4" Text="来源" Style="{StaticResource AppCaptionText}" HorizontalAlignment="Right" />
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="2">
+                    <ScrollViewer Margin="0,2,0,0"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="JournalList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource AppBorderBrush}" Padding="0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="128" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="84" />
+                                                <ColumnDefinition Width="88" />
+                                                <ColumnDefinition Width="160" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding TimeText}" Style="{StaticResource AppSmallText}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" Style="{StaticResource AppSmallText}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="2"
+                                                       Text="{Binding DeltaText}"
+                                                       Foreground="{Binding DeltaBrush}"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="12"
+                                                       HorizontalAlignment="Right" />
+                                            <TextBlock Grid.Column="3" Text="{Binding AfterText}" Style="{StaticResource AppSmallText}" HorizontalAlignment="Right" />
+                                            <TextBlock Grid.Column="4" Text="{Binding Source}" Style="{StaticResource AppSmallText}" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock x:Name="JournalEmptyText"
+                               Style="{StaticResource AppCaptionText}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Text="暂无增减记录：识别入库或拿放材料后，会在这里按日期记录每次增加 / 减少。" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 底部状态 -->
         <TextBlock x:Name="FooterText"
-                   Grid.Row="4"
-                   Style="{StaticResource AppCaptionText}"
-                   Margin="18,8,18,12"
+                   Grid.Row="7"
+                   Margin="18,8,18,10"
+                   Style="{StaticResource AppSmallText}"
                    TextTrimming="CharacterEllipsis" />
     </Grid>
 </ui:FluentWindow>

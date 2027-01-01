@@ -54,10 +54,36 @@ namespace NG_bear.core.Inventory
     }
 
     /// <summary>
-    /// 账本文件结构（v4）：
+    /// 清单日志的一条记录：仓库（已确认库存）某物品的一次增加 / 减少。
+    /// Delta &gt; 0 为增加，Delta &lt; 0 为减少；TotalAfter 为变动后该物品的已确认总数。
+    /// </summary>
+    public sealed class InventoryJournalEntry
+    {
+        public DateTime Timestamp { get; set; }
+        public string CanonicalName { get; set; } = "";
+        public int Delta { get; set; }
+        public int TotalAfter { get; set; }
+        public string Source { get; set; } = "";
+    }
+
+    /// <summary>清单日志的展示条目（已解析中文名）。</summary>
+    public sealed class InventoryJournalSummary
+    {
+        public DateTime Timestamp { get; init; }
+        public string CanonicalName { get; init; } = "";
+        public string DisplayName { get; init; } = "";
+        public int Delta { get; init; }
+        public int TotalAfter { get; init; }
+        public string Source { get; init; } = "";
+    }
+
+    /// <summary>
+    /// 账本文件结构（v5）：
     ///   · Bag：背包最近一次快照（覆盖）；
     ///   · Chests：按 ChestId 保存的箱子，每个箱子一份已确认库存快照 + 视觉身份参考；
     ///   · PendingObservations：身份不确定 / 快照不完整的会话观察（不进入已确认库存）；
+    ///   · Journal：清单日志（仓库物品增加 / 减少记录，带日期）；
+    ///   · ItemUpdatedAt：各物品最近一次库存变动时间（按最新排序用）；
     ///   · NextChestId / NextSessionId：编号计数器。
     /// </summary>
     public sealed class InventoryLedgerData
@@ -68,6 +94,8 @@ namespace NG_bear.core.Inventory
         public InventorySourceSnapshot? Bag { get; set; }
         public List<InventoryChestRecord> Chests { get; set; } = new();
         public List<InventoryPendingObservation> PendingObservations { get; set; } = new();
+        public List<InventoryJournalEntry> Journal { get; set; } = new();
+        public Dictionary<string, DateTime> ItemUpdatedAt { get; set; } = new(StringComparer.Ordinal);
         public int NextChestId { get; set; } = 1;
         public int NextSessionId { get; set; } = 1;
 
@@ -123,6 +151,8 @@ namespace NG_bear.core.Inventory
         public IReadOnlyList<InventorySourceSummary> Sources { get; init; } = Array.Empty<InventorySourceSummary>();
         public IReadOnlyList<InventoryChestSummary> Chests { get; init; } = Array.Empty<InventoryChestSummary>();
         public IReadOnlyList<InventoryPendingSummary> Pending { get; init; } = Array.Empty<InventoryPendingSummary>();
+        /// <summary>清单日志（最新在上）：仓库物品增加 / 减少记录。</summary>
+        public IReadOnlyList<InventoryJournalSummary> Journal { get; init; } = Array.Empty<InventoryJournalSummary>();
         public int PendingTotalQuantity { get; init; }
         public int TotalQuantity { get; init; }
         public int TotalKinds { get; init; }
@@ -146,8 +176,9 @@ namespace NG_bear.core.Inventory
     {
         public const string BagSource = "bag";
         public const string ChestSource = "chest";
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
         public const int MaxPendingObservations = 30;
+        public const int MaxJournalEntries = 500;
 
         private const string TokenEmpty = "E";
         private const string TokenUnknown = "?";
@@ -178,13 +209,15 @@ namespace NG_bear.core.Inventory
         public int AllocateSessionId()
         {
             int id;
+            string? saveError;
             lock (_sync)
             {
                 if (_data.NextSessionId < 1) _data.NextSessionId = 1;
                 id = _data.NextSessionId;
                 _data.NextSessionId = id + 1;
-                SaveLocked();
+                saveError = SaveLocked();
             }
+            LogIfError(saveError);
             return id;
         }
 
@@ -206,6 +239,7 @@ namespace NG_bear.core.Inventory
             if (sessionId <= 0 || observation == null || match == null) return 0;
 
             int chestId = 0;
+            string? saveError = null;
             lock (_sync)
             {
                 DateTime now = observation.Timestamp == default ? DateTime.Now : observation.Timestamp;
@@ -259,9 +293,11 @@ namespace NG_bear.core.Inventory
                     Candidates = match.Candidates,
                     StartedAt = now,
                 };
-                SaveLocked();
+                saveError = SaveLocked();
             }
 
+            // 日志 / 事件必须在锁外执行：LogService 会同步切回 UI 线程，持锁调用会与 UI 线程读取账本/状态互相等待
+            LogIfError(saveError);
             Changed?.Invoke();
             return chestId;
         }
@@ -275,6 +311,8 @@ namespace NG_bear.core.Inventory
             if (result == null) return;
 
             bool changed = false;
+            var infoLogs = new List<string>();
+            string? saveError = null;
             lock (_sync)
             {
                 ActiveChestSession? session = null;
@@ -292,59 +330,217 @@ namespace NG_bear.core.Inventory
 
                         MergeRows(session.Rows, rows);
                         session.HasScan = true;
+                        session.RowsVersion++;
                         session.LastScanAt = result.ScannedAt;
                         changed = true;
-                        TryCommitSessionLocked(session, result.ScannedAt);
+                        // 长线扫描：只有扫到箱底空行的完整画面才立即提交；其余情况等「画面停稳」或「关闭箱子」时默认完成
+                        TryCommitOnCompleteLocked(session, result.ScannedAt, infoLogs);
                         continue;
                     }
 
+                    Dictionary<string, int> beforeBag = ComputeConfirmedTotalsLocked();
                     _data.Bag = BuildBagSnapshot(grid, result.ScannedAt);
+                    RecordInventoryDeltaLocked(beforeBag, result.ScannedAt, "背包");
                     changed = true;
                 }
 
-                if (changed) SaveLocked();
+                if (changed) saveError = SaveLocked();
             }
 
+            // 日志 / 事件在锁外执行，避免与 UI 线程（LogService 同步 Invoke / 账本读取）死锁
+            foreach (string line in infoLogs) _log.Info("物品识别", line);
+            LogIfError(saveError);
             if (changed) Changed?.Invoke();
         }
 
-        /// <summary>结束一次储物箱会话：未确认的会话写入待确认观察记录（不污染已确认库存）。</summary>
+        /// <summary>
+        /// 长线扫描 - 画面停稳后默认完成：储物箱仍打开且画面停止变化达到空余时长后由服务调用，
+        /// 把会话当前已累计的行序列（跨滚动合并）直接提交为该箱子的已确认快照。
+        /// 身份不确定（Uncertain）的会话不提交；返回是否发生了新的提交。
+        /// </summary>
+        public bool TryCommitSessionProgress(int sessionId, DateTime when, string reason)
+        {
+            if (sessionId <= 0) return false;
+
+            bool committed = false;
+            var infoLogs = new List<string>();
+            string? saveError = null;
+            lock (_sync)
+            {
+                if (!_activeSessions.TryGetValue(sessionId, out ActiveChestSession? session)) return false;
+                if (session.Outcome == ChestMatchOutcome.Uncertain) return false;
+                if (!session.HasScan || session.CommittedVersion == session.RowsVersion) return false;
+                if (!CanCommitRows(session.Rows)) return false;
+
+                if (CommitSessionRowsLocked(session, when, reason.Length > 0 ? reason : "ScanSettled", infoLogs))
+                {
+                    committed = true;
+                    saveError = SaveLocked();
+                }
+            }
+
+            if (committed)
+            {
+                foreach (string line in infoLogs) _log.Info("物品识别", line);
+                LogIfError(saveError);
+                Changed?.Invoke();
+            }
+            return committed;
+        }
+
+        /// <summary>
+        /// 结束一次储物箱会话（关闭箱子 / 停止功能）：
+        ///   · 已确认身份（Matched / NewChest）且扫过 → 未提交的行序列默认扫描完成，直接提交（长线扫描）；
+        ///   · 身份不确定（Uncertain）→ 写入待确认观察记录（不污染已确认库存）；
+        ///   · 未发生任何有效扫描 → 仅记日志，不产生待确认噪音。
+        /// </summary>
         public void EndChestSession(int sessionId)
         {
             if (sessionId <= 0) return;
 
+            string? logLine = null;
+            var infoLogs = new List<string>();
+            string? saveError = null;
             lock (_sync)
             {
                 if (!_activeSessions.Remove(sessionId, out ActiveChestSession? session)) return;
 
-                if (session.ConfirmedCommitted)
-                {
-                    RemovePendingForSessionLocked(session.SessionId);
-                    _log.Info("物品识别", FormatChestLog(session, updated: true, reason: "SessionClosed"));
-                }
-                else
+                if (session.Outcome == ChestMatchOutcome.Uncertain)
                 {
                     string reason = DetermineUncommittedReason(session);
                     UpsertPendingObservationLocked(session, reason);
-                    _log.Info("物品识别", FormatChestLog(session, updated: false, reason: reason));
+                    logLine = FormatChestLog(session, updated: false, reason: reason);
                 }
-                SaveLocked();
+                else
+                {
+                    bool dirty = session.HasScan && session.CommittedVersion != session.RowsVersion && CanCommitRows(session.Rows);
+                    bool committedNow = dirty && CommitSessionRowsLocked(session,
+                        session.LastScanAt != default ? session.LastScanAt : session.StartedAt, "SessionClosed", infoLogs);
+
+                    if (committedNow)
+                    {
+                        // 提交日志已由 CommitSessionRowsLocked 写入 infoLogs，这里不再重复
+                    }
+                    else if (session.HasScan && session.CommittedVersion == session.RowsVersion)
+                    {
+                        logLine = FormatChestLog(session, updated: true, reason: "SessionClosed");
+                    }
+                    else
+                    {
+                        // 没扫过 / 没有可用内容：不提交也不产生待确认记录
+                        logLine = FormatChestLog(session, updated: false, reason: "NoScanObserved");
+                    }
+                }
+                saveError = SaveLocked();
             }
 
+            foreach (string line in infoLogs) _log.Info("物品识别", line);
+            if (logLine != null) _log.Info("物品识别", logLine);
+            LogIfError(saveError);
             Changed?.Invoke();
         }
 
         /// <summary>清空全部库存与待确认观察（编号计数也重新开始）。</summary>
         public void Clear()
         {
+            string? saveError;
             lock (_sync)
             {
                 _data = new InventoryLedgerData();
                 _activeSessions.Clear();
-                SaveLocked();
+                saveError = SaveLocked();
             }
 
+            LogIfError(saveError);
             Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// 手动确认一条待确认观察（界面「确认入库」）：
+        ///   chestId &gt; 0 → 归入该已有箱子（用本次观察的内容覆盖其快照）；
+        ///   chestId &lt;= 0 → 新建一个箱子并写入快照。
+        /// 返回写入的箱子编号；观察不存在或没有可提交物品时返回 0。
+        /// </summary>
+        public int ConfirmPendingObservation(string observationId, int chestId)
+        {
+            if (string.IsNullOrEmpty(observationId)) return 0;
+
+            int resultChestId = 0;
+            string? logLine = null;
+            string? saveError = null;
+            lock (_sync)
+            {
+                InventoryPendingObservation? pending = _data.PendingObservations
+                    .FirstOrDefault(p => p != null && p.ObservationId == observationId);
+                if (pending == null) return 0;
+
+                List<List<string>> rows = RowsToTokenLists(pending.Rows);
+                if (rows.Count == 0 || !rows.Any(RowHasItem)) return 0;
+
+                DateTime when = pending.ObservedAt == default ? DateTime.Now : pending.ObservedAt;
+                Dictionary<string, int> beforeTotals = ComputeConfirmedTotalsLocked();
+                InventoryChestRecord? chest = chestId > 0 ? FindChestLocked(chestId) : null;
+                if (chest == null)
+                {
+                    chestId = AllocateChestIdLocked();
+                    chest = new InventoryChestRecord
+                    {
+                        Id = chestId,
+                        Label = "储物箱",
+                        FirstSeenAt = when,
+                        UpdatedAt = when,
+                        IdentityState = pending.Target != null && pending.Target.IsUsable ? "visual" : "legacy",
+                        IdentityReference = pending.Target != null && pending.Target.IsUsable ? pending.Target.Clone() : null,
+                        HasConfirmedSnapshot = false,
+                        Rows = new List<InventoryChestRow>(),
+                    };
+                    _data.Chests.Add(chest);
+                }
+
+                List<List<string>> committed = InheritDirtyTokens(rows, RowsToTokenLists(chest.Rows));
+                chest.Rows = ToRowModels(committed);
+                chest.HasConfirmedSnapshot = true;
+                chest.UpdatedAt = when;
+                if (string.IsNullOrEmpty(chest.IdentityReference?.TargetFeatures) || chest.IdentityState != "visual")
+                {
+                    if (pending.Target != null && pending.Target.IsUsable)
+                    {
+                        chest.IdentityState = "visual";
+                        chest.IdentityReference ??= pending.Target.Clone();
+                    }
+                }
+
+                RecordInventoryDeltaLocked(beforeTotals, when, $"储物箱 #{chest.Id} · 手动确认");
+                _data.PendingObservations.Remove(pending);
+                resultChestId = chestId;
+                saveError = SaveLocked();
+                logLine = $"[ChestRecognition] Observation={pending.ObservationId} Session=Session_{pending.SessionId:000} " +
+                          $"Match=ManualConfirm ChestId=Chest_{resultChestId:000} Evidence=ManualConfirm Confidence=1.00 " +
+                          $"Candidates={resultChestId} InventoryUpdated=true Reason=ManualConfirm";
+            }
+
+            if (logLine != null) _log.Info("物品识别", logLine);
+            LogIfError(saveError);
+            Changed?.Invoke();
+            return resultChestId;
+        }
+
+        /// <summary>忽略（删除）一条待确认观察（界面「忽略」）。</summary>
+        public bool DismissPendingObservation(string observationId)
+        {
+            if (string.IsNullOrEmpty(observationId)) return false;
+
+            string? saveError;
+            lock (_sync)
+            {
+                if (_data.PendingObservations.RemoveAll(p => p != null && p.ObservationId == observationId) == 0)
+                    return false;
+                saveError = SaveLocked();
+            }
+
+            LogIfError(saveError);
+            Changed?.Invoke();
+            return true;
         }
 
         /// <summary>把当前账本汇总成可直接展示的清单（已确认库存 + 待确认观察）。</summary>
@@ -372,7 +568,10 @@ namespace NG_bear.core.Inventory
             public DateTime LastScanAt;
             public List<List<string>> Rows = new();
             public bool HasScan;
-            public bool ConfirmedCommitted;
+            /// <summary>行序列版本：每次扫描合并 +1，用于判断是否有尚未提交的内容。</summary>
+            public int RowsVersion;
+            /// <summary>已提交到已确认快照的行序列版本。</summary>
+            public int CommittedVersion;
         }
 
         private int AllocateChestIdLocked()
@@ -418,50 +617,49 @@ namespace NG_bear.core.Inventory
         }
 
         /// <summary>
-        /// 身份已确认（Matched / NewChest）且会话行序列已完整时，用本次快照覆盖该箱子的已确认库存。
-        /// 身份不确定（Uncertain）或行序列不完整时不动已确认库存。
+        /// 扫描时若身份已确认且行序列已完整（看到箱底空行），立即提交覆盖该箱子的已确认库存；
+        /// 其余情况不中途提交（长线扫描等待停稳 / 关闭箱子时默认完成），也不在中途产生待确认噪音。
         /// </summary>
-        private void TryCommitSessionLocked(ActiveChestSession session, DateTime scannedAt)
+        private void TryCommitOnCompleteLocked(ActiveChestSession session, DateTime scannedAt, List<string> logs)
         {
-            if (session.Outcome == ChestMatchOutcome.Uncertain)
-            {
-                // 身份不确定：不修改任何已有箱子，只更新待确认观察（含当前滚动合并结果）
-                UpsertPendingObservationLocked(session, DetermineUncommittedReason(session));
-                return;
-            }
-            if (session.ChestId <= 0)
-            {
-                UpsertPendingObservationLocked(session, DetermineUncommittedReason(session));
-                return;
-            }
-            if (!IsCompleteSnapshot(session.Rows))
-            {
-                // 不完整快照：不覆盖已确认库存，仅更新待确认观察
-                UpsertPendingObservationLocked(session, "IncompleteSnapshot");
-                return;
-            }
+            if (session.Outcome == ChestMatchOutcome.Uncertain) return;
+            if (session.ChestId <= 0) return;
+            if (!IsCompleteSnapshot(session.Rows)) return;
+            CommitSessionRowsLocked(session, scannedAt, "SnapshotCommitted", logs);
+        }
+
+        private static bool CanCommitRows(List<List<string>> rows)
+        {
+            if (rows == null || rows.Count == 0) return false;
+            return rows.Any(RowHasItem) || IsCompleteSnapshotTokens(rows);
+        }
+
+        /// <summary>把会话当前累计行序列写入对应箱子的已确认快照（覆盖旧快照，遮挡/未识别格继承旧值）。</summary>
+        private bool CommitSessionRowsLocked(ActiveChestSession session, DateTime when, string reason, List<string> logs)
+        {
+            if (session.Outcome == ChestMatchOutcome.Uncertain) return false;
+            if (session.ChestId <= 0) return false;
 
             InventoryChestRecord? chest = FindChestLocked(session.ChestId);
-            if (chest == null)
-            {
-                UpsertPendingObservationLocked(session, "ChestMissing");
-                return;
-            }
+            if (chest == null) return false;
 
             // 遮挡 / 未识别格子继承同位置旧快照的确定值，避免临时遮挡抹掉旧物品；干净空格（E）正常清除旧物品
             List<List<string>> previous = RowsToTokenLists(chest.Rows);
             List<List<string>> committed = InheritDirtyTokens(session.Rows, previous);
 
+            Dictionary<string, int> beforeTotals = ComputeConfirmedTotalsLocked();
             chest.Rows = ToRowModels(committed);
             chest.HasConfirmedSnapshot = true;
             chest.IdentityState = "visual";
             chest.IdentityReference = session.Observation.Clone();
-            chest.UpdatedAt = scannedAt;
-            session.ConfirmedCommitted = true;
+            chest.UpdatedAt = when;
+            session.CommittedVersion = session.RowsVersion;
+            RecordInventoryDeltaLocked(beforeTotals, when, $"储物箱 #{chest.Id}");
 
-            // 已确认提交：该箱子的待确认观察（含本会话之前的）已被完整快照取代
+            // 已确认提交：该箱子的待确认观察（含本会话之前的）已被快照取代
             _data.PendingObservations.RemoveAll(p => p != null && (p.ChestId == session.ChestId || p.SessionId == session.SessionId));
-            _log.Info("物品识别", FormatChestLog(session, updated: true, reason: "SnapshotCommitted"));
+            logs.Add(FormatChestLog(session, updated: true, reason: reason));
+            return true;
         }
 
         private void RemovePendingForSessionLocked(int sessionId)
@@ -882,6 +1080,77 @@ namespace NG_bear.core.Inventory
             return list;
         }
 
+        // ===== 清单日志：仓库物品增加 / 减少记录 =====
+
+        /// <summary>当前已确认库存的物品总数表（背包 + 已确认箱子快照）。</summary>
+        private Dictionary<string, int> ComputeConfirmedTotalsLocked()
+        {
+            var totals = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            void Add(string name, int quantity)
+            {
+                if (quantity <= 0 || string.IsNullOrEmpty(name)) return;
+                totals[name] = totals.TryGetValue(name, out int current) ? current + quantity : quantity;
+            }
+
+            if (_data.Bag?.Stacks != null)
+            {
+                foreach (InventoryStackEntry entry in _data.Bag.Stacks)
+                {
+                    if (entry == null || string.IsNullOrEmpty(entry.Name) || entry.Quantity <= 0) continue;
+                    Add(entry.Name, entry.Quantity);
+                }
+            }
+
+            foreach (InventoryChestRecord chest in _data.Chests)
+            {
+                if (chest == null || !chest.HasConfirmedSnapshot) continue;
+                foreach (InventoryChestRow row in chest.Rows)
+                {
+                    if (row?.Tokens == null) continue;
+                    foreach (string token in row.Tokens)
+                    {
+                        if (TryParseItemToken(token, out string name, out int quantity)) Add(name, quantity);
+                    }
+                }
+            }
+
+            return totals;
+        }
+
+        /// <summary>
+        /// 对比变更前后的已确认库存总数，为每个增加 / 减少的物品写入清单日志（带日期），并记录物品最近变动时间。
+        /// </summary>
+        private void RecordInventoryDeltaLocked(Dictionary<string, int> before, DateTime when, string source)
+        {
+            Dictionary<string, int> after = ComputeConfirmedTotalsLocked();
+
+            var names = new HashSet<string>(before.Keys, StringComparer.Ordinal);
+            foreach (string key in after.Keys) names.Add(key);
+
+            bool any = false;
+            foreach (string name in names)
+            {
+                before.TryGetValue(name, out int oldQty);
+                after.TryGetValue(name, out int newQty);
+                if (oldQty == newQty) continue;
+
+                any = true;
+                _data.Journal.Add(new InventoryJournalEntry
+                {
+                    Timestamp = when,
+                    CanonicalName = name,
+                    Delta = newQty - oldQty,
+                    TotalAfter = newQty,
+                    Source = source,
+                });
+                _data.ItemUpdatedAt[name] = when;
+            }
+
+            if (any && _data.Journal.Count > MaxJournalEntries)
+                _data.Journal.RemoveRange(0, _data.Journal.Count - MaxJournalEntries);
+        }
+
         // ===== 汇总（只统计已确认库存；待确认观察单独列出） =====
 
         private InventoryLedgerSummary BuildSummaryLocked()
@@ -1028,6 +1297,9 @@ namespace NG_bear.core.Inventory
                     SourceText = string.Join(" · ", sourceParts),
                     StacksText = $"{b.Stacks} 格",
                     ShareText = $"{share:0.0}%",
+                    LastUpdatedAt = _data.ItemUpdatedAt.TryGetValue(b.Name, out DateTime lastUpdated)
+                        ? lastUpdated
+                        : DateTime.MinValue,
                 });
             }
 
@@ -1037,12 +1309,30 @@ namespace NG_bear.core.Inventory
                 return cmp != 0 ? cmp : string.CompareOrdinal(a.CanonicalName, c.CanonicalName);
             });
 
+            // 清单日志（最新在上，最多展示最近 200 条）
+            var journal = new List<InventoryJournalSummary>();
+            for (int i = _data.Journal.Count - 1; i >= 0 && journal.Count < 200; i--)
+            {
+                InventoryJournalEntry entry = _data.Journal[i];
+                if (entry == null) continue;
+                journal.Add(new InventoryJournalSummary
+                {
+                    Timestamp = entry.Timestamp,
+                    CanonicalName = entry.CanonicalName,
+                    DisplayName = _catalog.DisplayName(entry.CanonicalName),
+                    Delta = entry.Delta,
+                    TotalAfter = entry.TotalAfter,
+                    Source = entry.Source,
+                });
+            }
+
             return new InventoryLedgerSummary
             {
                 Rows = rows,
                 Sources = sources,
                 Chests = chestSummaries,
                 Pending = pendingSummaries,
+                Journal = journal,
                 PendingTotalQuantity = pendingTotal,
                 TotalQuantity = grandTotal,
                 TotalKinds = rows.Count,
@@ -1066,11 +1356,19 @@ namespace NG_bear.core.Inventory
 
         // ===== 持久化与旧版本迁移 =====
 
-        private void SaveLocked()
+        /// <summary>保存账本（调用方必须持有 _sync）；失败时返回告警文本，由调用方在锁外记录日志。</summary>
+        private string? SaveLocked()
         {
             _data.SchemaVersion = CurrentSchemaVersion;
             if (!JsonFile.Save(_path, _data, out _, out string? error))
-                _log.Warning("物品识别", $"保存物品账本失败（{_path}）：{error}");
+                return $"保存物品账本失败（{_path}）：{error}";
+            return null;
+        }
+
+        /// <summary>持锁路径禁止直接写日志（LogService 会同步 Invoke 到 UI 线程），统一在锁外调用。</summary>
+        private void LogIfError(string? message)
+        {
+            if (message != null) _log.Warning("物品识别", message);
         }
 
         private void Load()
@@ -1111,6 +1409,11 @@ namespace NG_bear.core.Inventory
                 foreach (InventoryChestRow row in pending.Rows)
                     row.Tokens ??= new List<string>();
             }
+
+            // v5 新增字段：旧文件没有日志 / 最近变动时间，补空集合（历史记录不伪造时间）
+            data.Journal ??= new List<InventoryJournalEntry>();
+            data.Journal.RemoveAll(e => e == null);
+            data.ItemUpdatedAt ??= new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
             if (data.Bag != null)
             {
@@ -1184,7 +1487,7 @@ namespace NG_bear.core.Inventory
                 {
                     if (File.Exists(_path))
                     {
-                        backup = _path + ".pre_v4.bak";
+                        backup = _path + $".pre_v{CurrentSchemaVersion}.bak";
                         if (!File.Exists(backup)) File.Copy(_path, backup);
                         else backup = null;
                     }
@@ -1198,7 +1501,8 @@ namespace NG_bear.core.Inventory
                 _log.Info("物品识别",
                     $"物品账本已从旧版本（v{loadedVersion}）迁移到 v{CurrentSchemaVersion}：旧箱子记录 {legacyCount} 个标记为待关联（legacy），不参与自动合并" +
                     (backup != null ? $"；原文件备份为 {Path.GetFileName(backup)}" : ""));
-                SaveLocked();
+                string? saveError = SaveLocked();
+                if (saveError != null) _log.Warning("物品识别", saveError);
             }
         }
 
