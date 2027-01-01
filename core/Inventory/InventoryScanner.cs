@@ -15,8 +15,8 @@ namespace NG_bear.core.Inventory
     ///
     /// 布局（来自原型 scan_new_chests.py / inventory_scan.py）：
     ///   · 我的背包（独立窗口）：9 列 × 4 行，起点 (502,313)，步距 93，格 86，图标 63；
-    ///   · 精灵背包（容器左侧）：5 列 × 4 行，起点 (486,342)，步距 90，格 82，图标 61；
-    ///   · 储物箱（容器右侧，可滚动）：4 列，起点 (976,350)，步距 88，格 80，图标 59，行起点用水平亮线检测。
+    ///   · 精灵背包（容器左侧）：5 列 × 4 行，起点 (486,342)，步距 90，格 82，图标 61 —— 仅用于检测容器界面是否打开，不参与物品识别；
+    ///   · 储物箱（容器右侧，可滚动）：4 列，起点 (976,350)，步距 88，格 80，图标 59，行起点用水平亮线检测；仓库识别只扫描它。
     /// </summary>
     public sealed class InventoryScanner
     {
@@ -204,8 +204,9 @@ namespace NG_bear.core.Inventory
             }
             else
             {
-                rx0 = ChestLeftGrid.Gx;
-                ry0 = ChestLeftGrid.Gy;
+                // 储物箱签名只看右侧箱子区域（左侧精灵背包内容变化不触发仓库重扫）
+                rx0 = ChestRightGrid.Gx;
+                ry0 = ChestRightGrid.Gy;
                 rx1 = ChestRightGrid.Gx + ChestRightGrid.Cols * ChestRightGrid.Pitch;
                 ry1 = ChestRightGrid.Gy + ChestRightGrid.Rows * ChestRightGrid.Pitch;
             }
@@ -298,8 +299,7 @@ namespace NG_bear.core.Inventory
             }
             else if (panel == InventoryPanelKind.Chest)
             {
-                grids.Add(ScanGrid(frame, ChestLeftGrid, scale, FixedRowTops(ChestLeftGrid, scale)));
-
+                // 仓库识别：只扫描右侧储物箱；左侧「精灵背包」属于玩家背包，不参与仓库识别
                 List<int> rightRows = DetectScrollRows(frame, ChestRightGrid, scale);
                 if (rightRows.Count > 0)
                     grids.Add(ScanGrid(frame, ChestRightGrid, scale, rightRows));
