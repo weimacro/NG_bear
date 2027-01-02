@@ -726,6 +726,340 @@ namespace NG_bear.Tests
 
         // ================= 辅助方法 =================
 
+        [Fact]
+        public void T13_SameChestPosition_DifferentVisual_MatchesByPosition()
+        {
+            var ledger = NewLedger();
+            ChestTargetObservation obsA = Observation(1);
+            obsA.HasChestPosition = true;
+            obsA.ChestX = 6721;
+            obsA.ChestY = 6435;
+            obsA.ChestZ = 8;
+
+            int s1 = OpenSession(ledger, obsA, out ChestMatchResult m1, out int c1);
+            Scan(ledger, s1, "items_a.png:10 . . .", ". . . .");
+            ledger.EndChestSession(s1);
+
+            // 视觉特征完全不同（例如视角/光照变化），但插件给出的箱子坐标相同 → 仍是同一个箱子
+            ChestTargetObservation obsB = Observation(2);
+            obsB.HasChestPosition = true;
+            obsB.ChestX = 6721;
+            obsB.ChestY = 6435;
+            obsB.ChestZ = 8;
+
+            int s2 = OpenSession(ledger, obsB, out ChestMatchResult m2, out int c2);
+            Scan(ledger, s2, "items_a.png:10 . . .", ". . . .");
+            ledger.EndChestSession(s2);
+
+            InventoryLedgerSummary sum = ledger.Summarize();
+            Assert.Equal(ChestMatchOutcome.NewChest, m1.Outcome);
+            Assert.Equal(ChestMatchOutcome.Matched, m2.Outcome);
+            Assert.Equal("ChestPosition", m2.Evidence);
+            Assert.Equal(c1, c2);
+            Assert.Single(sum.Chests);
+            Assert.Equal(10, sum.TotalQuantity);
+        }
+
+        [Fact]
+        public void T14_DifferentChestPosition_SameVisual_CreatesNewChest()
+        {
+            var ledger = NewLedger();
+            ChestTargetObservation obsA = Observation(1);
+            obsA.HasChestPosition = true;
+            obsA.ChestX = 6721;
+            obsA.ChestY = 6435;
+            obsA.ChestZ = 8;
+
+            int s1 = OpenSession(ledger, obsA, out _, out int c1);
+            Scan(ledger, s1, "items_a.png:10 . . .", ". . . .");
+            ledger.EndChestSession(s1);
+
+            // 视觉特征完全相同（同款箱子/同场景），但箱子坐标不同 → 必须是另一个箱子
+            ChestTargetObservation obsB = Observation(1);
+            obsB.HasChestPosition = true;
+            obsB.ChestX = 6800;
+            obsB.ChestY = 6435;
+            obsB.ChestZ = 8;
+
+            int s2 = OpenSession(ledger, obsB, out ChestMatchResult m2, out int c2);
+            Scan(ledger, s2, "items_b.png:20 . . .", ". . . .");
+            ledger.EndChestSession(s2);
+
+            InventoryLedgerSummary sum = ledger.Summarize();
+            Assert.Equal(ChestMatchOutcome.NewChest, m2.Outcome);
+            Assert.NotEqual(c1, c2);
+            Assert.Equal(2, sum.Chests.Count);
+            Assert.Equal(30, sum.TotalQuantity);
+        }
+
+        [Fact]
+        public void T15_ChestPositionWithoutVisualHistory_StillIdentifiesChest()
+        {
+            var ledger = NewLedger();
+            ChestTargetObservation obsA = Observation(1, failure: "InsufficientHistoryFrames");
+            obsA.HasChestPosition = true;
+            obsA.ChestX = 6721;
+            obsA.ChestY = 6435;
+            obsA.ChestZ = 8;
+
+            int s1 = OpenSession(ledger, obsA, out ChestMatchResult m1, out int c1);
+            Scan(ledger, s1, "items_a.png:10 . . .", ". . . .");
+            ledger.EndChestSession(s1);
+
+            ChestTargetObservation obsB = Observation(2, failure: "InsufficientHistoryFrames");
+            obsB.HasChestPosition = true;
+            obsB.ChestX = 6721;
+            obsB.ChestY = 6435;
+            obsB.ChestZ = 8;
+
+            int s2 = OpenSession(ledger, obsB, out ChestMatchResult m2, out int c2);
+            Scan(ledger, s2, "items_a.png:10 . . .", ". . . .");
+            ledger.EndChestSession(s2);
+
+            Assert.Equal(ChestMatchOutcome.NewChest, m1.Outcome);
+            Assert.Equal("ChestPositionNew", m1.Evidence);
+            Assert.Equal(ChestMatchOutcome.Matched, m2.Outcome);
+            Assert.Equal(c1, c2);
+            Assert.Equal(10, ledger.Summarize().TotalQuantity);
+        }
+
+        [Fact]
+        public void T16_StitchedFullGrid_ReplacesRowsAndDoesNotDoubleCount()
+        {
+            var ledger = NewLedger();
+            ChestTargetObservation obs = Observation(1);
+            obs.HasChestPosition = true;
+            obs.ChestX = 6721;
+            obs.ChestY = 6435;
+            obs.ChestZ = 8;
+
+            int s = OpenSession(ledger, obs, out _, out _);
+
+            // 实际只有 6 组 99，最后一行（第 8 行第 1 格，30 格里的第 29 格）再放 1 组验证整箱可立即提交
+            InventoryGridScan grid = ChestGrid(
+                "items_a.png:99 items_a.png:99 items_a.png:99 items_a.png:99",
+                "items_a.png:99 items_a.png:99 . .",
+                ". . . .",
+                ". . . .",
+                ". . . .",
+                ". . . .",
+                ". . . .",
+                "items_b.png:99 . . .");
+            var full = new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Chest,
+                ScannedAt = DateTime.Now,
+                Grids = new[]
+                {
+                    new InventoryGridScan
+                    {
+                        GridId = grid.GridId,
+                        SourceKey = grid.SourceKey,
+                        SourceLabel = grid.SourceLabel,
+                        ReplaceRows = true,
+                        IsFullGrid = true,
+                        Cells = grid.Cells,
+                    },
+                },
+            };
+
+            // 连续应用两次同一份整箱网格：替换行，不累加
+            ledger.ApplySessionScan(s, full);
+            ledger.ApplySessionScan(s, full);
+            InventoryLedgerSummary sum = ledger.Summarize();
+            Assert.Equal(6 * 99 + 99, sum.TotalQuantity);
+            Assert.Equal(2, sum.Rows.Count);
+            Assert.Equal(6 * 99, sum.Rows.Single(r => r.CanonicalName == "items_a.png").Total);
+            Assert.Equal(99, sum.Rows.Single(r => r.CanonicalName == "items_b.png").Total);
+            Assert.Empty(sum.Pending);
+        }
+
+        [Fact]
+        public void T17_StitchedPartialRows_ReplacedNotMerged()
+        {
+            var ledger = NewLedger();
+            ChestTargetObservation obs = Observation(1);
+            obs.HasChestPosition = true;
+            obs.ChestX = 6721;
+            obs.ChestY = 6435;
+            obs.ChestZ = 8;
+
+            int s = OpenSession(ledger, obs, out _, out _);
+
+            InventoryGridScan rows1 = ChestGrid(
+                "items_a.png:99 items_a.png:99 items_a.png:99 items_a.png:99",
+                "items_a.png:99 items_a.png:99 . .",
+                ". . . .",
+                ". . . .");
+            ledger.ApplySessionScan(s, new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Chest,
+                ScannedAt = DateTime.Now,
+                Grids = new[]
+                {
+                    new InventoryGridScan
+                    {
+                        GridId = rows1.GridId, SourceKey = rows1.SourceKey, SourceLabel = rows1.SourceLabel,
+                        ReplaceRows = true, IsFullGrid = false, Cells = rows1.Cells,
+                    },
+                },
+            });
+
+            InventoryGridScan rows2 = ChestGrid(
+                "items_a.png:99 items_a.png:99 items_a.png:99 items_a.png:99",
+                "items_a.png:99 items_a.png:99 . .",
+                ". . . .",
+                ". . . .",
+                ". . . .",
+                ". . . .",
+                ". . . .",
+                ". . . .");
+            ledger.ApplySessionScan(s, new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Chest,
+                ScannedAt = DateTime.Now,
+                Grids = new[]
+                {
+                    new InventoryGridScan
+                    {
+                        GridId = rows2.GridId, SourceKey = rows2.SourceKey, SourceLabel = rows2.SourceLabel,
+                        ReplaceRows = true, IsFullGrid = true, Cells = rows2.Cells,
+                    },
+                },
+            });
+            ledger.EndChestSession(s);
+
+            InventoryLedgerSummary sum = ledger.Summarize();
+            Assert.Equal(6 * 99, sum.TotalQuantity);
+            Assert.Single(sum.Chests);
+            Assert.Equal(6 * 99, sum.Chests[0].TotalQuantity);
+        }
+
+        [Fact]
+        public void Stitcher_ManualScrollAlignsRowsAndBuildsFull30SlotGrid()
+        {
+            using var stitcher = new ChestGridStitcher();
+
+            // 第一屏：第 0~3 行；第二屏：滚动到第 4~7 行（最后一行只有 2 个有效格）
+            var first = MakeCapture(new byte[] { 10, 20, 30, 40 });
+            Assert.True(stitcher.FeedCapture(first));
+            Assert.False(stitcher.IsFullGrid);
+            Assert.True(stitcher.HasAnyCell);
+
+            var second = MakeCapture(new byte[] { 150, 160, 170, 180 });
+            Assert.True(stitcher.FeedCapture(second));
+            Assert.True(stitcher.IsFullGrid);
+
+            ChestStitchedSnapshot snapshot = stitcher.SnapshotForRecognition();
+            Assert.True(snapshot.HasAnyCell);
+            Assert.Equal(30, snapshot.Cells.Count);
+            Assert.All(snapshot.Cells, c => Assert.True(InventoryScanner.IsValidChestSlot(c.Row, c.Col)));
+            snapshot.DisposeImages();
+        }
+
+        [Fact]
+        public void Stitcher_OverlappingScroll_DoesNotDuplicateRows()
+        {
+            using var stitcher = new ChestGridStitcher();
+
+            var top = MakeCapture(new byte[] { 10, 20, 30, 40 });
+            Assert.True(stitcher.FeedCapture(top));
+
+            // 向下滚 1 行：新可见行对应绝对行 1~4
+            var scrolled = MakeCapture(new byte[] { 20, 30, 40, 50 });
+            Assert.True(stitcher.FeedCapture(scrolled));
+
+            ChestStitchedSnapshot snapshot = stitcher.SnapshotForRecognition();
+            // 5 行 × 4 列 = 20 格（第 4 行还没到末行）
+            Assert.Equal(20, snapshot.Cells.Count);
+            Assert.False(snapshot.IsFullGrid);
+            snapshot.DisposeImages();
+        }
+
+        private static ChestVisibleCapture MakeCapture(byte[] rowSigs)
+        {
+            var capture = new ChestVisibleCapture();
+            for (int r = 0; r < rowSigs.Length; r++)
+            {
+                capture.RowTops.Add(300 + r * 88);
+                var sig = new byte[32 * 8];
+                for (int i = 0; i < sig.Length; i++) sig[i] = (byte)(rowSigs[r] + (i % 7));
+                capture.RowSignatures.Add(sig);
+
+                var cells = new Mat?[InventoryScanner.ChestColumns];
+                for (int c = 0; c < cells.Length; c++)
+                    cells[c] = new Mat(80, 80, MatType.CV_8UC3, new Scalar(rowSigs[r], c * 10, 0));
+                capture.RowCells.Add(cells);
+            }
+            return capture;
+        }
+
+        [Fact]
+        public void ApplySessionScan_LogsItemDeltaOnly_WhenInventoryChanges()
+        {
+            var ledger = NewLedger();
+            ChestTargetObservation obs = Observation(1);
+            string nameA = _catalog.DisplayName("items_a.png");
+            string nameB = _catalog.DisplayName("items_b.png");
+
+            int s1 = OpenSession(ledger, obs, out _, out _);
+            bool changedFirst = ledger.ApplySessionScan(s1, new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Chest,
+                ScannedAt = DateTime.Now,
+                Grids = new[] { ChestGrid("items_a.png:99 items_b.png:99 . .", ". . . .") },
+            });
+            Assert.True(changedFirst);
+            Assert.Contains(_log.Lines, l => l.Contains("[物品变化]") && l.Contains($"{nameA} +99"));
+            Assert.Contains(_log.Lines, l => l.Contains("[物品变化]") && l.Contains($"{nameB} +99"));
+
+            // 同一画面重复扫描 / 关箱：没有物品增减，不写任何日志
+            int beforeRepeat = _log.Lines.Count;
+            bool changedRepeat = ledger.ApplySessionScan(s1, new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Chest,
+                ScannedAt = DateTime.Now,
+                Grids = new[] { ChestGrid("items_a.png:99 items_b.png:99 . .", ". . . .") },
+            });
+            Assert.False(changedRepeat);
+            ledger.EndChestSession(s1);
+            Assert.Equal(beforeRepeat, _log.Lines.Count);
+
+            // 重新打开同一箱子并取走一部分：只记录实际减少的物品
+            int s2 = OpenSession(ledger, obs, out ChestMatchResult m2, out _);
+            Assert.Equal(ChestMatchOutcome.Matched, m2.Outcome);
+            bool changedRemove = ledger.ApplySessionScan(s2, new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Chest,
+                ScannedAt = DateTime.Now,
+                Grids = new[] { ChestGrid("items_a.png:49 items_b.png:99 . .", ". . . .") },
+            });
+            Assert.True(changedRemove);
+            Assert.Contains(_log.Lines, l => l.Contains("[物品变化]") && l.Contains($"{nameA} -50"));
+            Assert.DoesNotContain(_log.Lines, l => l.Contains("[物品变化]") && l.Contains($"{nameB} -"));
+            ledger.EndChestSession(s2);
+        }
+
+        [Fact]
+        public void DetectItemInteraction_DetectsQuantityPopup_AndIgnoresPlainFrame()
+        {
+            var atlas = new InventoryAtlas(Path.Combine(AppContext.BaseDirectory, "Assets", "Inventory"), _log);
+            var scanner = new InventoryScanner(atlas, new InventoryQuantityReader());
+
+            using var plain = new Mat(1067, 1904, MatType.CV_8UC3, new Scalar(20, 20, 20));
+            Assert.False(scanner.DetectItemInteraction(plain));
+
+            // 只有深灰面板、没有橙色确认按钮：不算数量弹窗
+            using var panelOnly = plain.Clone();
+            Cv2.Rectangle(panelOnly, new Rect(700, 350, 500, 400), new Scalar(81, 83, 82), -1);
+            Assert.False(scanner.DetectItemInteraction(panelOnly));
+
+            // 深灰面板 + 橙色确认按钮：判定为数量输入弹窗
+            using var popup = panelOnly.Clone();
+            Cv2.Rectangle(popup, new Rect(900, 650, 160, 50), new Scalar(97, 175, 255), -1);
+            Assert.True(scanner.DetectItemInteraction(popup));
+        }
+
         private InventoryLedger NewLedger(string name = "ledger.json")
             => new(Path.Combine(_dir, name), _catalog, _log);
 

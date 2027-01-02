@@ -27,6 +27,8 @@ namespace NG_bear.Views.Windows
         private bool _refreshQueued;
         private bool _initialized;
         private bool _sortDescending = true;
+        private string _selectedCategoryId = InventoryCategoryService.AllCategoryId;
+        private bool _syncCategory;
 
         public InventoryListWindow(InventoryRecognitionService service)
         {
@@ -46,6 +48,7 @@ namespace NG_bear.Views.Windows
         {
             _service.Ledger.Changed += OnDataChanged;
             _service.StateChanged += OnDataChanged;
+            if (_service.Tracking != null) _service.Tracking.Changed += OnDataChanged;
             RefreshAll();
         }
 
@@ -53,6 +56,7 @@ namespace NG_bear.Views.Windows
         {
             _service.Ledger.Changed -= OnDataChanged;
             _service.StateChanged -= OnDataChanged;
+            if (_service.Tracking != null) _service.Tracking.Changed -= OnDataChanged;
         }
 
         private void OnDataChanged()
@@ -81,6 +85,33 @@ namespace NG_bear.Views.Windows
             ApplyFilterAndSort();
         }
 
+        private void OnCategoryChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_initialized || _syncCategory) return;
+            _selectedCategoryId = CategoryCombo.SelectedValue as string ?? InventoryCategoryService.AllCategoryId;
+            ApplyFilterAndSort();
+        }
+
+        private void RefreshCategories()
+        {
+            if (_service.Categories == null) return;
+            IReadOnlyList<InventoryCategory> categories = _service.Categories.GetCategories();
+            _syncCategory = true;
+            try
+            {
+                CategoryCombo.ItemsSource = categories;
+                string target = categories.Any(c => c.Id == _selectedCategoryId)
+                    ? _selectedCategoryId
+                    : InventoryCategoryService.AllCategoryId;
+                _selectedCategoryId = target;
+                CategoryCombo.SelectedValue = target;
+            }
+            finally
+            {
+                _syncCategory = false;
+            }
+        }
+
         private void OnOrderClick(object sender, RoutedEventArgs e)
         {
             _sortDescending = !_sortDescending;
@@ -106,6 +137,14 @@ namespace NG_bear.Views.Windows
                 view = view.Where(r =>
                     r.DisplayName.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
                     r.SubText.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+            }
+            if (_selectedCategoryId != InventoryCategoryService.AllCategoryId && _service.Categories != null)
+            {
+                string categoryId = _selectedCategoryId;
+                view = view.Where(r => string.Equals(
+                    _service.Categories.ResolveCategoryId(r.CanonicalName),
+                    categoryId,
+                    StringComparison.Ordinal));
             }
 
             // 主排序键 + 名称次序兜底，保证顺序稳定
@@ -175,10 +214,11 @@ namespace NG_bear.Views.Windows
 
             SourcesText.Text = sourcesText;
 
-            // 表格数据（保留搜索词与排序方式，只重建源数据后再过滤排序）
+            // 表格数据（保留搜索词、分类与排序方式，只重建源数据后再过滤排序）
+            RefreshCategories();
             _allRows.Clear();
             foreach (InventoryLedgerRow row in summary.Rows)
-                _allRows.Add(InventoryListRow.From(row, _service.Atlas));
+                _allRows.Add(InventoryListRow.From(row, _service.Atlas, _service.Categories));
             ApplyFilterAndSort();
 
             // 待确认观察面板：可逐条手动确认入库 / 忽略
@@ -372,6 +412,7 @@ namespace NG_bear.Views.Windows
     public sealed class InventoryListRow
     {
         public ImageSource? Icon { get; init; }
+        public string CanonicalName { get; init; } = "";
         public string DisplayName { get; init; } = "";
         public string SubText { get; init; } = "";
         public string Category { get; init; } = "";
@@ -381,7 +422,7 @@ namespace NG_bear.Views.Windows
         public Visibility GroupNoteVisibility { get; init; } = Visibility.Collapsed;
         public DateTime LastUpdatedAt { get; init; }
 
-        public static InventoryListRow From(InventoryLedgerRow row, InventoryAtlas atlas)
+        public static InventoryListRow From(InventoryLedgerRow row, InventoryAtlas atlas, InventoryCategoryService? categories = null)
         {
             ImageSource? icon = null;
             try
@@ -395,13 +436,17 @@ namespace NG_bear.Views.Windows
                 // 图集未加载时不显示图标，其它列照常展示
             }
 
-            string subText = string.IsNullOrEmpty(row.Category) ? row.TextureLabel : $"{row.TextureLabel} · {row.Category}";
+            string category = categories != null
+                ? categories.ResolveDisplayName(categories.ResolveCategoryId(row.CanonicalName))
+                : row.Category;
+            string subText = string.IsNullOrEmpty(category) ? row.TextureLabel : $"{row.TextureLabel} · {category}";
             return new InventoryListRow
             {
                 Icon = icon,
+                CanonicalName = row.CanonicalName,
                 DisplayName = row.DisplayName,
                 SubText = subText,
-                Category = row.Category,
+                Category = category,
                 Total = row.Total,
                 QuantityText = row.Total.ToString("N0"),
                 GroupNote = row.GroupNote,

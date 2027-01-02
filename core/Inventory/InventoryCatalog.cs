@@ -16,6 +16,7 @@ namespace NG_bear.core.Inventory
         public const string OtherCategory = "杂项/其他";
 
         private readonly Dictionary<string, string> _zhNames;
+        private readonly Dictionary<string, string> _nameByZh = new(StringComparer.OrdinalIgnoreCase);
 
         public InventoryCatalog(string itemNamesJsonPath)
         {
@@ -24,6 +25,62 @@ namespace NG_bear.core.Inventory
 
             _zhNames = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(itemNamesJsonPath))
                        ?? new Dictionary<string, string>();
+            foreach (KeyValuePair<string, string> pair in _zhNames)
+            {
+                if (!string.IsNullOrWhiteSpace(pair.Value) && !_nameByZh.ContainsKey(pair.Value))
+                    _nameByZh[pair.Value] = pair.Key;
+            }
+        }
+
+        /// <summary>按中文名 / 贴图名 / 贴图短名解析规范贴图名；供物品追踪输入使用。</summary>
+        public bool TryResolve(string query, out string canonicalName, out string displayName)
+        {
+            canonicalName = "";
+            displayName = "";
+            string q = query?.Trim() ?? "";
+            if (q.Length == 0) return false;
+
+            if (_zhNames.TryGetValue(q, out string? zh) && !string.IsNullOrWhiteSpace(zh))
+            {
+                canonicalName = CanonicalName(q);
+                displayName = zh;
+                return true;
+            }
+
+            if (_nameByZh.TryGetValue(q, out string? byZh))
+            {
+                canonicalName = CanonicalName(byZh);
+                displayName = DisplayName(canonicalName);
+                return true;
+            }
+
+            // 模糊匹配：中文名包含关键词 / 贴图短名包含关键词
+            foreach (KeyValuePair<string, string> pair in _zhNames)
+            {
+                if (pair.Value.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    TextureLabel(pair.Key).Contains(q, StringComparison.OrdinalIgnoreCase))
+                {
+                    canonicalName = CanonicalName(pair.Key);
+                    displayName = DisplayName(canonicalName);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>所有可追踪物品（规范贴图名 + 中文名），用于 HUD 控制台搜索提示。</summary>
+        public IReadOnlyList<KeyValuePair<string, string>> AllItems()
+        {
+            var list = new List<KeyValuePair<string, string>>(_zhNames.Count);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> pair in _zhNames)
+            {
+                string canonical = CanonicalName(pair.Key);
+                if (!seen.Add(canonical)) continue;
+                list.Add(new KeyValuePair<string, string>(canonical, DisplayName(canonical)));
+            }
+            return list;
         }
 
         /// <summary>物品中文名；字典里没有时退回可读的贴图名。</summary>

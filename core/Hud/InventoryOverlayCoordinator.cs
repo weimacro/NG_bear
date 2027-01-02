@@ -22,6 +22,7 @@ namespace NG_bear.core.Hud
 
         private InventoryScanButtonWindow? _window;
         private InventoryStockHudWindow? _stockWindow;
+        private InventoryHighlightWindow? _highlightWindow;
 
         // 切走窗口 / 布局编辑 / 拖动游戏窗口期间强制收起，恢复后重新按服务状态判断
         private bool _suppressed;
@@ -64,13 +65,37 @@ namespace NG_bear.core.Hud
             if (stockHwnd != IntPtr.Zero)
                 _windowManager.RegisterForegroundExempt(stockHwnd);
 
+            // 纯视觉模式物品追踪：游戏画面上框出匹配需求材料的格子
+            _highlightWindow = new InventoryHighlightWindow(_windowManager)
+            {
+                ShowActivated = false,
+            };
+            _highlightWindow.InitializeHidden();
+
+            IntPtr highlightHwnd = new WindowInteropHelper(_highlightWindow).Handle;
+            if (highlightHwnd != IntPtr.Zero)
+                _windowManager.RegisterForegroundExempt(highlightHwnd);
+
             _service.StateChanged += OnServiceStateChanged;
+            if (_service.Tracking != null)
+                _service.Tracking.VisibleChanged += OnTrackingVisibleChanged;
         }
 
         /// <summary>关闭窗口并注销前台豁免（必须在统一 HUD 窗口销毁之前调用）。</summary>
         public void Close()
         {
             _service.StateChanged -= OnServiceStateChanged;
+            if (_service.Tracking != null)
+                _service.Tracking.VisibleChanged -= OnTrackingVisibleChanged;
+
+            if (_highlightWindow != null)
+            {
+                IntPtr highlightHwnd = new WindowInteropHelper(_highlightWindow).Handle;
+                if (highlightHwnd != IntPtr.Zero)
+                    _windowManager.UnregisterForegroundExempt(highlightHwnd);
+                _highlightWindow.Close();
+                _highlightWindow = null;
+            }
 
             if (_stockWindow != null)
             {
@@ -100,6 +125,7 @@ namespace NG_bear.core.Hud
             _suppressed = true;
             _window?.HideButton();
             _stockWindow?.HideHud();
+            _highlightWindow?.HideHighlights();
         }
 
         /// <summary>从其他窗口返回游戏 / 拖动结束后恢复显示判断。</summary>
@@ -109,7 +135,11 @@ namespace NG_bear.core.Hud
             Refresh();
         }
 
-        private void OnServiceStateChanged()
+        private void OnServiceStateChanged() => ScheduleRefresh();
+
+        private void OnTrackingVisibleChanged() => ScheduleRefresh();
+
+        private void ScheduleRefresh()
         {
             var window = _window;
             if (window == null) return;
@@ -176,10 +206,10 @@ namespace NG_bear.core.Hud
 
             window.ShowAt(_service.IsScanning, x, y);
 
-            // 已有库存 HUD：仅在储物箱界面打开时显示在游戏画面左侧（面板左边缘之外的空闲区域）
+            // 已有库存 HUD：只有仓库模式（箱子位置插件已启用）且打开储物箱时显示在游戏画面左侧
             if (_stockWindow != null)
             {
-                if (_service.CurrentPanel == InventoryPanelKind.Chest)
+                if (_service.IsWarehouseMode && _service.CurrentPanel == InventoryPanelKind.Chest)
                 {
                     int stockX = client.X + (int)Math.Round(12 * dpi);
                     int stockY = client.Y + (int)Math.Round(top * sy);
@@ -192,12 +222,30 @@ namespace NG_bear.core.Hud
                     _stockWindow.HideHud();
                 }
             }
+
+            // 纯视觉模式物品追踪：只在游戏画面框选匹配需求材料的格子
+            if (_highlightWindow != null)
+            {
+                if (!_service.IsWarehouseMode && _service.Tracking != null)
+                {
+                    ItemTrackingSummary tracking = _service.Tracking.GetSummary();
+                    if (tracking.Highlights.Count > 0)
+                        _highlightWindow.ShowHighlights(tracking, client);
+                    else
+                        _highlightWindow.HideHighlights();
+                }
+                else
+                {
+                    _highlightWindow.HideHighlights();
+                }
+            }
         }
 
         private void HideAll()
         {
             _window?.HideButton();
             _stockWindow?.HideHud();
+            _highlightWindow?.HideHighlights();
         }
     }
 }

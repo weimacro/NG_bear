@@ -44,7 +44,11 @@ namespace NG_bear.core.Inventory
     {
         public int Row { get; init; }
         public int Col { get; init; }
+        /// <summary>格子左上角在捕获帧中的像素坐标（Top / Left）与宽高（高亮浮窗定位用）。</summary>
+        public int Left { get; init; }
         public int Top { get; init; }
+        public int Width { get; init; }
+        public int Height { get; init; }
         public InventoryCellStatus Status { get; init; }
         public string Name { get; init; } = "";
         public string AltName { get; init; } = "";
@@ -69,6 +73,10 @@ namespace NG_bear.core.Inventory
         /// <summary>账本来源键：bag（背包）/ chest（储物箱）。</summary>
         public string SourceKey { get; init; } = "";
         public string SourceLabel { get; init; } = "";
+        /// <summary>true 表示这份行序列是拼接后的权威网格（直接替换会话行，不再按行合并去重）。</summary>
+        public bool ReplaceRows { get; init; }
+        /// <summary>true 表示已经拼齐整个储物箱最大 30 格，可直接提交完整快照。</summary>
+        public bool IsFullGrid { get; init; }
         public IReadOnlyList<InventoryCellResult> Cells { get; init; } = Array.Empty<InventoryCellResult>();
 
         public int RecognizedCount

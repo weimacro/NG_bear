@@ -79,6 +79,11 @@ public partial class App : Application
         // 注册服务
         // 截图运行参数：模式与间隔，路径由配置中心统一给出
         builder.Services.AddSingleton(sp => new CaptureSettings(paths.CaptureSettingsFile));
+        // 启动页「同时启动游戏」设置 + 自动关闭公告服务
+        builder.Services.AddSingleton(sp => new NG_bear.core.Launch.GameLaunchSettings(paths.GameLaunchFile));
+        builder.Services.AddSingleton(sp => new NG_bear.core.Launch.GameAnnouncementCloser(
+            sp.GetRequiredService<ILogService>(),
+            sp.GetRequiredService<NG_bear.core.Window.IWindowManager>()));
         builder.Services.AddSingleton<IScreenCapture>(sp =>
             new BitBltScreenCapture(
                 sp.GetRequiredService<IWindowManager>(),
@@ -357,6 +362,24 @@ public partial class App : Application
             paths.InventoryLedgerFile,
             sp.GetRequiredService<NG_bear.core.Inventory.InventoryCatalog>(),
             sp.GetRequiredService<ILogService>()));
+        // 物品追踪：纯视觉模式下维护需求材料清单并在游戏画面高亮（不写入仓库账本）
+        builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.ItemTrackingService(
+            paths.ItemTrackingFile,
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryCatalog>(),
+            sp.GetRequiredService<ILogService>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryAtlas>()));
+        // 物品清单分类：默认分类 + 追踪材料分类，后续功能可通过 RegisterProvider 扩展
+        builder.Services.AddSingleton(sp =>
+        {
+            var categories = new NG_bear.core.Inventory.InventoryCategoryService();
+            categories.RegisterProvider(new NG_bear.core.Inventory.CatalogCategoryProvider());
+            categories.RegisterProvider(new NG_bear.core.Inventory.TrackingCategoryProvider(
+                sp.GetRequiredService<NG_bear.core.Inventory.ItemTrackingService>()));
+            return categories;
+        });
+        builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.ChestStitchDebugExporter(
+            paths.DebugDirectory,
+            sp.GetRequiredService<ILogService>()));
         builder.Services.AddSingleton(sp => new NG_bear.core.Inventory.InventoryRecognitionService(
             sp.GetRequiredService<IFrameProvider>(),
             sp.GetRequiredService<NG_bear.core.Inventory.InventoryScanner>(),
@@ -365,7 +388,11 @@ public partial class App : Application
             sp.GetRequiredService<NG_bear.core.Inventory.InventoryLedger>(),
             sp.GetRequiredService<NG_bear.core.Hud.NotificationService>(),
             sp.GetRequiredService<ILogService>(),
-            sp.GetRequiredService<NG_bear.core.Map.PlayerCoordinateCache>()));
+            sp.GetRequiredService<NG_bear.core.Map.PlayerCoordinateCache>(),
+            sp.GetRequiredService<NG_bear.core.Plugins.ChestPositionService>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.ItemTrackingService>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.InventoryCategoryService>(),
+            sp.GetRequiredService<NG_bear.core.Inventory.ChestStitchDebugExporter>()));
 
         // 实时任务协调器：把启用配置翻译成辅助生命周期内的半自动任务启停（含物品识别服务）
         builder.Services.AddSingleton(sp =>
@@ -380,12 +407,22 @@ public partial class App : Application
         // 需要后台导航的用户自行安装 %AppData%\NG_bear\plugins\compat.dll，缺失时相关入口自动隐藏。
         builder.Services.AddSingleton<PluginHost>();
 
+        // 插件视角数据汇聚点：插件主动把相机朝向推入程序，地图 HUD 只消费这里的结果；
+        // 纯视觉识别链路保持原样，没有安装视角插件时这里始终没有样本。
+        builder.Services.AddSingleton<CameraViewService>();
+
+        // 插件箱子位置汇聚点：箱子位置插件主动把当前打开的储物箱坐标推入程序，
+        // 仓库系统在打开箱子时消费，用来给箱子确定编号
+        builder.Services.AddSingleton<ChestPositionService>();
+
         // 插件已安装时自动注入并启用：每个插件在插件页里单独开关，
         // 状态存 plugin_states.json；旧版 plugin_enabled.txt 只作为默认值来源
         builder.Services.AddSingleton(sp =>
             new InputCompatService(
                 sp.GetRequiredService<PluginHost>(),
                 sp.GetRequiredService<ILogService>(),
+                sp.GetRequiredService<CameraViewService>(),
+                sp.GetRequiredService<ChestPositionService>(),
                 paths.PluginStatesFile,
                 paths.PluginEnabledFile));
 

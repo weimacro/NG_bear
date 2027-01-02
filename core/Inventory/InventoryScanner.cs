@@ -106,6 +106,72 @@ namespace NG_bear.core.Inventory
             return InventoryPanelKind.None;
         }
 
+        /// <summary>
+        /// 检测「拿取/放入物品」的数量输入弹窗：弹窗是大块深灰面板 (82,83,81) + 橙色确认按钮 (255,175,97)。
+        /// 只在背包/储物箱界面打开时调用；用于暂停识别，避免把弹窗遮挡、选中高亮和中间状态识别进库存日志。
+        /// </summary>
+        public bool DetectItemInteraction(Mat frame)
+        {
+            if (frame == null || frame.Empty()) return false;
+
+            double scale = ViewportMetrics.FromFrame(frame).PrimaryScale;
+            int x0 = Math.Clamp((int)Math.Round(420 * scale), 0, frame.Cols);
+            int x1 = Math.Clamp((int)Math.Round(1600 * scale), 0, frame.Cols);
+            int y0 = Math.Clamp((int)Math.Round(230 * scale), 0, frame.Rows);
+            int y1 = Math.Clamp((int)Math.Round(920 * scale), 0, frame.Rows);
+            if (x1 - x0 < 32 || y1 - y0 < 32) return false;
+
+            Mat? copy = null;
+            try
+            {
+                using var roi = new Mat(frame, new Rect(x0, y0, x1 - x0, y1 - y0));
+                Mat work = roi;
+                if (!roi.IsContinuous())
+                {
+                    copy = roi.Clone();
+                    work = copy;
+                }
+
+                int channels = work.Channels();
+                if (channels < 3) return false;
+                int stride = (int)work.Step();
+                var buf = new byte[stride * work.Rows];
+                Marshal.Copy(work.Data, buf, 0, buf.Length);
+
+                int step = Math.Max(1, (int)Math.Round(2 * scale));
+                int panel = 0;
+                int orange = 0;
+                int total = 0;
+                for (int y = 0; y < work.Rows; y += step)
+                {
+                    int rowOff = y * stride;
+                    for (int x = 0; x < work.Cols; x += step)
+                    {
+                        int idx = rowOff + x * channels;
+                        int b = buf[idx];
+                        int g = buf[idx + 1];
+                        int r = buf[idx + 2];
+                        total++;
+                        if (Math.Abs(r - 82) <= 6 && Math.Abs(g - 83) <= 6 && Math.Abs(b - 81) <= 6)
+                            panel++;
+                        if (r >= 240 && g >= 160 && g <= 195 && b >= 75 && b <= 120)
+                            orange++;
+                    }
+                }
+
+                if (total <= 0) return false;
+                return panel >= total * 0.04 && orange >= total * 0.002;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                copy?.Dispose();
+            }
+        }
+
         /// <summary>某一固定的多行网格当前有几行满足「上下边框亮线齐全」。</summary>
         private static int CountValidFixedRows(Mat frame, GridSpec g, double scale)
         {
@@ -452,7 +518,7 @@ namespace NG_bear.core.Inventory
                     {
                         cells.Add(new InventoryCellResult
                         {
-                            Row = r, Col = c, Top = y0,
+                            Row = r, Col = c, Left = x0, Top = y0, Width = cellS, Height = cellS,
                             Status = InventoryCellStatus.Covered,
                         });
                         continue;
@@ -481,7 +547,10 @@ namespace NG_bear.core.Inventory
                     {
                         Row = r,
                         Col = c,
+                        Left = x0,
                         Top = y0,
+                        Width = cellS,
+                        Height = cellS,
                         Status = match.Status,
                         Name = match.Name,
                         AltName = match.AltName,
@@ -505,6 +574,188 @@ namespace NG_bear.core.Inventory
                 SourceKey = g.SourceKey,
                 SourceLabel = g.SourceLabel,
                 Cells = cells,
+            };
+        }
+
+        // ===== 储物箱整箱拼接（手动滚动时按行拼成 30 格后只识别一次） =====
+
+        public const int ChestColumns = 4;
+        public const int ChestMaxRows = 8;
+        public const int ChestMaxSlots = 30;
+
+        /// <summary>储物箱最大 30 格 = 前 7 行每行 4 格 + 最后一行 2 格。</summary>
+        public static bool IsValidChestSlot(int row, int col)
+        {
+            if (row < 0 || row >= ChestMaxRows || col < 0 || col >= ChestColumns) return false;
+            return row * ChestColumns + col < ChestMaxSlots;
+        }
+
+        /// <summary>当前帧尺度下储物箱可见行（行顶边 y，帧像素坐标）。</summary>
+        public List<int> DetectChestRowTops(Mat frame)
+        {
+            if (frame == null || frame.Empty()) return new List<int>();
+            double scale = ViewportMetrics.FromFrame(frame).PrimaryScale;
+            return DetectScrollRows(frame, ChestRightGrid, scale);
+        }
+
+        /// <summary>
+        /// 抓取当前画面里储物箱的可见行：每行的缩略灰度签名 + 每格归一化到参考尺寸的格子图。
+        /// 只做裁剪和缩放，不做物品识别，供 <see cref="ChestGridStitcher"/> 拼接。
+        /// </summary>
+        public ChestVisibleCapture? CaptureChestVisible(Mat frame)
+        {
+            if (frame == null || frame.Empty()) return null;
+            double scale = ViewportMetrics.FromFrame(frame).PrimaryScale;
+            List<int> rowTops = DetectScrollRows(frame, ChestRightGrid, scale);
+            if (rowTops.Count == 0) return null;
+
+            int cellS = Math.Max(8, (int)Math.Round(ChestRightGrid.Cell * scale));
+            var capture = new ChestVisibleCapture { RowTops = rowTops };
+
+            foreach (int y0 in rowTops)
+            {
+                capture.RowSignatures.Add(CaptureRowSignature(frame, ChestRightGrid, scale, y0));
+                var rowCells = new Mat?[ChestColumns];
+                for (int c = 0; c < ChestColumns; c++)
+                {
+                    int x0 = (int)Math.Round((ChestRightGrid.Gx + c * ChestRightGrid.Pitch) * scale);
+                    if (x0 < 0 || y0 < 0 || x0 + cellS > frame.Cols || y0 + cellS > frame.Rows)
+                        continue;
+                    using var crop = new Mat(frame, new Rect(x0, y0, cellS, cellS));
+                    rowCells[c] = cellS == ChestRightGrid.Cell
+                        ? crop.Clone()
+                        : ResizeCell(crop, cellS, ChestRightGrid.Cell);
+                }
+                capture.RowCells.Add(rowCells);
+            }
+            return capture;
+        }
+
+        private static byte[] CaptureRowSignature(Mat frame, GridSpec g, double scale, int rowTop)
+        {
+            int cellS = Math.Max(8, (int)Math.Round(g.Cell * scale));
+            int x0 = Math.Clamp((int)Math.Round((g.Gx + 2) * scale), 0, frame.Cols);
+            int x1 = Math.Clamp((int)Math.Round((g.Gx + g.Cols * g.Pitch - 2) * scale), x0, frame.Cols);
+            int y0 = Math.Clamp(rowTop, 0, frame.Rows);
+            int y1 = Math.Clamp(rowTop + cellS, y0, frame.Rows);
+            if (x1 - x0 < 4 || y1 - y0 < 4) return new byte[32 * 8];
+
+            using var crop = new Mat(frame, new Rect(x0, y0, x1 - x0, y1 - y0));
+            using var gray = new Mat();
+            Cv2.CvtColor(crop, gray, ColorConversionCodes.BGR2GRAY);
+            using var small = new Mat();
+            Cv2.Resize(gray, small, new OpenCvSharp.Size(32, 8), 0, 0, InterpolationFlags.Area);
+            var sig = new byte[32 * 8];
+            Marshal.Copy(small.Data, sig, 0, sig.Length);
+            return sig;
+        }
+
+        /// <summary>识别拼接好的储物箱格子（Row/Col 为箱内绝对行列，每个格子只识别一次）。</summary>
+        public InventoryScanResult ScanStitchedChest(
+            IReadOnlyList<ChestStitchedCell> capturedCells,
+            bool fullGrid,
+            DateTime scannedAt)
+        {
+            if (!_atlas.IsLoaded)
+                throw new InvalidOperationException("物品图集尚未加载完成");
+
+            var sw = Stopwatch.StartNew();
+            var cells = new List<InventoryCellResult>();
+            var map = new Dictionary<(int Row, int Col), Mat?>();
+            foreach (ChestStitchedCell slot in capturedCells)
+            {
+                if (!IsValidChestSlot(slot.Row, slot.Col)) continue;
+                map[(slot.Row, slot.Col)] = slot.Image;
+            }
+
+            int maxRows = fullGrid ? ChestMaxRows : 0;
+            if (!fullGrid)
+            {
+                foreach (KeyValuePair<(int Row, int Col), Mat?> pair in map)
+                    if (pair.Key.Row + 1 > maxRows) maxRows = pair.Key.Row + 1;
+            }
+
+            for (int r = 0; r < maxRows; r++)
+            {
+                for (int c = 0; c < ChestColumns; c++)
+                {
+                    if (!IsValidChestSlot(r, c)) continue;
+                    if (!map.TryGetValue((r, c), out Mat? cellImage) || cellImage == null || cellImage.Empty())
+                    {
+                        if (fullGrid || map.ContainsKey((r, c)))
+                        {
+                            cells.Add(new InventoryCellResult
+                            {
+                                Row = r,
+                                Col = c,
+                                Status = InventoryCellStatus.Covered,
+                            });
+                        }
+                        continue;
+                    }
+
+                    InventoryCellMatch match = _atlas.ScanCell(cellImage, ChestRightGrid.TileSize,
+                        ChestRightGrid.OffsetX, ChestRightGrid.OffsetY);
+                    int? quantity = null;
+                    string quantityText = "";
+                    bool unsure = false;
+                    string canonical = "";
+
+                    if (match.Status is InventoryCellStatus.Ok or InventoryCellStatus.Alias)
+                    {
+                        canonical = InventoryCatalog.CanonicalName(match.Name);
+                        (quantity, quantityText, unsure) = _quantity.Read(cellImage);
+                    }
+
+                    cells.Add(new InventoryCellResult
+                    {
+                        Row = r,
+                        Col = c,
+                        Status = match.Status,
+                        Name = match.Name,
+                        AltName = match.AltName,
+                        CanonicalName = canonical,
+                        Score = match.Score,
+                        Margin = match.Margin,
+                        ColorScore = match.ColorScore,
+                        ColorMargin = match.ColorMargin,
+                        Fallback = match.Fallback,
+                        Special = match.Special,
+                        Quantity = quantity,
+                        QuantityText = quantityText,
+                        QuantityUnsure = unsure,
+                    });
+                }
+            }
+
+            int unknown = 0;
+            int covered = 0;
+            foreach (InventoryCellResult cell in cells)
+            {
+                if (cell.Status == InventoryCellStatus.Unknown || cell.QuantityUnsure) unknown++;
+                else if (cell.Status == InventoryCellStatus.Covered) covered++;
+            }
+
+            sw.Stop();
+            return new InventoryScanResult
+            {
+                Panel = InventoryPanelKind.Chest,
+                ScannedAt = scannedAt,
+                Grids = new[]
+                {
+                    new InventoryGridScan
+                    {
+                        GridId = GridChestRightId,
+                        SourceKey = InventoryLedger.ChestSource,
+                        SourceLabel = "储物箱",
+                        ReplaceRows = true,
+                        IsFullGrid = fullGrid,
+                        Cells = cells,
+                    },
+                },
+                UnknownCells = unknown,
+                CoveredCells = covered,
+                ElapsedMs = sw.Elapsed.TotalMilliseconds,
             };
         }
 

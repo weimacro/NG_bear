@@ -6,6 +6,7 @@ using NG_bear.core.Map;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Overlay;
 using NG_bear.core.Platform;
+using NG_bear.core.Plugins;
 using NG_bear.core.Recognition;
 using NG_bear.core.StateMachine;
 using NG_bear.core.Window;
@@ -45,6 +46,7 @@ namespace NG_bear.core
         private readonly WaypointService _waypointService;
         private readonly WaypointPathService _waypointPathService;
         private readonly NotificationService _notificationService;
+        private readonly CameraViewService _cameraViewService;
 
         // 游戏高于本程序权限时的提示只弹一次，避免每次重挂窗口都打扰
         private bool _elevationNoticeShown;
@@ -127,12 +129,15 @@ namespace NG_bear.core
             FishingController fishingController,
             InventoryRecognitionService inventoryRecognition,
             PlayerCoordinateCache playerCoordinateCache,
-            ScriptEditorViewModel scriptEditor)
+            ScriptEditorViewModel scriptEditor,
+            CameraViewService cameraViewService)
         {
             _viewModel = viewModel;
             _mapViewModel = mapViewModel;
             _activeMap = mapViewModel;
             _playerCoordinateCache = playerCoordinateCache;
+            _cameraViewService = cameraViewService;
+            _cameraViewService.Changed += OnCameraViewChanged;
             _windowManager = windowManager;
             _windowTarget = windowTarget;
             _logService = logService;
@@ -174,7 +179,7 @@ namespace NG_bear.core
             _consoleCoordinator = new HudConsoleCoordinator(
                 windowManager, hotkeyService, logService,
                 () => TrackedHwnd, () => IsLogEditMode, CurrentRadarSize,
-                fishingController, scriptEditor);
+                fishingController, scriptEditor, inventoryRecognition.Tracking);
             _consoleCoordinator.SectionEnabledChanged += OnConsoleSectionEnabledChanged;
             _consoleCoordinator.RadarSizeRequested += OnConsoleRadarSizeRequested;
             _consoleCoordinator.LayoutEditRequested += OnConsoleLayoutEditRequested;
@@ -391,9 +396,12 @@ namespace NG_bear.core
             MapViewModel target = active?.MapData ?? _mapViewModel;
             if (ReferenceEquals(target, _activeMap)) return;
 
+            // 旧窗口的相机朝向不能带到新窗口上
+            _activeMap.SetCameraView(null);
             _activeMap = target;
             if (target.WaypointSource == null) target.WaypointSource = _waypointService;
             _hudWindow?.MapHud.AttachViewModel(target);
+            ApplyCameraViewToActiveMap();
 
             // 标点 HUD 跟着换数据源；换源后收起，等用户重新按 Alt+V
             if (_hudWindow != null)
@@ -438,6 +446,9 @@ namespace NG_bear.core
             _follower.Stop();
 
             CloseHud();
+
+            // 停止后插件视角不再有效，箭头回到移动方向
+            _activeMap.SetCameraView(null);
 
             // 布局编辑态跟着窗口一起收掉，主界面按钮同步复位
             IsLogEditMode = false;
@@ -1146,16 +1157,59 @@ namespace NG_bear.core
             {
                 if (_hudWindow == null) return;
 
+                // 相机插件样本可能已经过期（插件停止 / 游戏退出），这里同步一次回退状态
+                ApplyCameraViewToActiveMap();
+
                 SyncMapVisibility();
                 _waypointHud.SyncVisibility(_hudWindow.MapHud.Visibility == Visibility.Visible);
             };
             _mapStaleTimer.Start();
         }
 
+        /// <summary>插件推来新的相机视角：切回 UI 线程刷新当前地图数据源。</summary>
+        private void OnCameraViewChanged()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            if (dispatcher.CheckAccess())
+            {
+                ApplyCameraViewToActiveMap();
+                return;
+            }
+
+            dispatcher.BeginInvoke(new Action(ApplyCameraViewToActiveMap), DispatcherPriority.Background);
+        }
+
+        /// <summary>
+        /// 把插件相机朝向应用到当前前台实例的地图数据。
+        /// 插件没装 / 没注入 / 数据过期时传 null，地图箭头自动回退到坐标差分方向。
+        /// </summary>
+        private void ApplyCameraViewToActiveMap()
+        {
+            long now = Environment.TickCount64;
+            IntPtr hwnd = _instanceManager.ActiveInstance?.Hwnd ?? TrackedHwnd;
+            int pid = 0;
+            if (hwnd != IntPtr.Zero)
+            {
+                NativeMethods.GetWindowThreadProcessId(hwnd, out uint processId);
+                pid = (int)processId;
+            }
+
+            double? yaw = null;
+            if (pid > 0 && _cameraViewService.TryGet(pid, now, out CameraViewSample sample))
+                yaw = sample.YawDegrees;
+            else if (pid <= 0 && _cameraViewService.TryGetLatest(now, out CameraViewSample latest))
+                yaw = latest.YawDegrees;
+
+            _activeMap.SetCameraView(yaw);
+        }
+
         public void Dispose()
         {
             _coordPolling.CoordinateUpdated -= OnCoordinateUpdated;
             _coordPolling.Dispose();
+            _cameraViewService.Changed -= OnCameraViewChanged;
             Stop();
         }
     }

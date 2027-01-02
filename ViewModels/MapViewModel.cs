@@ -54,6 +54,16 @@ namespace NG_bear.ViewModels
         // 它的值是「坐标差分得到的移动方向」，不代表镜头朝向。
         [ObservableProperty] private double facingAngle;
 
+        // 插件提供的真实相机朝向（0° = 北，顺时针）；没有插件或数据过期时为 null，
+        // 地图 HUD 会自动回退到上面的移动方向，纯视觉识别链路不参与插件数据。
+        [ObservableProperty] private double? cameraYaw;
+
+        /// <summary>地图 HUD 箭头实际使用的角度：有相机视角优先用相机，否则用移动方向。</summary>
+        public double DisplayAngle => CameraYaw ?? FacingAngle;
+
+        /// <summary>由插件数据汇聚层推送的相机朝向；传 null 表示视角不可用，回退移动方向。</summary>
+        public void SetCameraView(double? yaw) => CameraYaw = yaw;
+
         [ObservableProperty] private string worldName = "";
         [ObservableProperty] private int worldNumber;
 

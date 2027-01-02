@@ -180,6 +180,7 @@ namespace NG_bear.Views.Pages
             _syncingInventoryOptions = true;
             InventoryIntervalSpinner.Value = options.ScanIntervalMs;
             InventoryAutoSwitch.IsChecked = options.AutoRecognize;
+            InventoryDebugSwitch.IsChecked = options.DebugMode;
             _syncingInventoryOptions = false;
         }
 
@@ -219,6 +220,11 @@ namespace NG_bear.Views.Pages
             SaveInventoryOptions();
         }
 
+        private void OnInventoryDebugSwitchClick(object sender, RoutedEventArgs e)
+        {
+            SaveInventoryOptions();
+        }
+
         private void OnInventoryOptionValueChanged(object? sender, EventArgs e)
         {
             SaveInventoryOptions();
@@ -235,6 +241,7 @@ namespace NG_bear.Views.Pages
             {
                 ScanIntervalMs = InventoryIntervalSpinner.Value,
                 AutoRecognize = InventoryAutoSwitch.IsChecked == true,
+                DebugMode = InventoryDebugSwitch.IsChecked == true,
             };
 
             if (_coordinator.Inventory.TrySaveOptions(options))

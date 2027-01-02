@@ -3,7 +3,9 @@ using NG_bear.core.Automation;
 using NG_bear.core.Capture;
 using NG_bear.core.Fishing;
 using NG_bear.core.Hud;
+using NG_bear.core.Launch;
 using NG_bear.core.Map;
+using Microsoft.Win32;
 using NG_bear.core.MultiInstance;
 using NG_bear.core.Platform;
 using NG_bear.core.Plugins;
@@ -47,6 +49,8 @@ namespace NG_bear.Views.Windows
         private readonly CaptureSettings _captureSettings;
         private readonly IScreenCapture _capture;
         private readonly IFrameProvider _frameProvider;
+        private readonly GameLaunchSettings _gameLaunchSettings;
+        private readonly GameAnnouncementCloser _announcementCloser;
 
         // 标点页按需创建：没点过「地图标点」就不必先建一遍控件
         private WaypointManagerView? _waypointPage;
@@ -128,7 +132,9 @@ namespace NG_bear.Views.Windows
             NotificationService notificationService,
             CaptureSettings captureSettings,
             IScreenCapture capture,
-            IFrameProvider frameProvider)
+            IFrameProvider frameProvider,
+            GameLaunchSettings gameLaunchSettings,
+            GameAnnouncementCloser announcementCloser)
         {
             InitializeComponent();
 
@@ -161,8 +167,11 @@ namespace NG_bear.Views.Windows
             _captureSettings = captureSettings;
             _capture = capture;
             _frameProvider = frameProvider;
+            _gameLaunchSettings = gameLaunchSettings;
+            _announcementCloser = announcementCloser;
 
             InitializeCaptureControls();
+            InitializeGameLaunchControls();
 
             // 插件页只在存在插件目录时出现（程序目录旁或用户目录任一即可）
             NavPlugins.Visibility = _pluginHost.HasPluginDirectory
@@ -204,6 +213,8 @@ namespace NG_bear.Views.Windows
                 _catalogHotkey?.Dispose();
                 _catalogHotkey = null;
                 StopGameExitWatch();
+                _announcementCloser.Stop();
+                _gameLaunchSettings.Changed -= OnGameLaunchSettingsChanged;
                 _instanceManager.SetPreviewAll(false);
 
                 // 退出时关掉拦截面，别把游戏留在“假装激活”的状态
@@ -618,8 +629,8 @@ namespace NG_bear.Views.Windows
         }
 
         // 启动/停止 逻辑。
-        // 官方启动器由用户自己打开：辅助只挂载已经进入游戏的主窗口，
-        // 不拉起启动器，也不会把启动器/更新界面当成游戏窗口。
+        // 勾选「同时启动游戏」时：直接启动游戏 exe（工作目录=游戏目录），等游戏窗口出现后自动挂载辅助；
+        // 未勾选时：保持旧行为，只挂载已经启动的游戏窗口。
         private async void OnToggleRunClick(object sender, RoutedEventArgs e)
         {
             if (_isRunning)
@@ -655,7 +666,7 @@ namespace NG_bear.Views.Windows
                     {
                         UpdateUI(false);
                         MessageDialog.Show(this, "提示",
-                            "等待游戏窗口超时，请确认已经通过官方启动器进入游戏。",
+                            "等待游戏窗口超时，请确认游戏是否正常启动。",
                             MessageDialogButtons.Ok,
                             MessageDialogIcon.Warning);
                     }
@@ -668,12 +679,216 @@ namespace NG_bear.Views.Windows
                 return;
             }
 
-            // 没有游戏进程：辅助不负责拉起启动器，提示用户先自己进入游戏
+            // 没有游戏进程：按「同时启动游戏」开关决定是否直接拉起游戏
+            if (_gameLaunchSettings.LaunchWithGame)
+            {
+                await LaunchGameAndStartHelperAsync();
+                return;
+            }
+
             UpdateUI(false);
             MessageDialog.Show(this, "提示",
-                "请先通过官方启动器进入游戏，再点「启动」。",
+                "请先启动游戏，再点「启动」；也可以在启动页展开设置中开启「同时启动游戏」。",
                 MessageDialogButtons.Ok,
                 MessageDialogIcon.Warning);
+        }
+
+        private async Task LaunchGameAndStartHelperAsync()
+        {
+            string? exePath = _gameLaunchSettings.ResolveGameExePath(redetect: true);
+            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
+            {
+                UpdateLaunchPathStatus(exePath);
+                UpdateUI(false);
+                MessageDialog.Show(this, "未找到游戏",
+                    "没有自动识别到 netcraft.exe。\n请在启动页展开设置里点「浏览」选择游戏安装位置。",
+                    MessageDialogButtons.Ok,
+                    MessageDialogIcon.Warning);
+                return;
+            }
+
+            ToggleRunButton.IsEnabled = false;
+            RunButtonText.Text = "启动游戏...";
+
+            try
+            {
+                try
+                {
+                    // 公告监听要在启动前挂上，才能捕获游戏启动阶段的 Notice 响应
+                    if (_gameLaunchSettings.AutoCloseAnnouncement)
+                        _announcementCloser.Start(IntPtr.Zero, exePath);
+
+                    string workDir = Path.GetDirectoryName(exePath) ?? AppContext.BaseDirectory;
+                    Process.Start(new ProcessStartInfo(exePath)
+                    {
+                        WorkingDirectory = workDir,
+                        Arguments = "updater=1",
+                        UseShellExecute = false,
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _announcementCloser.Stop();
+                    UpdateUI(false);
+                    MessageDialog.Show(this, "启动游戏失败",
+                        $"无法启动游戏：{ex.Message}\n路径：{exePath}",
+                        MessageDialogButtons.Ok,
+                        MessageDialogIcon.Warning);
+                    return;
+                }
+
+                RunButtonText.Text = "等待游戏窗口...";
+                IntPtr gameHwnd = await WaitForGameWindowAsync(GameProfile.ProcessName, 90);
+                if (gameHwnd != IntPtr.Zero)
+                {
+                    StartHelper(gameHwnd);
+                }
+                else
+                {
+                    _announcementCloser.Stop();
+                    UpdateUI(false);
+                    MessageDialog.Show(this, "提示",
+                        "游戏已启动，但等待游戏窗口超时，请确认游戏是否正常进入登录界面。",
+                        MessageDialogButtons.Ok,
+                        MessageDialogIcon.Warning);
+                }
+            }
+            finally
+            {
+                ToggleRunButton.IsEnabled = true;
+                if (!_isRunning) UpdateUI(false);
+            }
+        }
+
+        // ===== 启动页：同时启动游戏 / 游戏安装位置 / 自动关闭公告 =====
+
+        private void InitializeGameLaunchControls()
+        {
+            string? path = _gameLaunchSettings.ResolveGameExePath();
+            LaunchWithGameSwitch.IsChecked = _gameLaunchSettings.LaunchWithGame;
+            AutoCloseAnnouncementSwitch.IsChecked = _gameLaunchSettings.AutoCloseAnnouncement;
+            GameExePathBox.Text = path ?? "";
+            UpdateLaunchDetailVisibility();
+            UpdateLaunchPathStatus(path);
+            UpdateStartCardCaption();
+            _gameLaunchSettings.Changed += OnGameLaunchSettingsChanged;
+        }
+
+        private void OnGameLaunchSettingsChanged()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+            if (dispatcher.CheckAccess()) SyncGameLaunchControls();
+            else dispatcher.BeginInvoke(new Action(SyncGameLaunchControls));
+        }
+
+        private void SyncGameLaunchControls()
+        {
+            LaunchWithGameSwitch.IsChecked = _gameLaunchSettings.LaunchWithGame;
+            AutoCloseAnnouncementSwitch.IsChecked = _gameLaunchSettings.AutoCloseAnnouncement;
+            if (!GameExePathBox.IsKeyboardFocusWithin)
+                GameExePathBox.Text = _gameLaunchSettings.GameExePath;
+            UpdateLaunchDetailVisibility();
+            UpdateLaunchPathStatus(_gameLaunchSettings.GameExePath);
+            UpdateStartCardCaption();
+        }
+
+        private void UpdateLaunchDetailVisibility()
+        {
+            LaunchDetailPanel.Visibility = _gameLaunchSettings.LaunchWithGame
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        private void UpdateStartCardCaption()
+        {
+            StartCardCaptionText.Text = _gameLaunchSettings.LaunchWithGame
+                ? "点击「启动」会先自动启动游戏，再挂载辅助。"
+                : "先启动游戏，再点右侧按钮；展开可开启「同时启动游戏」。";
+        }
+
+        private void UpdateLaunchPathStatus(string? path)
+        {
+            if (GameLocator.IsValidExe(path))
+            {
+                GamePathStatusText.Text = $"已识别游戏：{path}";
+                GamePathStatusText.Foreground = TryFindResource("AppTextSecondaryBrush") as Brush;
+            }
+            else if (string.IsNullOrWhiteSpace(path))
+            {
+                GamePathStatusText.Text = "尚未识别到游戏程序，请点「自动识别」或「浏览」选择 netcraft.exe。";
+                GamePathStatusText.Foreground = TryFindResource("AppWarningBrush") as Brush
+                    ?? TryFindResource("AppTextSecondaryBrush") as Brush;
+            }
+            else
+            {
+                GamePathStatusText.Text = $"路径无效：{path}";
+                GamePathStatusText.Foreground = TryFindResource("AppWarningBrush") as Brush
+                    ?? TryFindResource("AppTextSecondaryBrush") as Brush;
+            }
+        }
+
+        private void OnLaunchWithGameSwitchClick(object sender, RoutedEventArgs e)
+        {
+            bool enabled = LaunchWithGameSwitch.IsChecked == true;
+            _gameLaunchSettings.SetLaunchWithGame(enabled);
+            if (enabled)
+            {
+                string? path = _gameLaunchSettings.ResolveGameExePath(redetect: true);
+                GameExePathBox.Text = path ?? "";
+                UpdateLaunchPathStatus(path);
+            }
+            UpdateLaunchDetailVisibility();
+            UpdateStartCardCaption();
+        }
+
+        private void OnAutoCloseAnnouncementSwitchClick(object sender, RoutedEventArgs e)
+        {
+            _gameLaunchSettings.SetAutoCloseAnnouncement(AutoCloseAnnouncementSwitch.IsChecked == true);
+        }
+
+        private void OnAutoDetectGamePathClick(object sender, RoutedEventArgs e)
+        {
+            string? path = _gameLaunchSettings.ResolveGameExePath(redetect: true);
+            GameExePathBox.Text = path ?? "";
+            UpdateLaunchPathStatus(path);
+        }
+
+        private void OnBrowseGameExeClick(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "选择游戏程序 netcraft.exe",
+                Filter = "奶块游戏 (netcraft.exe)|netcraft.exe|可执行文件 (*.exe)|*.exe",
+                CheckFileExists = true,
+            };
+            try
+            {
+                string? current = GameLocator.NormalizeCandidate(GameExePathBox.Text);
+                if (current != null)
+                {
+                    dialog.InitialDirectory = Path.GetDirectoryName(current);
+                    dialog.FileName = Path.GetFileName(current);
+                }
+            }
+            catch
+            {
+                // 忽略初始目录异常
+            }
+
+            if (dialog.ShowDialog(this) != true) return;
+            _gameLaunchSettings.SetGameExePath(dialog.FileName);
+            GameExePathBox.Text = _gameLaunchSettings.GameExePath;
+            UpdateLaunchPathStatus(_gameLaunchSettings.GameExePath);
+        }
+
+        private void OnGameExePathLostFocus(object sender, RoutedEventArgs e)
+        {
+            string text = GameExePathBox.Text?.Trim() ?? "";
+            if (string.Equals(text, _gameLaunchSettings.GameExePath, StringComparison.OrdinalIgnoreCase)) return;
+            _gameLaunchSettings.SetGameExePath(text);
+            GameExePathBox.Text = _gameLaunchSettings.GameExePath;
+            UpdateLaunchPathStatus(_gameLaunchSettings.GameExePath);
         }
 
         // 辅助方法：启动管理器并更新 UI。gameHwnd 就是本次启动的那个游戏窗口，
@@ -685,6 +900,12 @@ namespace NG_bear.Views.Windows
             _windowManager.Activate(gameHwnd);
 
             _inputCompatService.InjectForGame(gameHwnd);
+            if (_gameLaunchSettings.AutoCloseAnnouncement && !_announcementCloser.IsRunning)
+            {
+                string? exePath = _gameLaunchSettings.ResolveGameExePath()
+                    ?? _gameLaunchSettings.GameExePath;
+                _announcementCloser.Start(gameHwnd, exePath);
+            }
             _hudManager.Start();
             _isRunning = true;
             StartGameExitWatch();
@@ -779,6 +1000,7 @@ namespace NG_bear.Views.Windows
 
             // 先复位运行标记，避免停止过程中再次进入
             _isRunning = false;
+            _announcementCloser.Stop();
             StopGameExitWatch();
 
             // 先停实时任务，再关闭截图与输入基础能力

@@ -208,6 +208,10 @@
                                 Content="脚本"
                                 Style="{StaticResource HudConsoleNavButton}"
                                 Click="OnNavScriptsClick" />
+                        <Button x:Name="NavTrackingButton"
+                                Content="追踪"
+                                Style="{StaticResource HudConsoleNavButton}"
+                                Click="OnNavTrackingClick" />
                     </StackPanel>
 
                     <Button Grid.Column="1"
@@ -400,6 +404,92 @@
                                        Style="{StaticResource HudOverlayCaptionText}"
                                        TextWrapping="Wrap"
                                        Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- ===== 追踪页：纯视觉模式下的需求材料追踪（不写仓库账本） ===== -->
+                    <Grid x:Name="PageTracking" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="36" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="物品追踪（纯视觉模式）" Style="{StaticResource HudConsoleSectionTitle}" />
+                            <TextBlock Text="添加需要的材料与数量；打开箱子 / 背包后纯视觉识别会在游戏画面框出匹配材料，不写入仓库账本。"
+                                       Style="{StaticResource HudOverlayCaptionText}"
+                                       TextWrapping="Wrap" />
+
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBox x:Name="TrackingNameBox"
+                                         Width="150"
+                                         Height="28"
+                                         Padding="6,3"
+                                         VerticalContentAlignment="Center"
+                                         Foreground="{StaticResource HudTextPrimaryBrush}"
+                                         Background="{StaticResource HudOverlayButtonBackground}"
+                                         BorderBrush="{StaticResource HudOverlayButtonBorderBrush}"
+                                         BorderThickness="1"
+                                         ToolTip="搜索物品中文名 / 贴图名，例如：铁锭"
+                                         TextChanged="OnTrackingSearchChanged" />
+                                <TextBox x:Name="TrackingQtyBox"
+                                         Text="1"
+                                         Width="52"
+                                         Height="28"
+                                         Margin="6,0,0,0"
+                                         Padding="4,3"
+                                         VerticalContentAlignment="Center"
+                                         TextAlignment="Center"
+                                         Foreground="{StaticResource HudTextPrimaryBrush}"
+                                         Background="{StaticResource HudOverlayButtonBackground}"
+                                         BorderBrush="{StaticResource HudOverlayButtonBorderBrush}"
+                                         BorderThickness="1"
+                                         ToolTip="需求数量" />
+                                <Button x:Name="TrackingAddButton"
+                                        Content="添加"
+                                        Style="{StaticResource HudOverlayButton}"
+                                        Padding="14,5"
+                                        Margin="6,0,0,0"
+                                        Click="OnTrackingAddClick" />
+                            </StackPanel>
+
+                            <TextBlock x:Name="TrackingStatusText"
+                                       Style="{StaticResource HudOverlayCaptionText}"
+                                       Margin="0,8,0,0"
+                                       TextWrapping="Wrap"
+                                       Text="尚未添加追踪材料" />
+
+                            <TextBlock Text="物品列表（点击添加，输入关键词可筛选）"
+                                       Style="{StaticResource HudOverlayCaptionText}"
+                                       Margin="0,8,0,4" />
+                            <ScrollViewer MaxHeight="190"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="TrackingCatalogPanel" />
+                            </ScrollViewer>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button x:Name="TrackingClearButton"
+                                        Content="清空清单"
+                                        Style="{StaticResource HudOverlayButton}"
+                                        Padding="14,5"
+                                        Click="OnTrackingClearClick" />
+                            </StackPanel>
+
+                            <TextBlock Text="提示：可在输入框搜索或直接点下方物品列表添加；控制台收起后高亮仍在游戏画面上生效。"
+                                       Style="{StaticResource HudOverlayCaptionText}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,8,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="需求清单" Style="{StaticResource HudConsoleSectionTitle}" />
+                            <ScrollViewer MaxHeight="360"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="TrackingListPanel" />
+                            </ScrollViewer>
                         </StackPanel>
                     </Grid>
                 </Grid>

@@ -64,6 +64,8 @@ namespace NG_bear.core.Platform
         // ===== config\ =====
         public string HotkeysFile => Path.Combine(ConfigDirectory, "hotkeys.json");
         public string CaptureSettingsFile => Path.Combine(ConfigDirectory, "capture_settings.json");
+        /// <summary>启动页「同时启动游戏」设置：开关、游戏 exe 路径、自动关闭公告。</summary>
+        public string GameLaunchFile => Path.Combine(ConfigDirectory, "game_launch.json");
         public string OverlayLayoutFile => Path.Combine(ConfigDirectory, "overlay_layout.json");
         public string RealtimeTasksFile => Path.Combine(ConfigDirectory, "realtime_tasks.json");
 
@@ -72,6 +74,9 @@ namespace NG_bear.core.Platform
 
         /// <summary>物品识别参数（识别速度 / 自动识别），实时触发页「物品识别」展开面板使用。</summary>
         public string InventoryRecognitionFile => Path.Combine(ConfigDirectory, "inventory_recognition.json");
+
+        /// <summary>物品追踪需求清单（需要的材料 + 数量），HUD 控制台追踪页维护。</summary>
+        public string ItemTrackingFile => Path.Combine(ConfigDirectory, "item_tracking.json");
 
         public string NotificationDurationFile => Path.Combine(ConfigDirectory, "notification_duration.txt");
 

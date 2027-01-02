@@ -291,7 +291,8 @@
                                             <TextBlock Text="NG_bear 启动"
                                                        Style="{StaticResource AppBodyText}"
                                                        FontWeight="SemiBold" />
-                                            <TextBlock Text="先通过官方启动器进入游戏，再点右侧按钮启动。"
+                                            <TextBlock x:Name="StartCardCaptionText"
+                                                       Text="先启动游戏，再点右侧按钮；展开可开启「同时启动游戏」。"
                                                        Style="{StaticResource AppCaptionText}"
                                                        Margin="0,2,0,0"
                                                        TextTrimming="CharacterEllipsis" />
@@ -391,6 +392,100 @@
                                                             LostFocus="OnCaptureIntervalLostFocus" />
                                             </StackPanel>
                                         </Grid>
+
+                                        <Border Style="{StaticResource AppDividerBorder}" />
+
+                                        <!-- 同时启动游戏（开关 + 点击展开：游戏安装位置 / 自动关闭公告） -->
+                                        <StackPanel Margin="16,12,16,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="同时启动游戏"
+                                                               Style="{StaticResource AppBodyText}"
+                                                               FontWeight="SemiBold" />
+                                                    <TextBlock Text="开启后点击「启动」会先启动游戏 netcraft.exe，再自动挂载辅助。"
+                                                               Style="{StaticResource AppCaptionText}"
+                                                               Margin="0,2,0,0"
+                                                               TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <CheckBox x:Name="LaunchWithGameSwitch"
+                                                          Grid.Column="1"
+                                                          Style="{StaticResource AppSwitchCheckBox}"
+                                                          VerticalAlignment="Center"
+                                                          Click="OnLaunchWithGameSwitchClick" />
+                                            </Grid>
+
+                                            <StackPanel x:Name="LaunchDetailPanel"
+                                                        Visibility="Collapsed"
+                                                        Margin="0,10,0,0">
+                                                <Border Style="{StaticResource AppDividerBorder}"
+                                                        Margin="0,0,0,10" />
+
+                                                <TextBlock Text="游戏安装位置"
+                                                           Style="{StaticResource AppBodyText}"
+                                                           FontWeight="SemiBold" />
+                                                <TextBlock Text="自动识别 netcraft.exe；识别不到时可点「浏览」手动选择，或直接填 exe / 安装目录。"
+                                                           Style="{StaticResource AppCaptionText}"
+                                                           Margin="0,2,0,6"
+                                                           TextWrapping="Wrap" />
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ui:TextBox x:Name="GameExePathBox"
+                                                                Grid.Column="0"
+                                                                Height="{StaticResource AppInputHeight}"
+                                                                VerticalContentAlignment="Center"
+                                                                ClearButtonEnabled="False"
+                                                                LostFocus="OnGameExePathLostFocus" />
+                                                    <ui:Button Grid.Column="1"
+                                                               Content="自动识别"
+                                                               Appearance="Secondary"
+                                                               Height="{StaticResource AppInputHeight}"
+                                                               Margin="8,0,0,0"
+                                                               Click="OnAutoDetectGamePathClick" />
+                                                    <ui:Button Grid.Column="2"
+                                                               Content="浏览..."
+                                                               Appearance="Secondary"
+                                                               Height="{StaticResource AppInputHeight}"
+                                                               Margin="8,0,0,0"
+                                                               Click="OnBrowseGameExeClick" />
+                                                </Grid>
+                                                <TextBlock x:Name="GamePathStatusText"
+                                                           Style="{StaticResource AppCaptionText}"
+                                                           Margin="0,4,0,0"
+                                                           TextWrapping="Wrap" />
+
+                                                <Border Style="{StaticResource AppDividerBorder}"
+                                                        Margin="0,10,0,10" />
+
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                        <TextBlock Text="自动关闭公告"
+                                                                   Style="{StaticResource AppBodyText}"
+                                                                   FontWeight="SemiBold" />
+                                                        <TextBlock Text="启动后检测到公告弹窗 / 进入世界时自动发送 Esc 关闭，并关闭独立公告窗口。"
+                                                                   Style="{StaticResource AppCaptionText}"
+                                                                   Margin="0,2,0,0"
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="AutoCloseAnnouncementSwitch"
+                                                              Grid.Column="1"
+                                                              Style="{StaticResource AppSwitchCheckBox}"
+                                                              VerticalAlignment="Center"
+                                                              Click="OnAutoCloseAnnouncementSwitchClick" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </StackPanel>
 
                                         <Border Style="{StaticResource AppDividerBorder}" />
 

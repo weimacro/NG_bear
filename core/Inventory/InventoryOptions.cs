@@ -19,10 +19,14 @@ namespace NG_bear.core.Inventory
 
         public bool AutoRecognize { get; set; }
 
+        /// <summary>调试模式：开发测试用，开启后导出储物箱整箱拼接图 / 当前帧到 debug\chest_stitch。</summary>
+        public bool DebugMode { get; set; }
+
         public InventoryOptions Normalized() => new()
         {
             ScanIntervalMs = Math.Clamp(ScanIntervalMs, MinIntervalMs, MaxIntervalMs),
             AutoRecognize = AutoRecognize,
+            DebugMode = DebugMode,
         };
     }
 

@@ -76,6 +76,7 @@ namespace NG_bear.Views.Pages
                     Title = plugin.DisplayName,
                     Description = plugin.Description,
                     UserEnabled = _compatService.IsEnabled(plugin.FileName),
+                    CanToggle = !_compatService.IsRunning,
                     State = BuildState(plugin),
                     Message = _compatService.GetMessage(plugin.FileName)
                 });
@@ -98,6 +99,7 @@ namespace NG_bear.Views.Pages
                         Title = Path.GetFileNameWithoutExtension(fileName),
                         Description = "重启助手后才会尝试加载；若重启后仍未加载，说明插件与当前版本不匹配。",
                         UserEnabled = false,
+                        CanToggle = false,
                         State = "未加载"
                     });
                 }
@@ -110,7 +112,7 @@ namespace NG_bear.Views.Pages
         {
             if (!_compatService.IsEnabled(plugin.FileName)) return "已停用";
 
-            if (!plugin.Instance.IsInjected) return "等待启动辅助";
+            if (!_compatService.IsRunning || !plugin.Instance.IsInjected) return "等待启动辅助";
 
             return plugin.Instance.IsEnabled
                 ? $"运行中 · pid {plugin.Instance.ProcessId}"
@@ -125,6 +127,7 @@ namespace NG_bear.Views.Pages
         private void SetPluginEnabled(object sender, bool enabled)
         {
             if (_syncing) return;
+            if (_compatService.IsRunning) return;
             if ((sender as FrameworkElement)?.DataContext is not PluginRow row || !row.Loaded) return;
 
             // 绑定回填也会触发 Checked，状态一致时不再重复保存
@@ -158,6 +161,10 @@ namespace NG_bear.Views.Pages
             private string _message = "";
 
             public bool Loaded { get; init; }
+
+            /// <summary>辅助运行中锁定开关，停止辅助后才允许调整。</summary>
+            public bool CanToggle { get; init; }
+
             public string FileName { get; init; } = "";
             public string Title { get; init; } = "";
             public string Description { get; init; } = "";

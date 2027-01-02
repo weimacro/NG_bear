@@ -1,4 +1,5 @@
 using NG_bear.core.Fishing;
+using NG_bear.core.Inventory;
 using NG_bear.core.Capture;
 using NG_bear.core.Logging;
 using NG_bear.core.Platform;
@@ -19,7 +20,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace NG_bear.Views.Windows
 {
@@ -137,6 +141,32 @@ namespace NG_bear.Views.Windows
             }
         }
 
+        private ItemTrackingService? _tracking;
+        private DispatcherTimer? _trackingSearchTimer;
+
+        /// <summary>物品追踪服务：由 HudConsoleCoordinator 注入，追踪页维护需求材料清单。</summary>
+        public ItemTrackingService? Tracking
+        {
+            get => _tracking;
+            set
+            {
+                if (ReferenceEquals(_tracking, value)) return;
+                if (_tracking != null)
+                {
+                    _tracking.Changed -= OnTrackingChanged;
+                    _tracking.VisibleChanged -= OnTrackingVisibleChanged;
+                }
+                _tracking = value;
+                if (_tracking != null)
+                {
+                    _tracking.Changed += OnTrackingChanged;
+                    _tracking.VisibleChanged += OnTrackingVisibleChanged;
+                }
+                RefreshTrackingList();
+                RefreshTrackingCatalog();
+            }
+        }
+
         private int _lastPlacementX = int.MinValue;        private int _lastPlacementY = int.MinValue;
         private int _lastPlacementWidth = int.MinValue;
         private int _lastPlacementHeight = int.MinValue;
@@ -192,7 +222,22 @@ namespace NG_bear.Views.Windows
             RegisterHotkeys();
             HotkeySettings.Changed += OnHotkeySettingsChanged;
 
+            // 追踪输入框里按回车直接添加
+            TrackingNameBox.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Enter) return;
+                e.Handled = true;
+                AddTrackingItem();
+            };
+            TrackingQtyBox.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Enter) return;
+                e.Handled = true;
+                AddTrackingItem();
+            };
+
             UpdateFishingStatus();
+            RefreshTrackingList();
         }
 
         /// <summary>当前 HUD 控制台热键（取组合键的最后一个主键，供键盘钩子使用）</summary>
@@ -233,8 +278,8 @@ namespace NG_bear.Views.Windows
         /// </summary>
         public void InitializeHidden()
         {
-            // 控制台里没有输入框，不需要输入法；被激活后不让 IME 拦按键
-            InputMethod.SetIsInputMethodEnabled(this, false);
+            // 追踪页需要输入中文物品名，启用输入法；关闭后窗口隐藏不影响游戏
+            InputMethod.SetIsInputMethodEnabled(this, true);
 
             if (!IsVisible) Show();
             UpdateLayout();
@@ -568,8 +613,10 @@ namespace NG_bear.Views.Windows
                 return (IntPtr)1;
             }
 
-            // 焦点在次数输入框时把按键交还 WPF，否则数字会被下面的默认吞键拦掉
-            if (FishingCountBox.IsKeyboardFocusWithin)
+            // 焦点在输入框时把按键交还 WPF，否则数字 / 中文会被下面的默认吞键拦掉
+            if (FishingCountBox.IsKeyboardFocusWithin
+                || TrackingNameBox.IsKeyboardFocusWithin
+                || TrackingQtyBox.IsKeyboardFocusWithin)
                 return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
 
             // 放行系统快捷键（Alt、Ctrl、Shift、Win、菜单键、Alt+Tab），避免把用户困住
@@ -611,14 +658,328 @@ namespace NG_bear.Views.Windows
         private void OnNavScriptsClick(object sender, RoutedEventArgs e)
             => ShowPage(NavScriptsButton, PageScripts);
 
+        private void OnNavTrackingClick(object sender, RoutedEventArgs e)
+        {
+            RefreshTrackingList();
+            ShowPage(NavTrackingButton, PageTracking);
+        }
+
         /// <summary>切换导航页：只切换可见性，页面内容互不影响</summary>
         private void ShowPage(Button activeButton, Grid activePage)
         {
-            foreach (Button button in new[] { NavFeaturesButton, NavScriptsButton })
+            foreach (Button button in new[] { NavFeaturesButton, NavScriptsButton, NavTrackingButton })
                 button.Tag = button == activeButton ? "active" : null;
 
             PageFeatures.Visibility = PageFeatures == activePage ? Visibility.Visible : Visibility.Collapsed;
             PageScripts.Visibility = PageScripts == activePage ? Visibility.Visible : Visibility.Collapsed;
+            PageTracking.Visibility = PageTracking == activePage ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // ===== 物品追踪 =====
+
+        private void OnTrackingChanged()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+            if (dispatcher.CheckAccess())
+            {
+                RefreshTrackingList();
+                RefreshTrackingCatalog();
+            }
+            else
+            {
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    RefreshTrackingList();
+                    RefreshTrackingCatalog();
+                }));
+            }
+        }
+
+        private void OnTrackingVisibleChanged()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+            if (dispatcher.CheckAccess()) RefreshTrackingList();
+            else dispatcher.BeginInvoke(new Action(RefreshTrackingList));
+        }
+
+        private void OnTrackingSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_trackingSearchTimer == null)
+            {
+                _trackingSearchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+                _trackingSearchTimer.Tick += (_, _) =>
+                {
+                    _trackingSearchTimer?.Stop();
+                    RefreshTrackingCatalog();
+                };
+            }
+            _trackingSearchTimer.Stop();
+            _trackingSearchTimer.Start();
+        }
+
+        private Image? CreateItemIcon(string canonicalName, double size)
+        {
+            InventoryAtlas? atlas = _tracking?.Atlas;
+            if (atlas == null || string.IsNullOrEmpty(canonicalName)) return null;
+            try
+            {
+                int tileIndex = atlas.FindTileIndex(canonicalName);
+                if (tileIndex < 0) return null;
+                BitmapSource? bitmap = atlas.GetTileBitmap(tileIndex);
+                if (bitmap == null) return null;
+                return new Image
+                {
+                    Source = bitmap,
+                    Width = size,
+                    Height = size,
+                    Stretch = Stretch.Uniform,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void RefreshTrackingCatalog()
+        {
+            if (TrackingCatalogPanel == null) return;
+            TrackingCatalogPanel.Children.Clear();
+
+            if (_tracking == null)
+            {
+                TrackingCatalogPanel.Children.Add(new TextBlock
+                {
+                    Text = "物品列表尚未就绪",
+                    Style = TryFindResource("HudOverlayCaptionText") as Style,
+                });
+                return;
+            }
+
+            string query = TrackingNameBox.Text?.Trim() ?? "";
+            IEnumerable<KeyValuePair<string, string>> items = _tracking.Catalog.AllItems();
+            if (query.Length > 0)
+            {
+                items = items.Where(p =>
+                    p.Value.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.Key.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    InventoryCatalog.TextureLabel(p.Key).Contains(query, StringComparison.OrdinalIgnoreCase));
+            }
+
+            List<KeyValuePair<string, string>> list = items
+                .OrderBy(p => p.Value, StringComparer.CurrentCulture)
+                .ThenBy(p => p.Key, StringComparer.Ordinal)
+                .Take(60)
+                .ToList();
+
+            if (list.Count == 0)
+            {
+                TrackingCatalogPanel.Children.Add(new TextBlock
+                {
+                    Text = query.Length > 0 ? $"没有匹配「{query}」的物品" : "没有可追踪的物品",
+                    Style = TryFindResource("HudOverlayCaptionText") as Style,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                return;
+            }
+
+            foreach (KeyValuePair<string, string> pair in list)
+            {
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                Image? icon = CreateItemIcon(pair.Key, 24);
+                if (icon != null)
+                {
+                    Grid.SetColumn(icon, 0);
+                    row.Children.Add(icon);
+                }
+
+                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                text.Children.Add(new TextBlock
+                {
+                    Text = pair.Value,
+                    Style = TryFindResource("HudOverlayBodyText") as Style,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                text.Children.Add(new TextBlock
+                {
+                    Text = InventoryCatalog.TextureLabel(pair.Key),
+                    Style = TryFindResource("HudOverlayCaptionText") as Style,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                Grid.SetColumn(text, 1);
+                row.Children.Add(text);
+
+                var button = new Button
+                {
+                    Style = TryFindResource("HudOverlayButton") as Style,
+                    Padding = new Thickness(4, 2, 4, 2),
+                    Margin = new Thickness(0, 0, 0, 2),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Tag = pair.Key,
+                    ToolTip = "点击添加到需求清单",
+                    Content = row,
+                };
+                button.Click += OnTrackingCatalogItemClick;
+                TrackingCatalogPanel.Children.Add(button);
+            }
+        }
+
+        private void OnTrackingCatalogItemClick(object sender, RoutedEventArgs e)
+        {
+            if (_tracking == null || sender is not FrameworkElement fe || fe.Tag is not string canonical) return;
+            if (!int.TryParse(TrackingQtyBox.Text?.Trim(), out int qty) || qty <= 0)
+            {
+                TrackingStatusText.Text = "需求数量必须是大于 0 的整数";
+                return;
+            }
+            if (_tracking.AddOrUpdateCanonical(canonical, qty))
+            {
+                string display = _tracking.Catalog.DisplayName(canonical);
+                TrackingStatusText.Text = $"已追踪：{display} ×{qty}";
+                RefreshTrackingList();
+                RefreshTrackingCatalog();
+            }
+        }
+
+        private void OnTrackingAddClick(object sender, RoutedEventArgs e) => AddTrackingItem();
+
+        private void AddTrackingItem()
+        {
+            if (_tracking == null)
+            {
+                TrackingStatusText.Text = "物品追踪服务尚未就绪";
+                return;
+            }
+
+            string query = TrackingNameBox.Text?.Trim() ?? "";
+            if (query.Length == 0)
+            {
+                TrackingStatusText.Text = "请输入需要追踪的材料名称";
+                return;
+            }
+            if (!int.TryParse(TrackingQtyBox.Text?.Trim(), out int qty) || qty <= 0)
+            {
+                TrackingStatusText.Text = "需求数量必须是大于 0 的整数";
+                return;
+            }
+
+            if (!_tracking.AddOrUpdate(query, qty))
+            {
+                TrackingStatusText.Text = $"找不到物品「{query}」，可输入完整中文名或贴图名";
+                return;
+            }
+
+            TrackingStatusText.Text = $"已追踪：{query} ×{qty}";
+            TrackingNameBox.Text = "";
+            RefreshTrackingList();
+        }
+
+        private void OnTrackingClearClick(object sender, RoutedEventArgs e)
+        {
+            if (_tracking == null) return;
+            _tracking.Clear();
+            TrackingStatusText.Text = "已清空追踪清单";
+            RefreshTrackingList();
+        }
+
+        private void RefreshTrackingList()
+        {
+            if (TrackingListPanel == null) return;
+            TrackingListPanel.Children.Clear();
+
+            if (_tracking == null)
+            {
+                TrackingListPanel.Children.Add(new TextBlock
+                {
+                    Text = "物品追踪服务尚未就绪",
+                    Style = TryFindResource("HudOverlayCaptionText") as Style,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                return;
+            }
+
+            ItemTrackingSummary summary = _tracking.GetSummary();
+            TrackingClearButton.IsEnabled = summary.Rows.Count > 0;
+
+            if (summary.Rows.Count == 0)
+            {
+                TrackingListPanel.Children.Add(new TextBlock
+                {
+                    Text = "还没有追踪材料。输入材料名和数量后点击「添加」，打开箱子 / 背包时会在游戏画面框出匹配格子。",
+                    Style = TryFindResource("HudOverlayCaptionText") as Style,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                return;
+            }
+
+            int foundCount = summary.Rows.Count(r => r.Found);
+            TrackingStatusText.Text = $"已追踪 {summary.Rows.Count} 种材料，当前画面命中 {foundCount} 种 / {summary.MatchedCells} 格";
+
+            foreach (ItemTrackingSummaryRow row in summary.Rows)
+            {
+                var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                Image? icon = CreateItemIcon(row.CanonicalName, 24);
+                if (icon != null)
+                {
+                    Grid.SetColumn(icon, 0);
+                    grid.Children.Add(icon);
+                }
+
+                var text = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+                text.Children.Add(new TextBlock
+                {
+                    Text = row.DisplayName,
+                    Style = TryFindResource("HudOverlayBodyText") as Style,
+                    Foreground = row.Found
+                        ? new SolidColorBrush(Color.FromRgb(255, 214, 102))
+                        : TryFindResource("HudTextPrimaryBrush") as Brush,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+
+                string detail = row.Found
+                    ? $"需求 ×{row.RequiredQuantity} · 当前 {row.VisibleQuantity}" + (row.Gap > 0 ? $" · 还缺 {row.Gap}" : " · 已足够")
+                    : $"需求 ×{row.RequiredQuantity} · 当前画面未发现";
+                text.Children.Add(new TextBlock
+                {
+                    Text = detail,
+                    Style = TryFindResource("HudOverlayCaptionText") as Style,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                Grid.SetColumn(text, 1);
+                grid.Children.Add(text);
+
+                var removeButton = new Button
+                {
+                    Content = "移除",
+                    Style = TryFindResource("HudOverlayButton") as Style,
+                    Padding = new Thickness(8, 3, 8, 3),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Tag = row.CanonicalName,
+                };
+                removeButton.Click += OnTrackingRemoveClick;
+                Grid.SetColumn(removeButton, 2);
+                grid.Children.Add(removeButton);
+
+                TrackingListPanel.Children.Add(grid);
+            }
+        }
+
+        private void OnTrackingRemoveClick(object sender, RoutedEventArgs e)
+        {
+            if (_tracking == null || sender is not FrameworkElement fe || fe.Tag is not string canonical) return;
+            _tracking.Remove(canonical);
+            RefreshTrackingList();
         }
 
         private void OnAccountHudClick(object sender, RoutedEventArgs e)
@@ -845,6 +1206,7 @@ namespace NG_bear.Views.Windows
             UpdateLayout();
             UpdatePlacement();
             UpdatePanelSize();
+            RefreshTrackingList();
 
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd != IntPtr.Zero)

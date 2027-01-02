@@ -93,7 +93,7 @@ namespace NG_bear.Views.Hud
             DataContext = viewModel;
 
             // HUD 可能在已经有坐标之后才创建：箭头先摆到当前朝向，避免第一次移动才转过去
-            _currentAngle = viewModel.FacingAngle;
+            _currentAngle = viewModel.DisplayAngle;
             FacingArrowTransform.Angle = _currentAngle;
 
             RadarItems.ItemsSource = _radarItems;
@@ -156,7 +156,7 @@ namespace NG_bear.Views.Hud
             // 新窗口的朝向与旧窗口无关：先停掉动画再把箭头摆到当前角度，
             // 否则会从上一个窗口的角度一路转过来
             FacingArrowTransform.BeginAnimation(RotateTransform.AngleProperty, null);
-            _currentAngle = viewModel.FacingAngle;
+            _currentAngle = viewModel.DisplayAngle;
             FacingArrowTransform.Angle = _currentAngle;
 
             // 上一个窗口的追踪标记不属于新窗口
@@ -215,10 +215,15 @@ namespace NG_bear.Views.Hud
 
         private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(MapViewModel.FacingAngle))
-                AnimateArrow(_viewModel.FacingAngle);
+            if (e.PropertyName == nameof(MapViewModel.FacingAngle) ||
+                e.PropertyName == nameof(MapViewModel.CameraYaw))
+            {
+                AnimateArrow(_viewModel.DisplayAngle);
+            }
             else if (e.PropertyName == nameof(MapViewModel.PlayerUiX))
+            {
                 RebuildRadar();
+            }
         }
 
         /// <summary>

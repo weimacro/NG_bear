@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Loader;
 
 namespace NG_bear.core.Plugins
 {
@@ -46,6 +47,21 @@ namespace NG_bear.core.Plugins
     public sealed class PluginHost
     {
         private readonly List<string> _searchDirectories = new();
+
+        static PluginHost()
+        {
+            // 插件编译时引用的是某个版本的 NG_bear；主程序升级版本号后，
+            // 旧插件仍按程序集名解析到当前宿主，避免因版本号不一致导致整个插件加载失败。
+            AssemblyLoadContext.Default.Resolving += ResolveHostAssembly;
+        }
+
+        private static Assembly? ResolveHostAssembly(AssemblyLoadContext context, AssemblyName name)
+        {
+            Assembly host = typeof(PluginHost).Assembly;
+            return string.Equals(name.Name, host.GetName().Name, StringComparison.OrdinalIgnoreCase)
+                ? host
+                : null;
+        }
 
         public PluginHost()
         {

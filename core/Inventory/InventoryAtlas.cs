@@ -507,6 +507,16 @@ namespace NG_bear.core.Inventory
 
                 LoadPatch(cell, ox, oy, tileSize);
 
+                // 选中高亮格：底色是亮黄（正常底色是深灰），图标区域里几乎没有与底色明显不同的像素 → 空格；
+                // 否则把高亮底色归一化成正常深灰底，让预筛 / 精确匹配按普通格处理
+                bool highlightBg = bgR >= 205 && bgG >= 150 && bgG <= 220 && bgB >= 65 && bgB <= 135;
+                if (highlightBg)
+                {
+                    if (CountHighlightForeground(bgB, bgG, bgR, tileSize) < 140)
+                        return new InventoryCellMatch { Status = InventoryCellStatus.Empty, Special = true };
+                    NormalizeHighlightBackground(bgB, bgG, bgR, tileSize);
+                }
+
                 // 5) 低分辨率预筛 → 候选列表
                 int candidateCount = ShortlistCandidates(_patchBuf, tileSize, _sortIndex);
                 if (candidateCount < 2)
@@ -699,6 +709,72 @@ namespace NG_bear.core.Inventory
                 ColorMargin = colorMargin,
                 Special = special,
             };
+        }
+
+        /// <summary>选中高亮格：统计图标区域内与亮黄底色差异明显的像素数（用于区分空格 / 有物品）。</summary>
+        private int CountHighlightForeground(float bgB, float bgG, float bgR, int tileSize)
+        {
+            int count = 0;
+            int px = tileSize * tileSize;
+            for (int i = 0, k = 0; i < px; i++, k += 3)
+            {
+                float db = MathF.Abs(_patchBuf[k] - bgB);
+                float dg = MathF.Abs(_patchBuf[k + 1] - bgG);
+                float dr = MathF.Abs(_patchBuf[k + 2] - bgR);
+                if (db + dg + dr > 90f) count++;
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// 选中高亮格：从图标区域边缘向内做连通填充，把亮黄底色以及「图标边缘与亮黄底色的混色描边」
+        /// 统一替换成普通格的深灰底色（BGR 56,53,52），图标主体保持不变，避免描边破坏模板匹配。
+        /// </summary>
+        private void NormalizeHighlightBackground(float bgB, float bgG, float bgR, int tileSize)
+        {
+            int px = tileSize * tileSize;
+            var visited = new bool[px];
+            var stack = new Stack<int>();
+
+            bool IsHighlightFamily(int idx)
+            {
+                int k = idx * 3;
+                int b = _patchBuf[k];
+                int g = _patchBuf[k + 1];
+                int r = _patchBuf[k + 2];
+                return r >= 150 && g >= 100 && b >= 45 && r >= g && g >= b;
+            }
+
+            void TrySeed(int idx)
+            {
+                if (visited[idx] || !IsHighlightFamily(idx)) return;
+                visited[idx] = true;
+                stack.Push(idx);
+            }
+
+            for (int i = 0; i < tileSize; i++)
+            {
+                TrySeed(i);
+                TrySeed((tileSize - 1) * tileSize + i);
+                TrySeed(i * tileSize);
+                TrySeed(i * tileSize + tileSize - 1);
+            }
+
+            while (stack.Count > 0)
+            {
+                int p = stack.Pop();
+                int k = p * 3;
+                _patchBuf[k] = 56;
+                _patchBuf[k + 1] = 53;
+                _patchBuf[k + 2] = 52;
+
+                int x = p % tileSize;
+                int y = p / tileSize;
+                if (x > 0) TrySeed(p - 1);
+                if (x < tileSize - 1) TrySeed(p + 1);
+                if (y > 0) TrySeed(p - tileSize);
+                if (y < tileSize - 1) TrySeed(p + tileSize);
+            }
         }
 
         private int CountForeground(Mat cell)

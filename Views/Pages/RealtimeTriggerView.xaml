@@ -185,6 +185,8 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <!-- 物品录入清单入口 -->
@@ -192,7 +194,7 @@
                                 <TextBlock Text="物品录入清单"
                                            Style="{StaticResource AppBodyText}"
                                            FontWeight="SemiBold" />
-                                <TextBlock Text="在新窗口「物品清单」查看识别结果：中文名、总数、99/组备注与背包 / 储物箱来源。"
+                                <TextBlock Text="在新窗口「物品清单」查看识别结果：中文名、总数、99/组备注与背包 / 储物箱来源，支持按分类筛选；分类提供者接口可扩展。"
                                            Style="{StaticResource AppCaptionText}"
                                            Margin="0,2,0,0"
                                            TextWrapping="Wrap" />
@@ -240,7 +242,7 @@
                                 <TextBlock Text="自动识别"
                                            Style="{StaticResource AppBodyText}"
                                            FontWeight="SemiBold" />
-                                <TextBlock Text="开启后按识别速度在后台自动识别，无需点击「识别」按钮；储物箱每次打开分配一个箱号，滚动后自动继续识别并合并到同一箱号，重叠的物品不会重复计数。"
+                                <TextBlock Text="开启后按识别速度在后台自动识别。启用箱子位置插件时走仓库模式：储物箱手动滚动会按行拼接成完整 30 格后整箱只识别一次，避免重复计数；未启用插件时走纯视觉物品追踪：不写仓库账本，在游戏画面框选 HUD 控制台「追踪」页配置的需求材料（F6 打开控制台）。"
                                            Style="{StaticResource AppCaptionText}"
                                            Margin="0,2,0,0"
                                            TextWrapping="Wrap" />
@@ -250,6 +252,26 @@
                                       Style="{StaticResource AppSwitchCheckBox}"
                                       VerticalAlignment="Center"
                                       Click="OnInventoryAutoSwitchClick" />
+
+                            <Border Grid.Row="5" Grid.ColumnSpan="2"
+                                    Style="{StaticResource AppDividerBorder}"
+                                    Margin="0,10" />
+
+                            <!-- 调试模式（开发测试） -->
+                            <StackPanel Grid.Row="6" VerticalAlignment="Center">
+                                <TextBlock Text="调试模式（开发测试）"
+                                           Style="{StaticResource AppBodyText}"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="开启后储物箱整箱拼接会导出拼接预览图和当前帧到 %AppData%\NG_bear\debug\chest_stitch（latest_stitched.png / latest_frame.png），并在主日志记录导出路径；仅开发测试使用。"
+                                           Style="{StaticResource AppCaptionText}"
+                                           Margin="0,2,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <CheckBox x:Name="InventoryDebugSwitch"
+                                      Grid.Row="6" Grid.Column="1"
+                                      Style="{StaticResource AppSwitchCheckBox}"
+                                      VerticalAlignment="Center"
+                                      Click="OnInventoryDebugSwitchClick" />
                         </Grid>
                     </StackPanel>
                 </StackPanel>

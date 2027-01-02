@@ -16,7 +16,7 @@
 
         <StackPanel Grid.Row="0" Margin="{StaticResource AppPageHeaderMargin}">
             <TextBlock Text="插件" Style="{StaticResource AppPageTitleText}" />
-            <TextBlock Text="每个插件单独启用；停用会立即关闭已有拦截，启用后下次启动辅助时生效。"
+            <TextBlock Text="开关决定下次启动辅助时是否注入；辅助运行中无法调整，停止辅助后可修改。"
                        Style="{StaticResource AppCaptionText}"
                        Margin="{StaticResource AppPageHeaderTitleMargin}" />
         </StackPanel>
@@ -151,7 +151,7 @@
 
                                             <ui:ToggleSwitch Grid.Column="3"
                                                              IsChecked="{Binding UserEnabled, Mode=TwoWay}"
-                                                             IsEnabled="{Binding Loaded}"
+                                                             IsEnabled="{Binding CanToggle}"
                                                              HorizontalAlignment="Right"
                                                              VerticalAlignment="Center"
                                                              Checked="OnPluginChecked"

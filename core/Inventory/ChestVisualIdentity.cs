@@ -46,6 +46,12 @@ namespace NG_bear.core.Inventory
         public int PlayerY { get; set; }
         public int PlayerZ { get; set; }
 
+        /// <summary>当前打开的储物箱世界坐标（由箱子位置插件直接导入；无插件时为空）。</summary>
+        public bool HasChestPosition { get; set; }
+        public int ChestX { get; set; }
+        public int ChestY { get; set; }
+        public int ChestZ { get; set; }
+
         /// <summary>相机朝向：当前没有可靠来源，恒为空字符串。</summary>
         public string CameraDirection { get; set; } = "";
 
@@ -81,6 +87,10 @@ namespace NG_bear.core.Inventory
             PlayerX = PlayerX,
             PlayerY = PlayerY,
             PlayerZ = PlayerZ,
+            HasChestPosition = HasChestPosition,
+            ChestX = ChestX,
+            ChestY = ChestY,
+            ChestZ = ChestZ,
             CameraDirection = CameraDirection,
             Confidence = Confidence,
             SampleFrames = SampleFrames,
@@ -146,17 +156,73 @@ namespace NG_bear.core.Inventory
             if (observation == null)
                 return Uncertain("NoTargetObservation", "None", 0, 0, Array.Empty<int>());
 
+            // 有箱子位置时：同一坐标直接认定为同一箱子（位置优先于视觉，即使没有历史帧也能识别）
+            if (observation.HasChestPosition && chests != null)
+            {
+                foreach (InventoryChestRecord? chest in chests)
+                {
+                    if (chest == null || chest.IdentityReference == null) continue;
+                    ChestTargetObservation reference = chest.IdentityReference;
+                    if (!reference.HasChestPosition) continue;
+                    if (reference.ChestX == observation.ChestX &&
+                        reference.ChestY == observation.ChestY &&
+                        reference.ChestZ == observation.ChestZ)
+                    {
+                        return new ChestMatchResult
+                        {
+                            Outcome = ChestMatchOutcome.Matched,
+                            ChestId = chest.Id,
+                            Confidence = 1.0,
+                            TargetSimilarity = 1.0,
+                            SceneSimilarity = 1.0,
+                            Evidence = "ChestPosition",
+                        };
+                    }
+                }
+            }
+
             if (!observation.IsUsable)
+            {
+                // 位置已知且没有同坐标箱子：位置本身就是可靠身份，直接判新箱
+                if (observation.HasChestPosition)
+                {
+                    return new ChestMatchResult
+                    {
+                        Outcome = ChestMatchOutcome.NewChest,
+                        Evidence = "ChestPositionNew",
+                    };
+                }
                 return Uncertain(observation.FailureReason.Length > 0 ? observation.FailureReason : "NoTargetObservation",
                     "None", 0, 0, Array.Empty<int>());
+            }
 
             if (observation.Confidence < MinObservationConfidence)
+            {
+                if (observation.HasChestPosition)
+                {
+                    return new ChestMatchResult
+                    {
+                        Outcome = ChestMatchOutcome.NewChest,
+                        Evidence = "ChestPositionNew",
+                    };
+                }
                 return Uncertain("LowObservationConfidence", "TargetStability", 0, 0, Array.Empty<int>());
+            }
 
             byte[]? target = Decode(observation.TargetFeatures);
             byte[]? scene = Decode(observation.SurroundingFeatures);
             if (target == null || target.Length != PatchBytes || scene == null)
+            {
+                if (observation.HasChestPosition)
+                {
+                    return new ChestMatchResult
+                    {
+                        Outcome = ChestMatchOutcome.NewChest,
+                        Evidence = "ChestPositionNew",
+                    };
+                }
                 return Uncertain("InvalidObservationFeatures", "None", 0, 0, Array.Empty<int>());
+            }
 
             var scored = new List<CandidateScore>();      // 位置不冲突的候选（可参与 Matched / 可能候选）
             var farScored = new List<CandidateScore>();   // 视觉相似但玩家坐标相距过远：不合并也不直接判新箱
@@ -165,6 +231,12 @@ namespace NG_bear.core.Inventory
                 foreach (InventoryChestRecord? chest in chests)
                 {
                     if (chest == null || chest.IdentityReference == null || !chest.IdentityReference.IsUsable) continue;
+                    // 位置已知且与本次不同：一定是不同箱子，不参与视觉匹配
+                    if (observation.HasChestPosition && chest.IdentityReference.HasChestPosition &&
+                        (chest.IdentityReference.ChestX != observation.ChestX ||
+                         chest.IdentityReference.ChestY != observation.ChestY ||
+                         chest.IdentityReference.ChestZ != observation.ChestZ))
+                        continue;
 
                     byte[]? refTarget = Decode(chest.IdentityReference.TargetFeatures);
                     byte[]? refScene = Decode(chest.IdentityReference.SurroundingFeatures);

@@ -74,24 +74,15 @@ namespace NG_bear.core.Inventory
             if (cell.Empty() || cell.Channels() != 3)
                 return (1, "", false);
 
-            List<byte[]> glyphs = ExtractGlyphs(cell);
+            bool highlighted = IsHighlightedCell(cell);
+            List<byte[]> glyphs = ExtractGlyphs(cell, highlighted);
             if (glyphs.Count == 0)
                 return (1, "", false);
 
             var sb = new System.Text.StringBuilder();
             foreach (byte[] glyph in glyphs)
             {
-                char best = '\0';
-                double bestValue = -1;
-                foreach ((char key, byte[] mask, int ones) in Templates)
-                {
-                    double v = Similarity(mask, ones, glyph);
-                    if (v > bestValue)
-                    {
-                        best = key;
-                        bestValue = v;
-                    }
-                }
+                (char best, double bestValue) = BestGlyph(glyph);
 
                 if (best == '*') continue;   // 收藏星标：不是数字，跳过
 
@@ -111,7 +102,72 @@ namespace NG_bear.core.Inventory
             return (null, text + "?", true);
         }
 
-        private static List<byte[]> ExtractGlyphs(Mat cell)
+        /// <summary>
+        /// 选中高亮格：格子底色由深灰变成亮黄（R≈240,G≈188,B≈99），此时数量数字由橙黄变成深色（黑字 + 棕色描边）。
+        /// 取格内四角 6×6 区域各通道中位数作为底色判断，避免把图标 / 数字当成背景。
+        /// </summary>
+        private static bool IsHighlightedCell(Mat cell)
+        {
+            Mat src = cell;
+            Mat? copy = null;
+            if (!cell.IsContinuous())
+            {
+                copy = cell.Clone();
+                src = copy;
+            }
+            try
+            {
+                int cols = src.Cols;
+                int rows = src.Rows;
+                if (cols < 24 || rows < 24) return false;
+                var buf = new byte[cols * rows * 3];
+                Marshal.Copy(src.Data, buf, 0, buf.Length);
+
+                int[] xs = { 6, 6, cols - 12, cols - 12 };
+                int[] ys = { 6, rows - 12, 6, rows - 12 };
+                var bs = new byte[144];
+                var gs = new byte[144];
+                var rs = new byte[144];
+                int n = 0;
+                for (int p = 0; p < 4; p++)
+                {
+                    for (int yy = 0; yy < 6; yy++)
+                    {
+                        for (int xx = 0; xx < 6; xx++)
+                        {
+                            int x = Math.Clamp(xs[p] + xx, 0, cols - 1);
+                            int y = Math.Clamp(ys[p] + yy, 0, rows - 1);
+                            int i = (y * cols + x) * 3;
+                            bs[n] = buf[i];
+                            gs[n] = buf[i + 1];
+                            rs[n] = buf[i + 2];
+                            n++;
+                        }
+                    }
+                }
+
+                int b = Median(bs, n);
+                int g = Median(gs, n);
+                int r = Median(rs, n);
+                return r >= 205 && g >= 150 && g <= 220 && b >= 65 && b <= 135;
+            }
+            finally
+            {
+                copy?.Dispose();
+            }
+        }
+
+        private static int Median(byte[] values, int count)
+        {
+            var list = new byte[count];
+            Array.Copy(values, list, count);
+            Array.Sort(list);
+            if (count == 0) return 0;
+            if (count % 2 == 1) return list[count / 2];
+            return (list[count / 2 - 1] + list[count / 2]) / 2;
+        }
+
+        private static List<byte[]> ExtractGlyphs(Mat cell, bool highlighted)
         {
             using Mat hsv = new Mat();
             Cv2.CvtColor(cell, hsv, ColorConversionCodes.BGR2HSV);
@@ -141,7 +197,10 @@ namespace NG_bear.core.Inventory
                     int h = hsvBuf[i];
                     int s = hsvBuf[i + 1];
                     int v = hsvBuf[i + 2];
-                    mask[y * sw + x] = h >= 12 && h <= 38 && v > 150 && s > 70;
+                    // 普通格：亮黄数字；高亮格：亮黄背景上的深色数字
+                    mask[y * sw + x] = highlighted
+                        ? v < 150
+                        : h >= 12 && h <= 38 && v > 150 && s > 70;
                 }
             }
 
@@ -162,6 +221,7 @@ namespace NG_bear.core.Inventory
                     stack.Push(start);
                     visited[start] = true;
                     int minX = sx, maxX = sx, minY = sy, maxY = sy, area = 0;
+                    bool hasDarkCore = false;
 
                     while (stack.Count > 0)
                     {
@@ -174,6 +234,11 @@ namespace NG_bear.core.Inventory
                         if (px > maxX) maxX = px;
                         if (py < minY) minY = py;
                         if (py > maxY) maxY = py;
+                        if (highlighted && !hasDarkCore)
+                        {
+                            int vi = ((py + y0) * cols + (px + x0)) * 3 + 2;
+                            if (hsvBuf[vi] < 60) hasDarkCore = true;
+                        }
 
                         for (int dy = -1; dy <= 1; dy++)
                         {
@@ -195,6 +260,15 @@ namespace NG_bear.core.Inventory
 
                     int w = maxX - minX + 1;
                     int h = maxY - minY + 1;
+                    if (highlighted)
+                    {
+                        // 高亮格：数字是加粗黑字（位于数字条顶部、带黑色字芯），与普通格细体模板不匹配，无法可靠读数。
+                        // 只要检测到数字形状就返回一个空字形，标记为「不确定」，让账本沿用该格上次确认的数量，
+                        // 避免把高亮格误读成 1 或错误数字；高亮移走后格子恢复普通样式再正常读取。
+                        if (minY <= 4 && hasDarkCore && h >= 8 && w >= 4)
+                            comps.Add((minX, new byte[CanvasPixels]));
+                        continue;
+                    }
                     if (h < 8 || h > 12 || w < 4 || w > 9 || area < 12) continue;
 
                     // 画布 14×9，字形放在 (2,1)，超出部分裁掉（与原型一致）
@@ -214,6 +288,22 @@ namespace NG_bear.core.Inventory
             }
 
             return comps.OrderBy(c => c.X).Select(c => c.Canvas).ToList();
+        }
+
+        private static (char Key, double Score) BestGlyph(byte[] glyph)
+        {
+            char best = '\0';
+            double bestValue = -1;
+            foreach ((char key, byte[] mask, int ones) in Templates)
+            {
+                double v = Similarity(mask, ones, glyph);
+                if (v > bestValue)
+                {
+                    best = key;
+                    bestValue = v;
+                }
+            }
+            return (best, bestValue);
         }
 
         private static double Similarity(byte[] a, int aOnes, byte[] b)

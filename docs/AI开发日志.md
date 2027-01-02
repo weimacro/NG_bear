@@ -242,6 +242,77 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2027-01-02 拿放物品暂停识别 + 日志只记录物品变化
+
+- 问题：点击拿取物品会弹出数量输入框且格子高亮，拿放过程中识别器仍在扫描，日志刷出大量中间状态；整组拿放（直接进背包/箱子）也会产生重复识别日志；用户希望日志只体现物品增减。
+- 修复：
+  - `InventoryScanner.DetectItemInteraction(frame)`：按深灰弹窗面板（BGR≈81,83,82）与橙色确认按钮（BGR≈97,175,255）在面板 ROI 内的占比判断数量弹窗是否打开（实拍帧弹窗 10~13% / 0.7~1.0%，普通界面 ≤0.9% / 0.2%）。
+  - `InventoryRecognitionService`：弹窗打开期间暂停自动识别、手动识别、喂拼接与写日志，保持箱子会话存活；弹窗关闭后重置签名与拼接签名，等画面停稳再扫最终状态；新增 `_interactionEpoch` / `_signatureVersion`，交互或画面变化期间开始的扫描结果一律丢弃，覆盖整组拿放等快速连续变化。
+  - 选中高亮格处理（拿取后高亮会保留到点击下一个物品）：`InventoryAtlas` 识别高亮底色（亮黄）时把图标区域底色与描边连通填充归一化为正常深灰底再匹配，高亮空格判定为 `Empty`；`InventoryQuantityReader` 对高亮格加粗黑字数字不做猜测，返回「不确定」，由账本沿用该格上次确认的数量，避免把高亮格误读成 1 或错误数字。
+  - 自动识别签名阈值 5%→1%，拼接喂入阈值 0.3%→0.1%，保证单个格子图标/数量变化也能触发重扫与重新拼接。
+  - `InventoryLedger`：`ApplySessionScan` 返回是否发生物品变化；`RecordInventoryDeltaLocked` 返回 `[物品变化] 中文名 +N/-N（来源，当前 N）` 日志行；只有实际增减才写 `[ChestRecognition] InventoryUpdated=true`，无变化的重复扫描、关箱不再写识别日志；`InventoryRecognitionService` 仓库模式无变化不写识别摘要日志（手动识别 / 调试模式 / 纯视觉追踪保留）。
+- 验证：`dotnet build` 0 错误；全量测试 255 / 255 通过（新增物品变化日志与弹窗检测用例）；用实拍帧验证高亮格物品可正确识别（泥土 0.987）且数量标记为不确定，普通格数量仍为 79。
+- 回滚：撤销上述文件改动；`DetectItemInteraction` 与交互代次逻辑可独立移除，不影响账本旧接口调用方（仅返回值由 void 改为 bool）。
+
+### 2027-01-02 修复快速切换箱子导致串箱（严格按坐标区分箱子会话）
+
+- 问题：先开有 18 格物品的箱子，快速退出再开空箱子，上一个箱子的物品被识别进新箱子列表。
+- 根因：
+  - 储物箱会话有 1000ms 宽限，快速关箱/开新箱时旧会话未结束，旧 `ChestGridStitcher` 拼接行和旧 `ChestId` 继续沿用；
+  - 关闭箱子后 `ChestPositionService` 仍保留旧坐标样本（3 秒新鲜期），新箱子打开瞬间可能拿到旧坐标；
+  - 后台识别任务结束时未校验箱子是否已切换，旧结果可能写入新会话。
+- 修复：
+  - 每个储物箱会话严格绑定坐标（X/Y/Z + pid）；每次打开箱子必须拿到当前插件坐标才开始会话，拿不到就跳过本帧不喂拼接/不识别；
+  - 坐标变化立即结束旧会话（旧物品只提交给旧箱子）、重置拼接器并开新会话；离开储物箱立即清掉最新坐标样本，避免旧坐标被复用；面板离开超过 150ms 再回来也会重开会话；
+  - 后台识别前后都校验会话代次 + 绑定坐标 + 当前新鲜坐标，不一致直接丢弃过期结果；`ApplySessionScan` 只作用于原会话。
+- 验证：`dotnet build` 0 警告 0 错误；全量测试 253 / 253 通过（新增 ClearLatest 回归测试）。
+
+### 2027-01-02 修复仓库模式失效 + 追踪页物品图标列表
+
+- 问题：启动插件后日志有箱子坐标，但一直显示「物品追踪（纯视觉）」，仓库不记录材料和箱号。
+- 根因：`InputCompatService.EnsureChestPositionSubscription` 只在首次订阅插件事件时 `RegisterSource`；辅助停止/游戏重启后 `UnregisterSource` 清掉来源，但 `_chestPositionSubscribed` 仍包含插件，第二次注入直接 return，导致 `ChestPositionService.HasActiveSource=false`，`IsWarehouseMode` 被误判为纯视觉模式。
+- 修复：
+  - 事件只订阅一次，但每次注入/同进程复用都按当前 pid 重新 `RegisterSource(processId)`；换进程时先清理旧 pid 的相机/箱子来源与缓存。
+  - 进入仓库模式时清空纯视觉追踪高亮，仓库识别与物品追踪互不干扰。
+  - HUD 控制台追踪页新增可搜索的「物品列表」：显示图标 + 中文名 + 贴图名，点击即可按需求数量加入清单；需求清单行也补上物品图标。
+  - `ItemTrackingService` 注入 `InventoryAtlas` 并新增 `AddOrUpdateCanonical`。
+- 验证：`dotnet build` 0 警告 0 错误；全量测试 252 / 252 通过；实机重启 NG_bear 并启动后日志出现 `ChestPos=(6721,6430,8)`、`Match=NewChest ChestId=Chest_001 Evidence=ChestPositionNew`，`inventory_ledger.json` 已写入箱子坐标记录。
+
+### 2027-01-02 启动页增加「同时启动游戏」+ 自动识别游戏路径 + 自动关闭公告
+
+- 动机：点击启动按钮直接拉起游戏和辅助，不再依赖官方启动器；支持自动定位 netcraft.exe，并提供启动时自动关闭公告。
+- 改动：
+  - 新增 `core/Launch/GameLaunchSettings.cs`：持久化 `config/game_launch.json`（`LaunchWithGame` / `GameExePath` / `AutoCloseAnnouncement`）；`GameLocator` 自动识别游戏 exe：已运行进程 → 卸载注册表 → 启动器 `launcher_data\install_dir.txt` → 各固定盘常见安装路径，并支持把目录规范成 `netcraft.exe`。
+  - 新增 `core/Launch/GameAnnouncementCloser.cs`：启动时监听游戏日志 `Notice Response / Page :menu/loadding destroy window`，向游戏窗口发送 Esc 关闭公告弹窗，并关闭标题含公告的独立窗口；在拉起游戏前启动以捕获启动阶段公告响应。
+  - `MainWindow.xaml(.cs)`：启动页展开设置新增「同时启动游戏」开关，展开显示「游戏安装位置」（路径框 + 自动识别 + 浏览）与「自动关闭公告」开关；点击「启动」在未运行游戏且开启开关时直接 `Process.Start` 游戏（工作目录=游戏目录，参数 `updater=1`），等待游戏窗口出现后自动挂载辅助。
+  - `AppPaths.GameLaunchFile`、`App.xaml.cs` 注册服务；启动卡片标题文案随开关切换。
+- 验证：`dotnet build` 0 警告 0 错误；全量测试 250 / 250 通过（新增路径识别/设置持久化测试）。
+- 回滚：撤销上述改动；`config/game_launch.json` 为独立配置。
+
+### 2027-01-02 调试模式开关 + 储物箱拼接图导出
+
+- 动机：开发测试时需要确认储物箱整箱拼接是否正确，需要一个可控的调试开关。
+- 改动：
+  - `InventoryOptions.DebugMode` 持久化到 `config/inventory_recognition.json`；实时触发页「物品识别」新增「调试模式（开发测试）」开关。
+  - 新增 `core/Inventory/ChestStitchDebugExporter.cs`：调试模式开启时，每次仓库模式整箱识别导出 4×8（30 有效格）拼接预览图（带 R/C 行列编号、格号与识别名称/数量）和触发识别的当前帧到 `%AppData%\NG_bear\debug\chest_stitch`，保留 `latest_stitched.png` / `latest_frame.png` 并记录主日志「调试」分类。
+  - `InventoryRecognitionService` 增加 `ChestStitchDebugExporter` 注入与导出调用；`App.xaml.cs` 注册。
+- 验证：`dotnet build` 0 警告 0 错误；全量测试 248 / 248 通过（新增导出测试）。
+- 回滚：关闭调试开关或撤销上述改动；导出文件位于 `debug\chest_stitch`，删除即可。
+- 崩溃修复：`NGBearChestPosHook.cpp` 的 `PollGameLog` 中 `combined[1200]` 在日志尾部 1023 字节 + 本次前缀 512 字节时栈溢出（0xc0000409，故障模块 `NG_Bear_StoragePosHook.dll`）；已扩大到 1537 字节并限制拷贝长度，同时把日志/共享内存路径拼接改为 `_snwprintf_s` 防越界，重新编译并安装 `chestpos.dll` 与原生 Hook。
+
+### 2027-01-02 储物箱整箱拼接识别 + 仓库模式插件门控 + 纯视觉物品追踪高亮
+
+- 动机：逐屏识别 + 行合并会在多组相同物品时重复计数（实际 6 组 99 扫描超出）；且仓库系统依赖箱子位置插件才能确定箱号，未启用插件时需要独立可用的纯视觉物品追踪。
+- 改动：
+  - 新增 `core/Inventory/ChestGridStitcher.cs`：手动滚动储物箱时按可见行图像签名对齐箱内绝对行（最多 8 行、30 格 = 7×4+2），拼成整箱网格；`InventoryScanner.CaptureChestVisible` / `ScanStitchedChest` 负责裁剪与整箱单次识别；`InventoryGridScan.ReplaceRows/IsFullGrid` 让账本直接替换会话行并在整箱拼齐时立即提交，不再跨屏合并重复行。
+  - 仓库模式门控：`ChestPositionService.HasActiveSource` + `InventoryRecognitionService.IsWarehouseMode`。只有箱子位置插件已启用并注入成功才启动储物箱会话、写仓库账本、显示左侧已有库存 HUD；否则进入纯视觉物品追踪，不分配箱号、不写账本。
+  - 新增 `core/Inventory/ItemTrackingService.cs`：持久化需求材料清单（`config/item_tracking.json`），消费当前可见画面识别结果并生成高亮格子与缺口汇总；`ItemTrackingService.UpdateVisibleScan/ClearVisible`。
+  - 新增 `Views/Windows/InventoryHighlightWindow.xaml(.cs)`：只在游戏画面上框选匹配需求材料的格子（鼠标穿透），由 `InventoryOverlayCoordinator` 驱动；`HudConsoleWindow` 新增「追踪」页，F6 控制台内即可添加/移除材料与需求数量（无需切窗口，支持中文输入法）。
+  - 新增 `core/Inventory/InventoryCategories.cs`：`IInventoryCategoryProvider` / `InventoryCategoryService`，默认分类 + 追踪材料分类，后续功能可通过 `RegisterProvider` 扩展；`InventoryListWindow` 增加分类筛选。
+  - `InventoryScanner` 格子结果补充 `Left/Width/Height`，供高亮浮窗定位；`ChestPosition.cs`、`InputCompatService.cs`、`HudManager.cs`、`HudConsoleCoordinator.cs`、`App.xaml.cs`、`AppPaths.cs`、`RealtimeTriggerView.xaml` 同步接线与文案。
+- 验证：`dotnet build` 0 警告 0 错误；全量测试 247 / 247 通过（新增整箱替换/整箱提交/拼接对齐/物品追踪/分类扩展测试）。
+- 回滚：撤销上述文件改动；`item_tracking.json` 为独立配置，删除即可清空追踪清单。
+
 ### 2027-01-02 恢复本地开发分支 master；GitHub 仅保留交流分支 main
 
 - 动机：用户说明「上传 GitHub 的代码是提供交流的，本地分支是开发时使用的」，要求本地开发分支可找回并保留。
