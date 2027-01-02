@@ -242,6 +242,15 @@ powershell -ExecutionPolicy Bypass -File scripts/run-tests.ps1
 
 ## 9. 变更日志（最新在上）
 
+### 2027-01-02 恢复本地开发分支 master；GitHub 仅保留交流分支 main
+
+- 动机：用户说明「上传 GitHub 的代码是提供交流的，本地分支是开发时使用的」，要求本地开发分支可找回并保留。
+- 分支安排：恢复本地 `master`（原删除的 `4577dde` 内容已 cherry-pick 进 `main`，未丢失；现 `master` 与 `main` 同指向 `336a64a` 作为开发起点）；`master` 仅本地开发使用，不推送；GitHub 远端只保留 `main`。
+- 工作流：平时在本地 `master`（或新开开发分支）提交；需要对外发布时把 `master` 合并/快进到 `main`（`git checkout main; git merge --ff-only master; git push`），上传守卫只允许推送 `main`。
+- 找回方法备忘：本地分支误删后可用 `git reflog` 找到旧提交，再 `git branch <名称> <提交哈希>` 恢复（未 gc 前对象仍在）。
+- 验证：`git branch -vv` 显示本地 `master`（当前）与 `main`，远端仅 `refs/heads/main`；钩子仍拦截非 `main` 推送。
+- 回滚：`git branch -D master` 即可回到仅 main 的状态。
+
 ### 2027-01-02 仓库分支收敛为仅 main + 上传守卫
 
 - 动机：用户要求「只有指定的分支才能上传至 GitHub 仓库，删除除指定分支外的 git 上传」，并确认指定分支为 `main`。
